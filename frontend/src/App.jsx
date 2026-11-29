@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams, useLocation } from 'react-router-dom';
-import { trackGAPageView } from './index';
+import { trackGAPageView } from './services/tracking';
 import { Box, CircularProgress, Typography, Button } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import telegizer from './theme';
@@ -122,8 +122,9 @@ const GuildizerCampaignWorkspace = lazyWithRetry(() => import('./pages/guildizer
 const WorkflowBuilder = lazyWithRetry(() => import('./pages/WorkflowBuilder'));
 
 // Initialize Sentry if DSN is configured
+// (Guarded: this module is also imported by the build-time pre-render in Node.)
 const SENTRY_DSN = process.env.REACT_APP_SENTRY_DSN;
-if (SENTRY_DSN) {
+if (SENTRY_DSN && typeof window !== 'undefined') {
   import('@sentry/react').then(({ init, browserTracingIntegration }) => {
     init({
       dsn: SENTRY_DSN,
@@ -135,7 +136,7 @@ if (SENTRY_DSN) {
 }
 
 // Register service worker for PWA
-if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
@@ -274,7 +275,9 @@ function RouteFallback() {
   );
 }
 
-export default function App() {
+// The build-time pre-render (src/prerender.jsx) passes StaticRouter + its location; the browser uses the
+// default BrowserRouter. Passed in, so StaticRouter never ships in the client bundle.
+export default function App({ Router = BrowserRouter, routerProps } = {}) {
   // Allow one more recovery reload after the app has been up for a while (see utils/lazyWithRetry).
   useEffect(() => {
     const t = setTimeout(clearChunkReloadFlag, 10000);
@@ -289,7 +292,7 @@ export default function App() {
         </Box>
       )}
       <ErrorBoundary>
-        <BrowserRouter>
+        <Router {...routerProps}>
           <GATracker />
           <ScrollToTop />
           <React.Suspense fallback={<RouteFallback />}>
@@ -459,7 +462,7 @@ export default function App() {
 
           </Routes>
           </React.Suspense>
-        </BrowserRouter>
+        </Router>
 
         <ToastContainer
           position="top-center"

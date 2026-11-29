@@ -12,8 +12,12 @@ const PILL = {
   backend_down: { icon: CloudOff, color: '#eb5257', tip: 'Telegizer is temporarily unreachable. Your bots keep running. Reconnecting…' },
 };
 
+// Build-time pre-render (and the hydration pass that matches it) sees a healthy connection.
+const SERVER_SNAPSHOT = { status: 'ok', reconnecting: false, attempt: 0, since: 0, recoveredAt: 0 };
+const getServerSnapshot = () => SERVER_SNAPSHOT;
+
 export default function ConnectionStatus() {
-  const s = useSyncExternalStore(subscribe, getSnapshot);
+  const s = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const [dismissed, setDismissed] = useState(false);
   const [showBtn, setShowBtn] = useState(false);
   const [busy, setBusy] = useState(false);

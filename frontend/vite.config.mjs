@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => {
   for (const [k, v] of Object.entries(env)) define[`process.env.${k}`] = JSON.stringify(v);
   // Anything not set (e.g. REACT_APP_SENTRY_DSN locally) must still compile to `undefined`, as under CRA.
   define['process.env'] = '({})';
+  // Footer year: one value for the client bundle and the pre-render, so hydration text always matches.
+  define.__BUILD_YEAR__ = JSON.stringify(new Date().getFullYear());
 
   return {
     plugins: [react()],

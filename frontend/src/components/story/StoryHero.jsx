@@ -469,18 +469,30 @@ function Header({ story, scene, members, startMembers }) {
 }
 
 export function StoryPlayer({ story }) {
-  const reduced = useRef(prefersReducedMotion()).current;
+  // Both start in the pre-rendered state (motion allowed, not yet playing) so the first browser render
+  // matches the build-time HTML and React can hydrate it; the real values arrive right after mount.
+  const [reduced, setReduced] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const [sceneIdx, setSceneIdx] = useState(0);
   // Chapter one starts fully drawn so the pre-rendered page and the live one match on first paint.
-  const [elapsed, setElapsed] = useState(() => (reduced ? Infinity : 0));
-  const [userPaused, setUserPaused] = useState(reduced);
+  const [elapsed, setElapsed] = useState(0);
+  const [userPaused, setUserPaused] = useState(false);
   const [hoverPaused, setHoverPaused] = useState(false);
   const [offscreen, setOffscreen] = useState(false);
   const [animate, setAnimate] = useState(false);
   const root = useRef(null);
 
   const scene = story.scenes[sceneIdx];
-  const playing = !userPaused && !hoverPaused && !offscreen && !IS_PRERENDER;
+  const playing = mounted && !userPaused && !hoverPaused && !offscreen && !IS_PRERENDER;
+
+  useEffect(() => {
+    setMounted(true);
+    if (prefersReducedMotion()) {
+      setReduced(true);
+      setUserPaused(true);
+      setElapsed(Infinity);
+    }
+  }, []);
   const frame = useFrame(story, sceneIdx, sceneIdx === 0 && !animate ? Infinity : elapsed);
 
   const [runId, setRunId] = useState(0);

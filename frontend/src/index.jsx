@@ -10,60 +10,34 @@ import '@fontsource/ibm-plex-mono/latin-500.css';
 import './index.css';
 import App from './App';
 
-// Analytics (PostHog + GA4) is intentionally NOT initialized here.
-// Both are initialized lazily in their respective init functions below,
-// which are only called after the user explicitly accepts analytics in
-// the CookieConsent banner. This ensures no tracking before consent — GDPR compliant.
+import { isTelegramMiniApp } from './utils/telegram';
 
-export function initGA() {
-  const GA_ID = process.env.REACT_APP_GA_MEASUREMENT_ID || 'G-9WBC9137VQ';
-  if (!GA_ID || GA_ID === 'G-PLACEHOLDER') return;
-  if (window.__ga_initialized) return;
-
-  const script = document.createElement('script');
-  script.async = true;
-  script.src = `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`;
-  document.head.appendChild(script);
-
-  window.dataLayer = window.dataLayer || [];
-  window.gtag = function gtag() { window.dataLayer.push(arguments); };
-  window.gtag('js', new Date());
-  // send_page_view: false — we fire page_view manually on each route change
-  window.gtag('config', GA_ID, { send_page_view: false, anonymize_ip: true });
-
-  window.__ga_initialized = true;
-  window.__ga_id = GA_ID;
-}
-
-export function trackGAPageView(path) {
-  if (!window.__ga_initialized || !window.gtag) return;
-  window.gtag('event', 'page_view', { page_path: path });
-}
-
-export function initPostHog() {
-  const POSTHOG_KEY  = process.env.REACT_APP_POSTHOG_KEY;
-  const POSTHOG_HOST = process.env.REACT_APP_POSTHOG_HOST || 'https://us.i.posthog.com';
-
-  if (!POSTHOG_KEY || POSTHOG_KEY === 'phc_placeholder') return;
-  if (window.__posthog_initialized) return;
-
-  import('posthog-js').then(({ default: posthog }) => {
-    posthog.init(POSTHOG_KEY, {
-      api_host: POSTHOG_HOST,
-      autocapture: false,
-      capture_pageview: true,
-      persistence: 'localStorage',
-      loaded: (ph) => {
-        if (process.env.NODE_ENV === 'development') ph.opt_out_capturing();
-      },
-    });
-    window.__posthog_initialized = true;
-  }).catch(() => {});
-}
-
-const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(
+// The homepage is pre-rendered at build time (scripts/prerender.mjs). For a signed-out visitor outside
+// the Telegram Mini App the browser's first render matches that HTML exactly, so React hydrates it
+// (attaches to the existing DOM) instead of throwing it away and building it again — the largest
+// main-thread cost left on phones. Everyone else, every other route, and PRERENDER=0 builds (empty
+// #root) keep the plain client render. A mismatch is not fatal: React re-renders on the client.
+const container = document.getElementById('root');
+const app = (
   <React.StrictMode>
     <App />
   </React.StrictMode>
 );
+let signedIn = false;
+try { signedIn = !!localStorage.getItem('token'); } catch { /* storage blocked */ }
+// ?debug=1 mounts a debug panel the pre-render never had, so it takes the client-render path too.
+const canHydrate = container.hasChildNodes() && window.location.pathname === '/' && !signedIn
+  && !isTelegramMiniApp() && !/[?&]debug=1(&|$)/.test(window.location.search);
+if (canHydrate) {
+  ReactDOM.hydrateRoot(container, app, {
+    // A mismatch silently costs every visitor the speed-up, so make it visible: console + Sentry (when set up).
+    onRecoverableError: (err) => {
+      console.error('[hydrate] fell back to a client render:', err);
+      if (process.env.REACT_APP_SENTRY_DSN) {
+        import('@sentry/react').then((S) => S.captureException(err, { tags: { phase: 'hydrate' } })).catch(() => {});
+      }
+    },
+  });
+} else {
+  ReactDOM.createRoot(container).render(app);
+}

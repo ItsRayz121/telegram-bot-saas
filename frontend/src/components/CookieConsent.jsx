@@ -1,11 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { Box, Button, Typography, Stack, Link } from '@mui/material';
-import { initPostHog, initGA } from '../index';
+import { initPostHog, initGA } from '../services/tracking';
 
 const STORAGE_KEY = 'telegizer_cookie_consent';
 
+// Storage can throw (site data blocked in Safari, some webviews); treat that as "not decided".
+function readConsent() {
+  try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
+}
+function writeConsent(v) {
+  try { localStorage.setItem(STORAGE_KEY, v); } catch { /* storage blocked */ }
+}
+
 function bootIfPreviouslyAccepted() {
-  if (localStorage.getItem(STORAGE_KEY) === 'accepted') {
+  if (typeof window === 'undefined') return; // build-time pre-render
+  if (readConsent() === 'accepted') {
     initPostHog();
     initGA();
   }
@@ -16,20 +25,20 @@ export default function CookieConsent() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    if (!localStorage.getItem(STORAGE_KEY)) {
+    if (!readConsent()) {
       setVisible(true);
     }
   }, []);
 
   const accept = () => {
-    localStorage.setItem(STORAGE_KEY, 'accepted');
+    writeConsent('accepted');
     setVisible(false);
     initPostHog();
     initGA();
   };
 
   const decline = () => {
-    localStorage.setItem(STORAGE_KEY, 'declined');
+    writeConsent('declined');
     setVisible(false);
     if (window.__posthog_initialized && window.posthog) {
       window.posthog.opt_out_capturing();

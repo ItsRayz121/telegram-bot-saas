@@ -314,6 +314,9 @@ function LivePlatformStats({ proofRef, proofVisible, stats, statsLoading, proofK
   );
 }
 
+// Injected by vite.config.mjs (same value in the client and pre-render builds).
+// eslint-disable-next-line no-undef
+const BUILD_YEAR = typeof __BUILD_YEAR__ !== 'undefined' ? __BUILD_YEAR__ : new Date().getFullYear();
 const STATS_CACHE_KEY = 'telegizer_platform_stats_v1';
 const PROOF_KEYS_CACHE_KEY = 'telegizer_public_proof_keys_v1';
 function loadCachedProofKeys() {
@@ -336,11 +339,21 @@ function loadCachedStats() {
 export default function Landing() {
   usePageMeta();
   const navigate = useNavigate();
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+  let token = null;
+  try { token = typeof window !== 'undefined' ? localStorage.getItem('token') : null; } catch { /* storage blocked */ }
+  // Build year first (matches the pre-rendered HTML for hydration), then the real year after mount.
+  const [year, setYear] = useState(BUILD_YEAR);
+  useEffect(() => { setYear(new Date().getFullYear()); }, []);
 
-  const [platformStats, setPlatformStats] = useState(() => loadCachedStats());
+  // Cached numbers are read after mount, not during the first render: the build-time pre-render has no
+  // localStorage, and the first browser render must match it for hydration (see src/index.jsx).
+  const [platformStats, setPlatformStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(true);
-  const [proofKeys, setProofKeys] = useState(() => loadCachedProofKeys());
+  const [proofKeys, setProofKeys] = useState(undefined);
+  useEffect(() => {
+    setPlatformStats((cur) => cur ?? loadCachedStats());
+    setProofKeys((cur) => (cur === undefined ? loadCachedProofKeys() : cur));
+  }, []);
   const [proofRef, proofVisible] = useScrollReveal(0.1);
 
   useEffect(() => {
@@ -686,7 +699,7 @@ export default function Landing() {
             </Grid>
           </Grid>
           <Typography sx={{ ...mono, fontSize: '0.75rem', color: 'text.disabled', mt: 5 }}>
-            © {new Date().getFullYear()} Telegizer
+            © {year} Telegizer
           </Typography>
         </Container>
       </Box>

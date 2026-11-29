@@ -7,7 +7,7 @@ export default function PWAInstallBanner() {
   const [showAndroid, setShowAndroid] = useState(false);
   const [showIOS, setShowIOS] = useState(false);
   const [dismissed, setDismissed] = useState(
-    () => localStorage.getItem('pwa_banner_dismissed') === '1'
+    () => { try { return localStorage.getItem('pwa_banner_dismissed') === '1'; } catch { return false; } }
   );
 
   useEffect(() => {

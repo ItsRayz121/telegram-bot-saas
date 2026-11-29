@@ -3783,6 +3783,34 @@ None. If sign-in breaks, revert: Vercel redeploys the old UI in about 2 minutes.
 - Browser (stubbed API) at 375/768/1440 px: empty submit, 401 wrong password (message shown and focused), 2FA wrong code (stays on the code step), terms not ticked, password rule, reduced motion. No sideways scroll, no page errors.
 - e2e axe passes on /login and /register (desktop + phone); visual baselines updated for login.
 
+## perf(homepage): hydrate the pre-rendered homepage instead of rebuilding it — 2026-11-29
+**Date:** 2026-11-29 · **Risk:** medium (homepage boot path) · **Touches:** homepage rendering only. No money, data, bot hot path or plan limits.
+
+### What changed
+- The build-time pre-render now renders the whole `<App>` (not just `<Landing>`). For signed-out visitors on `/`, outside the Telegram Mini App and without `?debug=1`, `src/index.jsx` calls `hydrateRoot`, which attaches to the existing HTML instead of discarding and rebuilding it. Every other case keeps `createRoot`, exactly as before.
+- To make the first browser render match the HTML, these now happen after mount: reduced-motion detection and autoplay (story hero), cached landing stats, and the footer year (the build year renders first).
+- Analytics helpers moved from `index.jsx` to `services/tracking.js`. Browser-only module code (Sentry init, service worker, cookie-consent boot, PWA banner) is guarded so it can run in the Node pre-render. Hydration fallbacks are logged with `console.error` and sent to Sentry with the tag `phase: hydrate`.
+
+### To revert
+```bash
+git log --oneline --grep "hydrate the pre-rendered homepage"   # find the sha
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The previous behaviour: client-only render on every route, and the pre-render of `<Landing>` only.
+- ⚠️ No data is involved; nothing to restore.
+
+### Kill switch
+`PRERENDER=0` in Vercel env (Production), then **Redeploy** (~2 min). The homepage ships an empty `#root`, so `index.jsx` takes the plain `createRoot` path and hydration is off. There is no faster switch: hydration happens before any config could be fetched. A hydration mismatch is not an outage either. React re-renders on the client (the old behaviour) and Sentry gets a `phase: hydrate` event.
+
+### Safety properties (verified, not assumed)
+- The browser keeps the server-rendered `<h1>` node (hydrated) for: fresh visitor on phone and desktop, returning visitor with cached stats, and reduced motion. It is replaced (client render) for signed-in visitors and `?debug=1`. No hydration errors were logged in any case.
+- Story hero after hydration: chapters advance in order, pause/resume keeps position, reduced motion has no autoplay.
+- Lighthouse phone, same machine, alternating runs (median of 4): performance 71 → 78, total blocking time 2,227 → 982 ms, time to interactive 5.9 → 4.6 s.
+- 144 unit tests and 168 e2e tests pass (desktop + phone: smoke, axe, responsive, visual).
+
 ---
 
 ## Template — copy this for the next change
