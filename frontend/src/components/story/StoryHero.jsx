@@ -13,7 +13,6 @@ import { PALETTE, FONT_MONO } from '../../theme';
 
 const mono = { fontFamily: FONT_MONO, fontVariantNumeric: 'tabular-nums', letterSpacing: 0 };
 const IS_PRERENDER = typeof window === 'undefined';
-const TICK = 100;
 
 const SKIN = {
   telegram: { accent: PALETTE.blue, accentLt: PALETTE.blueLt, botIcon: Telegram },
@@ -57,6 +56,17 @@ function useFrame(story, sceneIdx, elapsed) {
     });
     return { rows, removed, members, stamp };
   }, [story, sceneIdx, elapsed]);
+}
+
+// The next time (ms into the chapter) after `elapsed` at which the chat changes: an event appears,
+// a stamp ends, or the chapter ends.
+export function nextBoundary(scene, elapsed) {
+  let next = scene.dur;
+  scene.events.forEach((e) => {
+    if (e.t > elapsed && e.t < next) next = e.t;
+    if (e.type === 'stamp' && e.t + e.dur > elapsed && e.t + e.dur < next) next = e.t + e.dur;
+  });
+  return next;
 }
 
 // ── Chat pieces ──────────────────────────────────────────────────────────────
@@ -473,19 +483,39 @@ export function StoryPlayer({ story }) {
   const playing = !userPaused && !hoverPaused && !offscreen && !IS_PRERENDER;
   const frame = useFrame(story, sceneIdx, sceneIdx === 0 && !animate ? Infinity : elapsed);
 
+  const [runId, setRunId] = useState(0);
+  const runRef = useRef(null);
   const goTo = useCallback((i) => {
+    runRef.current = null; // a pending timer from the old chapter must not touch the new one
     setAnimate(true);
     setSceneIdx((i + story.scenes.length) % story.scenes.length);
     setElapsed(reduced ? Infinity : 0);
+    setRunId((r) => r + 1);
   }, [reduced, story.scenes.length]);
 
+  // Advance straight to the next moment the chat changes instead of ticking every 100 ms: a tick
+  // re-rendered the whole hero (and regenerated its styles) ten times a second, which cost seconds
+  // of main-thread time on phones. On pause, the time already played is saved so resume is exact.
   useEffect(() => {
-    if (!playing) return undefined;
-    const id = setInterval(() => {
-      setElapsed((e) => e + TICK);
-    }, TICK);
-    return () => clearInterval(id);
-  }, [playing]);
+    if (!playing || elapsed === Infinity) {
+      const run = runRef.current;
+      runRef.current = null;
+      if (run && run.scene === scene && run.base === elapsed) {
+        setElapsed(Math.min(run.base + (performance.now() - run.start), run.target));
+      }
+      return undefined;
+    }
+    // Chapter over: the effect below moves on. Scheduling here would leave a 0 ms timeout that can fire
+    // after the next chapter starts and skip it.
+    if (elapsed >= scene.dur) { runRef.current = null; return undefined; }
+    const target = nextBoundary(scene, elapsed);
+    const run = { scene, base: elapsed, target, start: performance.now() };
+    runRef.current = run;
+    const id = setTimeout(() => { if (runRef.current === run) setElapsed(target); }, Math.max(0, target - elapsed));
+    return () => clearTimeout(id);
+    // runId: re-clicking the current chapter at elapsed 0 changes nothing else, and goTo has already
+    // voided the old timer, so without it the chat would freeze.
+  }, [playing, elapsed, scene, runId]);
 
   useEffect(() => {
     if (elapsed >= scene.dur && elapsed !== Infinity) goTo(sceneIdx + 1);
@@ -587,11 +617,21 @@ export function StoryPlayer({ story }) {
                 }}
               >
                 <Box sx={{ height: 3, width: '100%', borderRadius: 2, bgcolor: 'rgba(236,236,238,0.12)', overflow: 'hidden' }}>
-                  <Box sx={{
-                    height: '100%', width: '100%', transformOrigin: 'left center', transform: `scaleX(${fill})`,
-                    bgcolor: sc.tone === 'alarm' ? PALETTE.red : s.accent,
-                    transition: playing && i === sceneIdx && fill > 0 ? `transform ${TICK}ms linear` : 'none',
-                  }} />
+                  {/* The running chapter's bar is one CSS animation over the chapter's length, paused with the
+                      story — no per-tick React render. Remounted (key) whenever a chapter (re)starts. */}
+                  <Box
+                    key={i === sceneIdx ? `run-${runId}` : 'static'}
+                    data-story-progress=""
+                    style={i === sceneIdx && progress < 1 ? {
+                      animation: `stProg ${scene.dur}ms linear both`,
+                      animationPlayState: playing ? 'running' : 'paused',
+                    } : { transform: `scaleX(${fill})` }}
+                    sx={{
+                      height: '100%', width: '100%', transformOrigin: 'left center',
+                      bgcolor: sc.tone === 'alarm' ? PALETTE.red : s.accent,
+                      '@keyframes stProg': { from: { transform: 'scaleX(0)' }, to: { transform: 'scaleX(1)' } },
+                    }}
+                  />
                 </Box>
               </Box>
             );

@@ -38,43 +38,45 @@ export default function CookieConsent() {
 
   if (!visible) return null;
 
+  // One slim bar instead of a card: on phones the old card covered the hero CTA and
+  // half the story. Region, not dialog — it is non-modal and never traps focus.
   return (
     <Box
-      role="dialog"
-      aria-live="polite"
+      role="region"
       aria-label="Cookie consent"
       sx={{
         position: 'fixed',
         bottom: { xs: 0, sm: 16 },
         left: { xs: 0, sm: 16 },
         right: { xs: 0, sm: 'auto' },
-        maxWidth: { sm: 440 },
+        maxWidth: { sm: 520 },
         zIndex: 9999,
         bgcolor: 'background.paper',
         border: '1px solid',
         borderColor: 'divider',
+        borderWidth: { xs: '1px 0 0 0', sm: '1px' },
         borderRadius: { xs: 0, sm: 2 },
-        p: 2.5,
-        boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
+        px: 2,
+        py: 1.25,
+        pb: { xs: 'calc(10px + env(safe-area-inset-bottom))', sm: 1.25 },
+        boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
       }}
     >
-      <Typography variant="body2" fontWeight={600} mb={0.75}>
-        Analytics cookies
-      </Typography>
-      <Typography variant="caption" color="text.secondary" display="block" mb={2} lineHeight={1.6}>
-        We use Google Analytics and PostHog (anonymised usage) to improve the product.
-        No data is sold or shared with advertisers.{' '}
-        <Link href="/privacy" color="primary.light" underline="hover">
-          Privacy policy
-        </Link>
-      </Typography>
-      <Stack direction="row" spacing={1}>
-        <Button size="small" variant="contained" onClick={accept} sx={{ flexShrink: 0 }}>
-          Accept
-        </Button>
-        <Button size="small" variant="text" color="inherit" onClick={decline} sx={{ color: 'text.secondary' }}>
-          Decline
-        </Button>
+      <Stack direction="row" alignItems="center" spacing={1.5}>
+        <Typography variant="caption" color="text.secondary" sx={{ flex: 1, lineHeight: 1.45 }}>
+          Can we use analytics cookies (Google Analytics, PostHog) to improve the product?{' '}
+          <Link href="/privacy" color="primary.light" underline="hover">
+            Privacy
+          </Link>
+        </Typography>
+        <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
+          <Button size="small" variant="text" color="inherit" onClick={decline} sx={{ color: 'text.secondary', minWidth: 0, minHeight: 36 }}>
+            Decline
+          </Button>
+          <Button size="small" variant="contained" onClick={accept} sx={{ minHeight: 36 }}>
+            Accept
+          </Button>
+        </Stack>
       </Stack>
     </Box>
   );

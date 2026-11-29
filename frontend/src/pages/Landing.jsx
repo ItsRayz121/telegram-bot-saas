@@ -68,19 +68,13 @@ const STEPS = [
   { title: 'Turn on what you need', desc: 'AutoMod, scheduled posts, levels, analytics.' },
 ];
 
-// Real, named testimonials. Add entries here (with the person's permission) and the section switches
-// from the paraphrased feedback below to these automatically. Only `quote` and `name` are required.
+// Real, named testimonials. Add entries here (with the person's permission) and the section appears
+// automatically; while the list is empty it is not shown at all. Only `quote` and `name` are required.
 //   { quote: '…', name: 'Mira K.', role: 'Admin', community: 'Base builders', members: '12K members',
 //     link: 'https://t.me/basebuilders' }
 const TESTIMONIALS = [];
-
-// Paraphrased feedback from early test communities — shown only while TESTIMONIALS is empty, and labelled
-// as paraphrased, never presented as named quotes.
-const EARLY_FEEDBACK = [
-  { text: 'AutoMod cut my daily moderation work dramatically. Spam was the biggest pain point and now it just handles itself.', context: 'Community admin, crypto group' },
-  { text: 'Scheduling posts once and forgetting about them is exactly what I needed. My group stays active even when I am offline.', context: 'Project founder, managing 4 groups' },
-  { text: 'Seeing which invite links actually brought real members changed how I run growth.', context: 'Group owner, DeFi community' },
-];
+// The sections after testimonials keep alternating backgrounds whether or not it is shown.
+const HAS_QUOTES = TESTIMONIALS.length > 0;
 
 // The wider product family. Telegizer (this page) is the Telegram pillar; Echo is
 // the in-app AI assistant; Guildizer is the separate Discord product (shares this
@@ -418,6 +412,7 @@ export default function Landing() {
       </AppBar>
 
       {/* ── Hero: a five-minute story, without and with Telegizer ── */}
+      <Box component="main">
       <StoryHero
         story={TELEGIZER_STORY}
         active="telegram:group"
@@ -519,10 +514,9 @@ export default function Landing() {
         </Grid>
       </Section>
 
-      {/* ── Testimonials (named) or early feedback (paraphrased) ── */}
-      <Section>
-        {TESTIMONIALS.length > 0 ? (
-          <>
+      {/* ── Testimonials: only real, named quotes. Hidden until TESTIMONIALS has entries. ── */}
+      {TESTIMONIALS.length > 0 && (
+        <Section>
             <SectionHead label="testimonials" title="What group admins say" sub="From admins running Telegizer in their communities." />
             <Grid container spacing={3}>
               {TESTIMONIALS.map((t) => (
@@ -545,26 +539,11 @@ export default function Landing() {
                 </Grid>
               ))}
             </Grid>
-          </>
-        ) : (
-          <>
-            <SectionHead label="early feedback" title="What early users tell us" sub="Paraphrased from our first test communities." />
-            <Grid container spacing={3}>
-              {EARLY_FEEDBACK.map((t) => (
-                <Grid item xs={12} md={4} key={t.context}>
-                  <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', p: 3, borderRadius: '12px', bgcolor: PALETTE.bg2, border: `1px solid ${PALETTE.border1}` }}>
-                    <Typography sx={{ fontSize: '1rem', lineHeight: 1.6, flex: 1 }}>“{t.text}”</Typography>
-                    <Typography sx={{ fontSize: '0.8125rem', color: 'text.disabled', mt: 3 }}>{t.context}</Typography>
-                  </Box>
-                </Grid>
-              ))}
-            </Grid>
-          </>
-        )}
-      </Section>
+        </Section>
+      )}
 
       {/* ── Pricing ── */}
-      <Section alt>
+      <Section alt={HAS_QUOTES}>
         <SectionHead label="pricing" title="Start free, upgrade when the group grows" sub="Pay with 300+ cryptocurrencies. Plans never auto-renew." />
         <Grid container spacing={3}>
           {PLANS.map((plan) => (
@@ -610,7 +589,7 @@ export default function Landing() {
       </Section>
 
       {/* ── FAQ ── */}
-      <Section id="faq">
+      <Section id="faq" alt={!HAS_QUOTES}>
         <Grid container spacing={{ xs: 4, md: 8 }}>
           <Grid item xs={12} md={4}>
             <SectionHead label="faq" title="Common questions" />
@@ -637,7 +616,7 @@ export default function Landing() {
       </Section>
 
       {/* ── Product family (cross-sell — hero stays focused on Telegram) ── */}
-      <Section alt>
+      <Section alt={HAS_QUOTES}>
         <SectionHead label="the telegizer family" title="One toolkit for every community you run" />
         <Grid container spacing={3}>
           {PRODUCT_FAMILY.map((p) => {
@@ -668,7 +647,7 @@ export default function Landing() {
       </Section>
 
       {/* ── Final CTA ── */}
-      <Section sx={{ py: { xs: 10, md: 14 } }}>
+      <Section alt={!HAS_QUOTES} sx={{ py: { xs: 10, md: 14 } }}>
         <Box sx={{ textAlign: 'center', maxWidth: 560, mx: 'auto' }}>
           <Typography component="h2" sx={{ fontSize: { xs: '1.875rem', md: '2.5rem' }, fontWeight: 500, lineHeight: 1.15, letterSpacing: '-0.02em' }}>
             Give your group a moderator that never logs off
@@ -682,6 +661,8 @@ export default function Landing() {
           </Stack>
         </Box>
       </Section>
+
+      </Box>
 
       {/* ── Footer ── */}
       <Box component="footer" sx={{ borderTop: `1px solid ${PALETTE.border1}`, py: 6, bgcolor: PALETTE.bg1 }}>

@@ -3729,6 +3729,34 @@ If Mini App login breaks: remove `defer` from the `tg-boot.js` script tag in `fr
 - Lighthouse (phone preset, local): homepage 52–58 → 65–72; first paint ~1.2 s; CLS 0; accessibility and SEO 100.
 - Discord settings: four cards that crashed the whole server page when an API response lacked a list now show empty state or a warning instead.
 
+## fix(landing): real moderation count, lighter story hero, slim cookie bar — 2026-11-29
+**Date:** 2026-11-29 · **Risk:** low · **Touches:** public stats endpoint (read-only), homepage UI. No money, deletion, bot hot path or plan limits.
+
+### What changed
+- `/api/platform-stats` counted event names the bots never write, so "Moderation actions" on the homepage was always 0. It now counts what the official bot (`mod_*`, `automod_action`) and custom bots (`AuditLog`) actually record, counting each AutoMod hit once. The response is cached in-process for 60 s.
+- Story hero no longer re-renders every 100 ms: it waits for the next chat change, and the chapter bar is a CSS animation. Fixed a chapter-skip and a freeze found in review.
+- Cookie banner is one slim bar (phone: 175 px → 75 px tall). Paraphrased "early feedback" quotes are hidden until real named ones are added. Landing pages gained a `<main>` landmark.
+
+### To revert
+```bash
+git log --oneline --grep "real moderation count"   # find the sha
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Old counter (shows 0 again), old 100 ms story timer, old cookie card, paraphrased quotes.
+- ⚠️ Nothing is written or deleted by this change; there is no data to restore.
+
+### Kill switch
+None needed (read-only stats, presentational UI). Stats look wrong → revert; the counter has no side effects.
+
+### Safety properties (verified, not assumed)
+- Backend: 392 tests pass (Python 3.12 venv), including `test_platform_stats.py` (both bot types, reversals excluded, AutoMod warn counted once).
+- Frontend: 144 unit tests pass; e2e a11y/smoke/responsive pass on desktop + phone; visual baselines updated for echo/landing/pricing (cookie bar).
+- Browser: 375/768/1440 px, no sideways scroll, no page errors; all 8 chapters play in order, pause/resume keeps position, reduced motion has no autoplay.
+- Lighthouse phone (local, median of 3): performance 69 → 74, LCP 3.1 s → 0.9 s, accessibility 100.
+
 ---
 
 ## Template — copy this for the next change

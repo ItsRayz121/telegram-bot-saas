@@ -58,7 +58,9 @@ async function settle(page) {
   // Wait for every finite CSS/Web animation to finish (dialog and alert entrances, label transitions), so axe never
   // samples a half-faded element. Looping animations (spinners) are ignored.
   await page.evaluate(() => Promise.all(document.getAnimations()
-    .filter((a) => a.effect && a.effect.getComputedTiming().iterations !== Infinity)
+    .filter((a) => a.effect && a.effect.getComputedTiming().iterations !== Infinity
+        // The story hero's chapter bar runs for a whole chapter and restarts; it only moves a decorative bar.
+        && !(a.effect.target && a.effect.target.closest && a.effect.target.closest('[data-story-progress]')))
     .map((a) => a.finished.catch(() => {}))));
 }
 
@@ -67,7 +69,9 @@ async function settle(page) {
 async function animationsDone(page) {
   for (let i = 0; i < 4; i += 1) {
     const pending = await page.evaluate(() => Promise.all(document.getAnimations()
-      .filter((a) => a.effect && a.effect.getComputedTiming().iterations !== Infinity)
+      .filter((a) => a.effect && a.effect.getComputedTiming().iterations !== Infinity
+        // The story hero's chapter bar runs for a whole chapter and restarts; it only moves a decorative bar.
+        && !(a.effect.target && a.effect.target.closest && a.effect.target.closest('[data-story-progress]')))
       .map((a) => a.finished.then(() => 1, () => 1))).then((r) => r.length));
     await page.waitForTimeout(120);
     if (!pending) return;

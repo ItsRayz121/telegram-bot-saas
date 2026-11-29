@@ -236,6 +236,7 @@ export default function EchoLanding() {
       </AppBar>
 
       {/* ── Hero: the same story format as Telegizer and Guildizer ── */}
+      <Box component="main">
       <StoryHero
         story={ECHO_STORY}
         active="telegram:assistant"
@@ -580,6 +581,8 @@ export default function EchoLanding() {
             </Button>
           </Stack>
         </Container>
+      </Box>
+
       </Box>
 
       {/* ── Footer ── */}

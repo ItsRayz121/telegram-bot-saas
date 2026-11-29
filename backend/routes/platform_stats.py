@@ -1,8 +1,9 @@
 """Public platform stats — no auth required. Powers the landing page live counters."""
+import time
 from datetime import datetime, timedelta
 from flask import Blueprint, jsonify
-from sqlalchemy import func
-from ..models import db, TelegramGroup, OfficialMember, BotEvent, AutoReplyLog, Bot
+from sqlalchemy import func, or_, and_
+from ..models import db, TelegramGroup, OfficialMember, BotEvent, AutoReplyLog, Bot, AuditLog
 from ..middleware.rate_limit import rate_limit
 
 platform_stats_bp = Blueprint("platform_stats", __name__)
@@ -30,16 +31,36 @@ def get_public_proof_metrics():
     return jsonify({"metrics": public, "generated_at": full["generated_at"]})
 
 
-MOD_EVENT_TYPES = {
-    "ban", "mute", "warn", "kick", "delete_message",
-    "spam_removed", "link_removed", "flood_muted",
-}
+# Enforcement actions only (no unban/unmute/removewarning, no raid-mode notes), using the names the
+# bots actually write. The old set ("ban", "spam_removed", ...) matched nothing the official bot logs,
+# so the landing page showed 0 moderation actions.
+# Official bot -> BotEvent.event_type (same names as analytics_insights.OFFICIAL_MOD_EVENT_TYPES).
+OFFICIAL_MOD_EVENTS = (
+    "mod_warning", "mod_warn", "mod_ban", "mod_kick", "mod_mute", "mod_tempmute",
+    "mod_tempban", "mod_purge", "automod_action",
+)
+# Custom bots -> AuditLog.action_type (DatabaseManager.log_action); plus any "automod_<action>".
+CUSTOM_MOD_ACTIONS = ("warn", "ban", "tempban", "kick", "mute", "auto_ban", "bot_banned")
+
+
+# Public, unauthenticated and hit on every homepage view: keep the last answer for a minute so the
+# counts (several full-table COUNTs, audit_logs unindexed on action_type) run at most once a minute.
+_STATS_TTL_SECONDS = 60
+_stats_cache = {"at": 0.0, "body": None}
 
 
 @platform_stats_bp.route("/api/platform-stats", methods=["GET"])
 @rate_limit(requests_per_minute=60)
 def get_platform_stats():
     """Return aggregate platform stats for the public landing page."""
+    now = time.monotonic()
+    if _stats_cache["body"] is None or now - _stats_cache["at"] > _STATS_TTL_SECONDS:
+        _stats_cache["body"] = _compute_platform_stats()
+        _stats_cache["at"] = now
+    return jsonify(_stats_cache["body"])
+
+
+def _compute_platform_stats():
     week_ago = datetime.utcnow() - timedelta(days=7)
 
     # Official bot groups (Telegizer shared bot)
@@ -62,9 +83,17 @@ def get_platform_stats():
     total_members = official_members + custom_member_count
 
     # Moderation actions across ALL event sources
-    mod_actions = db.session.query(func.count(BotEvent.id)).filter(
-        BotEvent.event_type.in_(MOD_EVENT_TYPES),
+    official_mod = db.session.query(func.count(BotEvent.id)).filter(
+        BotEvent.event_type.in_(OFFICIAL_MOD_EVENTS),
     ).scalar() or 0
+    # Every AutoMod hit writes one "automod_<action>" row; when it warns it ALSO writes a "warn" row with
+    # moderator_id "automod" (DatabaseManager.add_warning). Count the hit once: skip AutoMod's own warn rows.
+    custom_mod = db.session.query(func.count(AuditLog.id)).filter(or_(
+        and_(AuditLog.action_type.in_(CUSTOM_MOD_ACTIONS),
+             or_(AuditLog.moderator_id.is_(None), AuditLog.moderator_id != "automod")),
+        AuditLog.action_type.like("automod\\_%", escape="\\"),
+    )).scalar() or 0
+    mod_actions = official_mod + custom_mod
 
     # AI replies across all groups
     ai_replies = db.session.query(func.count(AutoReplyLog.id)).scalar() or 0
@@ -85,7 +114,7 @@ def get_platform_stats():
     # admin console always agree: groups managed = active now; ever = any status.
     groups_ever = TelegramGroup.query.count()
 
-    return jsonify({
+    return {
         "groups_managed": official_count,
         "groups_ever": groups_ever,
         "total_groups": total_groups,
@@ -97,4 +126,4 @@ def get_platform_stats():
         "new_members_this_week": new_members_week,
         "new_groups_this_week": new_groups_this_week,
         "updated_at": datetime.utcnow().isoformat() + "Z",
-    })
+    }

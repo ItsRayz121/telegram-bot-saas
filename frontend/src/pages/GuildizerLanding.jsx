@@ -250,6 +250,7 @@ export default function GuildizerLanding() {
       </AppBar>
 
       {/* ── Hero: the same story format as Telegizer and Echo ── */}
+      <Box component="main">
       <StoryHero
         story={GUILDIZER_STORY}
         active="discord:server"
@@ -597,6 +598,8 @@ export default function GuildizerLanding() {
             </Button>
           </Stack>
         </Container>
+      </Box>
+
       </Box>
 
       {/* ── Footer ── */}
