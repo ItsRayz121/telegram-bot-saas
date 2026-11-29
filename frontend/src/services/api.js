@@ -109,7 +109,13 @@ api.interceptors.response.use(
       }
     }
 
-    if (error.response?.status === 401 && isAuthEndpoint) {
+    // A 401 from an endpoint that checks something the visitor just typed (password, 2FA code) means
+    // "wrong input", not "session over": hand it back to the form. Clearing the session here reloaded
+    // /login, so a wrong password showed no message, a wrong 2FA code dropped back to the email step,
+    // and a mistyped current password on change-password / delete-account logged the user out.
+    const CREDENTIAL_CHECKS = ['/api/auth/login', '/api/auth/verify-totp-login', '/api/auth/change-password', '/api/auth/account'];
+    const isCredentialCheck = CREDENTIAL_CHECKS.some((p) => original.url?.split('?')[0].endsWith(p));
+    if (error.response?.status === 401 && isAuthEndpoint && !isCredentialCheck) {
       _clearSession();
     }
 

@@ -3757,6 +3757,32 @@ None needed (read-only stats, presentational UI). Stats look wrong → revert; t
 - Browser: 375/768/1440 px, no sideways scroll, no page errors; all 8 chapters play in order, pause/resume keeps position, reduced motion has no autoplay.
 - Lighthouse phone (local, median of 3): performance 69 → 74, LCP 3.1 s → 0.9 s, accessibility 100.
 
+## feat(auth): redesigned login and sign-up; wrong password no longer reloads the page — 2026-11-29
+**Date:** 2026-11-29 · **Risk:** medium (sign-in path) · **Touches:** login, sign-up, 2FA screen, API 401 handling. No money, deletion or plan limits.
+
+### What changed
+- Login, sign-up and the 2FA step share a new layout: form on the left, a one-time product scene on the right (desktop only). Show/hide password, Caps Lock warning, inline email/name checks, a live "8 or more characters" rule, focused and announced errors, and a sign-up button that explains a missing terms tick instead of staying disabled. The calls sent to the API are unchanged.
+- **Bug fix (was live):** a 401 from `/api/auth/login`, `/verify-totp-login`, `/change-password` or `DELETE /account` made the API client clear the session and hard-reload `/login`. So a wrong password showed no message, a wrong 2FA code dropped back to the email step, and a mistyped current password logged the user out. These four now return the error to the form. Other 401s still clear the session.
+
+### To revert
+```bash
+git log --oneline --grep "redesigned login and sign-up"   # find the sha
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Old centred-card login/sign-up and the old 401 behaviour (including the bug above).
+- ⚠️ No data is written by this change. Accounts created meanwhile stay created (same API payload either way).
+
+### Kill switch
+None. If sign-in breaks, revert: Vercel redeploys the old UI in about 2 minutes. The backend is untouched.
+
+### Safety properties (verified, not assumed)
+- `api.auth401.test.js`: 3 of 4 cases fail on the old interceptor and pass on the new one. 144 frontend unit tests pass.
+- Browser (stubbed API) at 375/768/1440 px: empty submit, 401 wrong password (message shown and focused), 2FA wrong code (stays on the code step), terms not ticked, password rule, reduced motion. No sideways scroll, no page errors.
+- e2e axe passes on /login and /register (desktop + phone); visual baselines updated for login.
+
 ---
 
 ## Template — copy this for the next change
