@@ -25,6 +25,12 @@ class User(db.Model):
     password_hash = db.Column(db.String(255), nullable=True)
     full_name = db.Column(db.String(255), nullable=True)
     auth_provider = db.Column(db.String(20), nullable=False, default='email')  # 'email' | 'telegram' | 'both'
+    # Google account ID (the ID token's `sub`) once the user signs in with Google. Google users keep
+    # auth_provider='email': their identity is still the (Google-verified) email address.
+    google_sub = db.Column(db.String(64), unique=True, nullable=True, index=True)
+    # Every JWT issued before this moment is rejected (auth.is_token_revoked). Set when an account is
+    # taken back from someone who registered the address without owning it.
+    sessions_valid_after = db.Column(db.DateTime, nullable=True)
     subscription_tier = db.Column(db.String(50), default="free", nullable=False)
     subscription_expires = db.Column(db.DateTime, nullable=True)
     # Extended subscription lifecycle fields (1-A-01)
@@ -185,6 +191,8 @@ class User(db.Model):
             "full_name": self.full_name,
             "auth_provider": self.auth_provider or "email",
             "email_linked": bool(self.email),
+            "google_linked": bool(self.google_sub),
+            "has_password": bool(self.password_hash),
             "subscription_tier": self.subscription_tier,
             "subscription_expires": self.subscription_expires.isoformat() if self.subscription_expires else None,
             "is_banned": self.is_banned,

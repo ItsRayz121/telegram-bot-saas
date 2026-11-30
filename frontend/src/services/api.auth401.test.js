@@ -28,6 +28,11 @@ describe('401 handling on auth endpoints', () => {
     expect(localStorage.getItem('user')).toBe('{"id":1}');
   });
 
+  it('the public Google config lookup never clears a session', async () => {
+    await expect(auth.googleConfig()).rejects.toBeTruthy();
+    expect(localStorage.getItem('user')).toBe('{"id":1}');
+  });
+
   it('other auth endpoints still clear an expired session', async () => {
     await expect(api.post('/api/auth/2fa/setup')).rejects.toBeTruthy();
     expect(localStorage.getItem('user')).toBeNull();

@@ -65,6 +65,7 @@ DEFAULT_SETTINGS = {
 # key -> {enabled, description}
 DEFAULT_FLAGS = {
     "registrations_enabled":   {"enabled": True, "description": "Allow new account sign-ups. Off = registration is blocked."},
+    "google_signin_enabled":   {"enabled": True, "description": "Show \"Continue with Google\" on sign-in and sign-up. Off = the button disappears and /api/auth/google refuses; email sign-in is unaffected. Google-only accounts can still get in with Forgot password."},
     "ai_features_enabled":     {"enabled": True, "description": "Master switch for AI features platform-wide."},
     "marketplace_enabled":     {"enabled": True, "description": "Enable the marketplace section."},
     "referrals_enabled":       {"enabled": True, "description": "Enable the referral program."},

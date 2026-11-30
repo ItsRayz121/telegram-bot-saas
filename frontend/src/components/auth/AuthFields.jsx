@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, IconButton, InputAdornment, TextField, Typography } from '@mui/material';
-import { Visibility, VisibilityOff, Check } from '@mui/icons-material';
+import { Alert, Box, Button, CircularProgress, IconButton, InputAdornment, Link, TextField, Typography } from '@mui/material';
+import { Visibility, VisibilityOff, Check, MailOutline, ArrowBack } from '@mui/icons-material';
 import { PALETTE } from '../../theme';
 
 // Password field with show/hide and a Caps Lock warning (the usual cause of "wrong password").
@@ -102,5 +102,81 @@ export function SubmitButton({ loading, busyLabel, children, ...props }) {
 export function SwitchLine({ children }) {
   return (
     <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', mt: 3 }}>{children}</Typography>
+  );
+}
+
+
+// ── Pieces of the "choose how to continue" screen ─────────────────────────────
+
+export function OrDivider() {
+  return (
+    <Box role="separator" sx={{ display: 'flex', alignItems: 'center', gap: 2, my: 2.5, color: 'text.secondary', fontSize: '0.8125rem' }}>
+      <Box sx={{ flex: 1, height: '1px', bgcolor: PALETTE.border2 }} />
+      or
+      <Box sx={{ flex: 1, height: '1px', bgcolor: PALETTE.border2 }} />
+    </Box>
+  );
+}
+
+// Secondary method button, same height as Google's large button so the two read as a pair.
+export function MethodButton({ children, onClick, icon = <MailOutline fontSize="small" /> }) {
+  return (
+    <Button
+      fullWidth
+      variant="outlined"
+      color="inherit"
+      onClick={onClick}
+      startIcon={icon}
+      sx={{
+        height: 44, borderRadius: '4px', borderColor: PALETTE.border2, color: 'text.primary', fontWeight: 500,
+        '&:hover': { borderColor: PALETTE.text3, bgcolor: 'rgba(236,236,238,0.04)' },
+      }}
+    >
+      {children}
+    </Button>
+  );
+}
+
+// Consent line for one-click methods (Google can create an account on either page).
+export function TermsNote({ aup = false }) {
+  const l = { color: 'text.secondary', textDecorationColor: 'currentColor' };
+  return (
+    <Typography variant="caption" component="p" color="text.disabled" sx={{ mt: 2.5, lineHeight: 1.6 }}>
+      By continuing, you agree to the{' '}
+      <Link href="/terms" target="_blank" rel="noopener" sx={l}>Terms</Link>
+      {aup ? ', ' : ' and '}
+      <Link href="/privacy" target="_blank" rel="noopener" sx={l}>Privacy policy</Link>
+      {aup && <>{' '}and{' '}<Link href="/acceptable-use" target="_blank" rel="noopener" sx={l}>Acceptable use policy</Link></>}.
+    </Typography>
+  );
+}
+
+export function BackToOptions({ onClick, children = 'All sign-in options' }) {
+  return (
+    <Link
+      component="button"
+      type="button"
+      onClick={onClick}
+      underline="hover"
+      sx={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 0.75, mb: 2, color: 'text.secondary', font: 'inherit', fontSize: '0.875rem' }}
+    >
+      <ArrowBack sx={{ fontSize: 16 }} /> {children}
+    </Link>
+  );
+}
+
+// Re-keyed per step so each step fades in; nothing moves for reduced-motion users.
+export function StepFade({ stepKey, children }) {
+  return (
+    <Box
+      key={stepKey}
+      sx={{
+        '@keyframes authStep': { from: { opacity: 0, transform: 'translateX(8px)' }, to: { opacity: 1, transform: 'none' } },
+        animation: 'authStep 0.22s cubic-bezier(0.22,1,0.36,1) both',
+        '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+      }}
+    >
+      {children}
+    </Box>
   );
 }

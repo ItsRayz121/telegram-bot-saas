@@ -3870,6 +3870,47 @@ None (deploy configuration). If a deploy misbehaves, fix `.railway/railway.ts` a
 - Railway API read-back after apply: `telegram-bot-saas` has preDeploy `python -m backend.migrate` and health check `/health` with timeout 300; Discord web API has its gunicorn start command and `/health`; Discord bot `python bot.py`; celery-worker the idle command. Postgres, Postgres-Discord and Redis are unchanged.
 - `railway config migrate status`: no services in production read config files.
 
+## feat(auth): "Continue with Google" and a two-step sign-in / sign-up — 2026-11-30
+**Date:** 2026-11-30 · **Risk:** medium (sign-in path, account creation) · **Touches:** login, sign-up, account linking, a new `users.google_sub` column. No money or plan limits.
+
+### What changed
+- Sign-in and sign-up open on a short "choose how" screen: Google's official "Continue with Google" / "Sign up with Google" button, "or", "Continue with email". Choosing email opens the short form (`?method=email`; the browser's back button returns to the choices). If Google is off, blocked or inside the Telegram Mini App, the page goes straight to the email form.
+- New `POST /api/auth/google`: verifies Google's signed ID token server-side (signature, our client ID, issuer, expiry, verified email), then:
+  - signs in the account linked to that Google ID;
+  - links an existing account with the same email;
+  - or creates one with the same signup rules as email: network limit, device flag, referral, 14-day trial, welcome email, terms acceptance.
+  2FA and bans still apply.
+- Pre-account-takeover protection: if the matching account had an **unverified** email (someone registered the address without owning it), the owner's Google sign-in resets it:
+  - password and 2FA cleared,
+  - trusted devices dropped,
+  - every earlier session ended (new `users.sessions_valid_after`, checked on every request and on token refresh),
+  - a pending referral marked suspicious, so it is never rewarded.
+- Linking an **existing** account requires Google to be authoritative for the address: Gmail, or a Workspace account whose `hd` matches the domain. Otherwise: "An account with this email already exists. Sign in with your email and password." (409).
+- A double click creating the account twice is handled (unique constraint → treated as sign-in), and non-string fields get a 400 instead of a crash.
+- `GET /api/auth/google/config` (public) tells the page whether to show the button.
+- Email sign-up and password login are unchanged (shared steps were moved into helpers, not rewritten). A Google-only account trying a password now gets "This account signs in with Google…" instead of the Telegram message.
+- Migration: `users.google_sub VARCHAR(64)` + unique index `ix_users_google_sub`, and `users.sessions_valid_after TIMESTAMP` (all additive, nullable).
+
+### To revert
+```bash
+git log --oneline --grep "Continue with Google"   # find the sha
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The previous single-step email pages and API.
+- ⚠️ Accounts created with Google stay. They have no password: their owners get in with **Forgot password** (the reset sets one).
+- ⚠️ Squatter passwords cleared on unverified accounts are not restored (by design).
+- ⚠️ The `google_sub` and `sessions_valid_after` columns stay (harmless; nothing reads them after a revert).
+
+### Kill switch
+Admin panel → Feature flags → **`google_signin_enabled` = off**. Within 30 seconds (the config cache) the button disappears from both pages and `/api/auth/google` refuses (403). Email sign-in is unaffected. No deploy needed.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_google_signin.py` (15 tests): new account (verified, trial, cookie); repeat sign-in (no duplicate); link a verified account (password kept); squatter reset (password and 2FA cleared, referral not rewarded, the squatter's old refresh token rejected while a new one works); non-authoritative address cannot unlock an existing account; Workspace `hd` can; junk fields give 400; email linked to another Google account refused (409); forged and unverified tokens refused; terms required; registrations-off respected; kill switch hides and refuses; 2FA still required; banned refused; referral recorded and approved; email registration and password login unchanged.
+- Browser (fake Google script, stubbed API) at 375/768/1440 px: both pages show Google, "or" and email; the email step and back button work; `?ref=` survives both steps and is sent; 2FA after Google; API errors shown; with Google off the page shows only the email form. No sideways scroll, no page errors.
+
 ---
 
 ## Template — copy this for the next change

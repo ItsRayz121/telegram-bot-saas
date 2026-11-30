@@ -54,6 +54,8 @@ const _clearSession = () => {
   localStorage.removeItem('token');
   localStorage.removeItem('refresh_token');
   localStorage.removeItem('user');
+  // Already on a sign-in page: reloading it would only loop (and wipe what the visitor typed).
+  if (/^\/(login|register|forgot-password|reset-password)\/?$/.test(window.location.pathname)) return;
   window.location.href = '/login';
 };
 
@@ -113,7 +115,8 @@ api.interceptors.response.use(
     // "wrong input", not "session over": hand it back to the form. Clearing the session here reloaded
     // /login, so a wrong password showed no message, a wrong 2FA code dropped back to the email step,
     // and a mistyped current password on change-password / delete-account logged the user out.
-    const CREDENTIAL_CHECKS = ['/api/auth/login', '/api/auth/verify-totp-login', '/api/auth/change-password', '/api/auth/account'];
+    // /api/auth/google/config is a public, pre-login lookup: a 401 there never means "session over".
+    const CREDENTIAL_CHECKS = ['/api/auth/login', '/api/auth/google', '/api/auth/google/config', '/api/auth/verify-totp-login', '/api/auth/change-password', '/api/auth/account'];
     const isCredentialCheck = CREDENTIAL_CHECKS.some((p) => original.url?.split('?')[0].endsWith(p));
     if (error.response?.status === 401 && isAuthEndpoint && !isCredentialCheck) {
       _clearSession();
@@ -133,6 +136,8 @@ api.interceptors.response.use(
 export const auth = {
   register: (data) => api.post('/api/auth/register', data),
   login: (data) => api.post('/api/auth/login', data),
+  google: (data) => api.post('/api/auth/google', data),
+  googleConfig: () => api.get('/api/auth/google/config'),
   refresh: () => api.post('/api/auth/refresh'),
   getMe: () => api.get('/api/auth/me'),
   logout: () => api.post('/api/auth/logout'),

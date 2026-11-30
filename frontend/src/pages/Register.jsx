@@ -3,7 +3,15 @@ import { Box, TextField, Typography, Link, FormControlLabel, Checkbox } from '@m
 import { CardGiftcard } from '@mui/icons-material';
 import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
 import AuthShell, { LegalLinks } from '../components/auth/AuthShell';
-import { PasswordField, FormError, SubmitButton, SwitchLine, Requirement } from '../components/auth/AuthFields';
+import {
+  PasswordField, FormError, SubmitButton, SwitchLine, Requirement,
+  OrDivider, MethodButton, TermsNote, BackToOptions, StepFade,
+} from '../components/auth/AuthFields';
+import GoogleButton from '../components/auth/GoogleButton';
+import TwoFactorStep from '../components/auth/TwoFactorStep';
+import useGoogleSignIn from '../components/auth/useGoogleSignIn';
+import { getGoogleConfig } from '../utils/googleIdentity';
+import { isTelegramMiniApp } from '../utils/telegram';
 import { PALETTE } from '../theme';
 import { toast } from 'react-toastify';
 import { auth } from '../services/api';
@@ -17,8 +25,20 @@ export default function Register() {
     'Create a free Telegizer account — includes a 14-day Pro trial. Connect your Telegram bot and automate moderation in minutes.'
   );
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const refCode = searchParams.get('ref') || '';
+  const [googleOk, setGoogleOk] = useState(null); // null = still checking
+  const google = useGoogleSignIn({ refCode });
+  useEffect(() => {
+    let alive = true;
+    getGoogleConfig().then((c) => { if (alive) setGoogleOk((v) => (v === null ? !!c.enabled && !isTelegramMiniApp() : v)); });
+    return () => { alive = false; };
+  }, []);
+  // Step 1 offers the methods; ?method=email is the short form. Keep ?ref= across both.
+  const emailStep = searchParams.get('method') === 'email' || googleOk === false;
+  const keepRef = refCode ? { ref: refCode } : {};
+  const toEmail = () => setSearchParams({ ...keepRef, method: 'email' });
+  const toOptions = () => { setError(''); setSearchParams(keepRef); };
   const [form, setForm] = useState({ email: '', password: '', full_name: '' });
   // One checkbox covers ToS + Privacy + AUP (less signup friction); the backend
   // still receives both explicit acceptance flags.
@@ -85,14 +105,11 @@ export default function Register() {
   const nameMissing = touched.full_name && !form.full_name.trim();
   const longEnough = form.password.length >= 8;
 
-  return (
-    <AuthShell
-      scene="register"
-      title="Create your free account"
-      subtitle="Free plan forever, with Pro free for 14 days. No card needed."
-      footer={<LegalLinks />}
-    >
-      {refCode && (
+  if (google.pendingToken) {
+    return <TwoFactorStep pendingToken={google.pendingToken} onBack={google.clearPending} />;
+  }
+
+  const inviteBanner = refCode && (
         <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start', mb: 3, p: 1.75, borderRadius: '10px', border: `1px solid ${PALETTE.green}40`, bgcolor: `${PALETTE.green}10` }}>
           <CardGiftcard sx={{ color: PALETTE.green, fontSize: 20, mt: 0.25 }} />
           <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.5 }}>
@@ -100,7 +117,45 @@ export default function Register() {
             They get a Pro trial reward when you join.
           </Typography>
         </Box>
-      )}
+  );
+  const switchLine = (
+    <SwitchLine>
+      Already have an account?{' '}
+      <Link component={RouterLink} to="/login" underline="hover" sx={{ color: 'primary.light', fontWeight: 500 }}>Sign in</Link>
+    </SwitchLine>
+  );
+
+  if (!emailStep) {
+    return (
+      <AuthShell
+        scene="register"
+        title="Create your free account"
+        subtitle="Free plan forever, with Pro free for 14 days. No card needed."
+        footer={<LegalLinks />}
+      >
+        <StepFade stepKey="options">
+          {inviteBanner}
+          <FormError message={google.error} attempt={google.attempt} />
+          <GoogleButton text="signup_with" onCredential={google.onCredential} onAvailability={setGoogleOk} busy={google.busy} />
+          <OrDivider />
+          <MethodButton onClick={toEmail}>Sign up with email</MethodButton>
+          <TermsNote aup />
+          {switchLine}
+        </StepFade>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell
+      scene="register"
+      title={googleOk ? 'Sign up with email' : 'Create your free account'}
+      subtitle="Free plan forever, with Pro free for 14 days. No card needed."
+      footer={<LegalLinks />}
+      above={googleOk ? <BackToOptions onClick={toOptions}>All sign-up options</BackToOptions> : null}
+    >
+      <StepFade stepKey="email">
+      {inviteBanner}
 
       <FormError message={error} attempt={attempt} />
 
@@ -172,10 +227,8 @@ export default function Register() {
         <SubmitButton loading={loading} busyLabel="Creating your account">Create account</SubmitButton>
       </form>
 
-      <SwitchLine>
-        Already have an account?{' '}
-        <Link component={RouterLink} to="/login" underline="hover" sx={{ color: 'primary.light', fontWeight: 500 }}>Sign in</Link>
-      </SwitchLine>
+      {switchLine}
+      </StepFade>
     </AuthShell>
   );
 }

@@ -173,6 +173,22 @@ def init_db():
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS ui_preferences JSON",
             "users.ui_preferences",
         )
+        # "Continue with Google": the Google account ID, one account per Google identity.
+        _run_alter(
+            db.engine,
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub VARCHAR(64)",
+            "users.google_sub",
+        )
+        _run_alter(
+            db.engine,
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_google_sub ON users (google_sub)",
+            "ix_users_google_sub",
+        )
+        _run_alter(
+            db.engine,
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_valid_after TIMESTAMP",
+            "users.sessions_valid_after",
+        )
         _run_alter(
             db.engine,
             "ALTER TABLE user_api_keys ADD COLUMN IF NOT EXISTS scope VARCHAR(20) NOT NULL DEFAULT 'group'",

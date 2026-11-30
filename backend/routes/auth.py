@@ -11,6 +11,7 @@ from flask_jwt_extended import (
     jwt_required, get_jwt_identity, get_jwt,
 )
 
+from sqlalchemy.exc import IntegrityError
 from ..models import db, User, PasswordResetToken, Referral, RevokedToken, SuspiciousActivity
 from ..middleware.rate_limit import rate_limit
 from ..middleware.csrf import generate_csrf_token
@@ -166,21 +167,47 @@ def is_token_revoked(jwt_payload: dict) -> bool:
 
     # Fast path: Redis
     r = _get_redis()
+    checked = False
     if r is not None:
         try:
-            return r.exists(f"jwt_blocklist:{jti}") == 1
+            if r.exists(f"jwt_blocklist:{jti}") == 1:
+                return True
+            checked = True
         except Exception:
             pass
 
     # Fallback: DB revoked_tokens table
+    if not checked:
+        try:
+            now = datetime.utcnow()
+            record = RevokedToken.query.filter_by(jti=jti).first()
+            if record and record.expires_at > now:
+                return True
+        except Exception as exc:
+            logger.warning("DB token blocklist check failed: %s", exc)
+
+    return _issued_before_cutoff(jwt_payload)
+
+
+def _issued_before_cutoff(jwt_payload: dict) -> bool:
+    """True when the token predates the user's sessions_valid_after (all their older sessions are dead).
+
+    db.session.get uses the identity map, so the email-verification middleware's own lookup of the
+    same user later in the request costs no extra query.
+    """
     try:
-        now = datetime.utcnow()
-        record = RevokedToken.query.filter_by(jti=jti).first()
-        if record and record.expires_at > now:
-            return True
+        sub, iat = jwt_payload.get("sub"), jwt_payload.get("iat")
+        if not sub or not iat:
+            return False
+        user = db.session.get(User, int(sub))
+        cutoff = getattr(user, "sessions_valid_after", None) if user is not None else None
+        if cutoff is None:
+            return False
+        import calendar
+        return int(iat) < calendar.timegm(cutoff.utctimetuple())
     except Exception as exc:
-        logger.warning("DB token blocklist check failed: %s", exc)
-    return False
+        logger.warning("Session cutoff check failed: %s", exc)
+        return False
 
 
 def _revoke_token(jti: str, exp: int):
@@ -302,6 +329,191 @@ def _log_suspicious(user_id, event_type: str, ip_hash, device_hash, reason: str,
 
 # ── Registration ───────────────────────────────────────────────────────────────
 
+# ── Shared sign-up steps (email registration and "Continue with Google") ─────────
+
+def _ip_signup_block(ip_hash, device_hash):
+    """Return a 429 response if this network created too many accounts in 24h, else None."""
+    # IP limit: more than _IP_SIGNUP_LIMIT accounts in 24h from same IP → block
+    if ip_hash:
+        ip_count = _count_recent_signups_by_ip(ip_hash)
+        if ip_count >= _IP_SIGNUP_LIMIT:
+            _log_suspicious(None, "ip_limit", ip_hash, device_hash,
+                            f"IP created {ip_count + 1} accounts in 24h (limit {_IP_SIGNUP_LIMIT})")
+            try:
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+            return jsonify({
+                "error": "Too many accounts were created from this network. "
+                         "Please try again later or contact support.",
+                "code": "IP_SIGNUP_LIMIT",
+            }), 429
+    return None
+
+
+def _finish_new_user(user, ref_code, ip_hash, device_hash):
+    """Device-limit flag, referral record and the 14-day Pro trial for a just-flushed new user."""
+    # Device limit: flag account as suspicious if >_DEV_SIGNUP_LIMIT accounts from same device in 24h
+    if device_hash:
+        dev_count = _count_recent_signups_by_device(device_hash)
+        if dev_count > _DEV_SIGNUP_LIMIT:
+            user.is_suspicious = True
+            _log_suspicious(user.id, "device_limit", ip_hash, device_hash,
+                            f"Device created {dev_count} accounts in 24h (limit {_DEV_SIGNUP_LIMIT})")
+
+    # ── Handle referral ────────────────────────────────────────────────────────
+    if ref_code:
+        referrer = User.query.filter_by(referral_code=ref_code).first()
+        if referrer and referrer.id != user.id:
+            existing = Referral.query.filter_by(referred_user_id=user.id).first()
+            if not existing:
+                # Check for device/IP overlap with referrer
+                device_match = bool(device_hash and device_hash == referrer.device_fingerprint_hash)
+                ip_match = bool(ip_hash and ip_hash == referrer.signup_ip_hash)
+
+                if device_match:
+                    # Same device as referrer — block referral reward, flag suspicious
+                    referral_status = "suspicious"
+                    _log_suspicious(user.id, "referral_device_abuse", ip_hash, device_hash,
+                                    "Referred user shares device with referrer",
+                                    {"referrer_id": referrer.id})
+                elif ip_match:
+                    # Same IP — flag as suspicious but allow referral (shared network may be legit)
+                    referral_status = "suspicious"
+                    _log_suspicious(user.id, "referral_ip_abuse", ip_hash, device_hash,
+                                    "Referred user shares IP with referrer",
+                                    {"referrer_id": referrer.id})
+                else:
+                    # Looks clean — will be approved after email verification
+                    referral_status = "pending"
+
+                referral = Referral(
+                    referrer_user_id=referrer.id,
+                    referred_user_id=user.id,
+                    referral_code=ref_code,
+                    status=referral_status,
+                    ip_match=ip_match,
+                    device_match=device_match,
+                )
+                db.session.add(referral)
+                # Rewards are NOT granted here — only after email verification
+
+    # 2-D-01: start 14-day Pro trial for new users (only if no referral shortcut already set tier)
+    if user.subscription_tier == "free" and not user.trial_used:
+        from datetime import timedelta as _td
+        user.trial_ends_at = datetime.utcnow() + _td(days=14)
+        user.trial_used = True
+        user.subscription_tier = "pro"
+
+
+
+def _send_welcome_async(email, full_name):
+    # Send welcome email asynchronously (fire-and-forget)
+    try:
+        from ..notifications import send_welcome_email
+        import threading
+        _app = current_app._get_current_object()
+        def _send_welcome():
+            try:
+                with _app.app_context():
+                    send_welcome_email(email, full_name)
+            except Exception as exc:
+                logger.error("Welcome email failed for %s: %s", email, exc)
+        threading.Thread(target=_send_welcome, daemon=True).start()
+    except Exception:
+        pass
+
+
+
+def _approve_pending_referral(user):
+    """Approve the user's pending (non-suspicious) referral, if any. Caller commits."""
+    referral = Referral.query.filter_by(referred_user_id=user.id, status="pending").first()
+    if referral:
+        referral.status = "approved"
+    return referral
+
+
+def _reward_referrer_async(user, referral):
+    """After a referred user's email is verified: grant the referrer's rewards in the background."""
+    # Trigger referral reward check for the referrer in a background thread
+    if referral:
+        try:
+            from flask import current_app
+            from ..routes.referrals import _apply_referral_rewards
+            _app = current_app._get_current_object()
+            _referrer_id = referral.referrer_user_id
+            _referred_first_name = user.full_name.split()[0] if user.full_name else "Someone"
+
+            def _reward():
+                try:
+                    with _app.app_context():
+                        from ..notifications import send_referral_conversion_email
+                        r = User.query.get(_referrer_id)
+                        if r:
+                            _apply_referral_rewards(r)
+                            from ..models import Referral as _Referral
+                            total = _Referral.query.filter_by(
+                                referrer_user_id=r.id, status="approved"
+                            ).count()
+                            try:
+                                send_referral_conversion_email(
+                                    r.email,
+                                    r.full_name.split()[0] if r.full_name else r.email,
+                                    _referred_first_name,
+                                    total,
+                                )
+                            except Exception as mail_exc:
+                                logger.warning("Referral conversion email failed: %s", mail_exc)
+                except Exception as exc:
+                    logger.warning("Referral reward check failed: %s", exc)
+
+            threading.Thread(target=_reward, daemon=True).start()
+        except Exception:
+            pass
+
+
+
+
+def _totp_pending_response(user):
+    """2FA is on and this browser is not trusted: hand out a 90-second pending token, not a session."""
+    nonce = secrets.token_hex(16)
+    _r = _get_redis()
+    if _r:
+        _r.setex(f"totp_nonce:{user.id}", 90, nonce)
+    pending_token = create_access_token(
+        identity=str(user.id),
+        expires_delta=timedelta(seconds=90),
+        additional_claims={"scope": "totp_pending", "nonce": nonce},
+    )
+    return jsonify({
+        "requires_2fa": True,
+        "totp_pending_token": pending_token,
+    }), 200
+
+
+def _issue_full_session(user, status=200, extra=None):
+    """Full-scope access + refresh tokens (cookies and body), after every check has passed."""
+    # Admin auto-promotion
+    if user.email and user.email.lower() in Config.ADMIN_EMAILS and user.subscription_tier != "enterprise":
+        user.subscription_tier = "enterprise"
+        user.subscription_expires = None
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
+    token = create_access_token(identity=str(user.id))
+    refresh_token = create_refresh_token(identity=str(user.id))
+    user_data = user.to_dict()
+    _attach_admin_fields(user_data, user)
+    body = {"token": token, "user": user_data}  # token also in body for TMA
+    if extra:
+        body.update(extra)
+    resp = jsonify(body)
+    _set_auth_cookies(resp, token, refresh_token)
+    return resp, status
+
+
 @auth_bp.route("/register", methods=["POST"])
 @rate_limit(requests_per_minute=10)
 def register():
@@ -358,22 +570,9 @@ def register():
     # Client sends a pre-hashed fingerprint; we SHA-256 again for double-blind storage
     device_hash = _hash_identifier(raw_fingerprint) if raw_fingerprint else None
 
-    # IP limit: more than _IP_SIGNUP_LIMIT accounts in 24h from same IP → block
-    if ip_hash:
-        ip_count = _count_recent_signups_by_ip(ip_hash)
-        if ip_count >= _IP_SIGNUP_LIMIT:
-            _log_suspicious(None, "ip_limit", ip_hash, device_hash,
-                            f"IP created {ip_count + 1} accounts in 24h (limit {_IP_SIGNUP_LIMIT})")
-            try:
-                db.session.commit()
-            except Exception:
-                db.session.rollback()
-            return jsonify({
-                "error": "Too many accounts were created from this network. "
-                         "Please try again later or contact support.",
-                "code": "IP_SIGNUP_LIMIT",
-            }), 429
-    # ──────────────────────────────────────────────────────────────────────────
+    blocked = _ip_signup_block(ip_hash, device_hash)
+    if blocked:
+        return blocked
 
     import secrets as _secrets
     pw_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
@@ -394,57 +593,7 @@ def register():
     db.session.add(user)
     db.session.flush()
 
-    # Device limit: flag account as suspicious if >_DEV_SIGNUP_LIMIT accounts from same device in 24h
-    if device_hash:
-        dev_count = _count_recent_signups_by_device(device_hash)
-        if dev_count > _DEV_SIGNUP_LIMIT:
-            user.is_suspicious = True
-            _log_suspicious(user.id, "device_limit", ip_hash, device_hash,
-                            f"Device created {dev_count} accounts in 24h (limit {_DEV_SIGNUP_LIMIT})")
-
-    # ── Handle referral ────────────────────────────────────────────────────────
-    if ref_code:
-        referrer = User.query.filter_by(referral_code=ref_code).first()
-        if referrer and referrer.id != user.id:
-            existing = Referral.query.filter_by(referred_user_id=user.id).first()
-            if not existing:
-                # Check for device/IP overlap with referrer
-                device_match = bool(device_hash and device_hash == referrer.device_fingerprint_hash)
-                ip_match = bool(ip_hash and ip_hash == referrer.signup_ip_hash)
-
-                if device_match:
-                    # Same device as referrer — block referral reward, flag suspicious
-                    referral_status = "suspicious"
-                    _log_suspicious(user.id, "referral_device_abuse", ip_hash, device_hash,
-                                    "Referred user shares device with referrer",
-                                    {"referrer_id": referrer.id})
-                elif ip_match:
-                    # Same IP — flag as suspicious but allow referral (shared network may be legit)
-                    referral_status = "suspicious"
-                    _log_suspicious(user.id, "referral_ip_abuse", ip_hash, device_hash,
-                                    "Referred user shares IP with referrer",
-                                    {"referrer_id": referrer.id})
-                else:
-                    # Looks clean — will be approved after email verification
-                    referral_status = "pending"
-
-                referral = Referral(
-                    referrer_user_id=referrer.id,
-                    referred_user_id=user.id,
-                    referral_code=ref_code,
-                    status=referral_status,
-                    ip_match=ip_match,
-                    device_match=device_match,
-                )
-                db.session.add(referral)
-                # Rewards are NOT granted here — only after email verification
-
-    # 2-D-01: start 14-day Pro trial for new users (only if no referral shortcut already set tier)
-    if user.subscription_tier == "free" and not user.trial_used:
-        from datetime import timedelta as _td
-        user.trial_ends_at = datetime.utcnow() + _td(days=14)
-        user.trial_used = True
-        user.subscription_tier = "pro"
+    _finish_new_user(user, ref_code, ip_hash, device_hash)
 
     db.session.commit()
 
@@ -457,20 +606,7 @@ def register():
     except Exception:
         pass
 
-    # Send welcome email asynchronously (fire-and-forget)
-    try:
-        from ..notifications import send_welcome_email
-        import threading
-        _app = current_app._get_current_object()
-        def _send_welcome():
-            try:
-                with _app.app_context():
-                    send_welcome_email(email, full_name)
-            except Exception as exc:
-                logger.error("Welcome email failed for %s: %s", email, exc)
-        threading.Thread(target=_send_welcome, daemon=True).start()
-    except Exception:
-        pass
+    _send_welcome_async(email, full_name)
 
     # Issue a limited-scope token until the user verifies their email.
     # The _enforce_email_verification middleware blocks all /api routes for
@@ -517,6 +653,11 @@ def login():
 
     # Password check — Telegram-only users have no password_hash
     if not user.password_hash:
+        if getattr(user, "google_sub", None):
+            return jsonify({
+                "error": 'This account signs in with Google. Use "Continue with Google", or set a password with "Forgot password".',
+                "code": "GOOGLE_ACCOUNT",
+            }), 401
         return jsonify({
             "error": "This account uses Telegram login. Open the Telegizer Mini App to sign in.",
             "code": "TELEGRAM_ONLY_ACCOUNT",
@@ -549,41 +690,192 @@ def login():
     # 2FA check — skip entirely if browser carries a valid 48-hour trusted-device token
     if user.totp_enabled and user.totp_secret and not _check_totp_trusted(user.id):
         if not totp_code:
-            # Return indicator that 2FA is required; do NOT issue full JWT yet
-            nonce = secrets.token_hex(16)
-            _r = _get_redis()
-            if _r:
-                _r.setex(f"totp_nonce:{user.id}", 90, nonce)
-            pending_token = create_access_token(
-                identity=str(user.id),
-                expires_delta=timedelta(seconds=90),
-                additional_claims={"scope": "totp_pending", "nonce": nonce},
-            )
-            return jsonify({
-                "requires_2fa": True,
-                "totp_pending_token": pending_token,
-            }), 200
+            return _totp_pending_response(user)
 
         # Validate TOTP code (and backup codes)
         if not _verify_totp(user, totp_code):
             return jsonify({"error": "Invalid 2FA code"}), 401
 
-    # Admin auto-promotion
-    if user.email.lower() in Config.ADMIN_EMAILS and user.subscription_tier != "enterprise":
-        user.subscription_tier = "enterprise"
-        user.subscription_expires = None
-        try:
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
+    return _issue_full_session(user)
 
-    token = create_access_token(identity=str(user.id))
-    refresh_token = create_refresh_token(identity=str(user.id))
-    user_data = user.to_dict()
-    _attach_admin_fields(user_data, user)
-    resp = jsonify({"token": token, "user": user_data})  # token also in body for TMA
-    _set_auth_cookies(resp, token, refresh_token)
-    return resp, 200
+
+# ── Continue with Google ───────────────────────────────────────────────────────
+# The browser gets a signed ID token from Google Identity Services and posts it here. We verify it
+# server-side (signature, audience = our client ID, issuer, expiry) and then sign the person in,
+# link their existing account, or create one. Kill switch: admin flag `google_signin_enabled`.
+
+def _google_signin_available() -> bool:
+    from .. import platform_config as pc
+    return bool(getattr(Config, "GOOGLE_CLIENT_ID", "")) and pc.is_feature_enabled("google_signin_enabled")
+
+
+def _google_is_authoritative(claims: dict, email: str) -> bool:
+    """Google vouches for the address *now* only for Gmail and for its own Workspace domain (`hd`).
+    For any other address on a consumer Google account, email_verified only means it was verified once."""
+    domain = email.rsplit("@", 1)[-1]
+    if domain in ("gmail.com", "googlemail.com"):
+        return True
+    hd = (claims.get("hd") or "").lower()
+    return bool(hd) and hd == domain
+
+
+def _reset_squatted_account(user):
+    """Someone registered this address without owning it; the owner just proved it with Google.
+    Remove everything the squatter could have set up while unverified."""
+    user.password_hash = None
+    user.totp_enabled = False
+    user.totp_secret = None
+    user.totp_backup_codes = None
+    user.email_verification_token = None
+    user.email_verification_expires = None
+    # Kill every session issued so far (the squatter's 30-day refresh token included).
+    user.sessions_valid_after = datetime.utcnow().replace(microsecond=0)
+    # A pending referral was attached by the squatter's own sign-up: never reward it.
+    for ref in Referral.query.filter_by(referred_user_id=user.id, status="pending").all():
+        ref.status = "suspicious"
+    _r = _get_redis()
+    if _r:
+        try:
+            _r.delete(f"totp_trusted:{user.id}")
+        except Exception:
+            pass
+    logger.warning("Google sign-in reclaimed unverified account %s (squatter state cleared)", user.id)
+
+
+def _verify_google_credential(credential: str):
+    """Return the verified ID-token claims, or None. Network: fetches Google's public certs."""
+    try:
+        from google.oauth2 import id_token as _google_id_token
+        from google.auth.transport import requests as _google_requests
+        info = _google_id_token.verify_oauth2_token(
+            credential, _google_requests.Request(), Config.GOOGLE_CLIENT_ID, clock_skew_in_seconds=10,
+        )
+    except Exception as exc:
+        logger.info("Google credential rejected: %s", exc)
+        return None
+    if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        return None
+    return info
+
+
+@auth_bp.route("/google/config", methods=["GET"])
+@rate_limit(requests_per_minute=60)
+def google_signin_config():
+    """Public: whether to show "Continue with Google", and the client ID the button needs."""
+    enabled = _google_signin_available()
+    return jsonify({"enabled": enabled, "client_id": Config.GOOGLE_CLIENT_ID if enabled else None})
+
+
+@auth_bp.route("/google", methods=["POST"])
+@rate_limit(requests_per_minute=20)
+def google_signin():
+    if not _google_signin_available():
+        return jsonify({"error": "Google sign-in is turned off right now. Use your email and password.",
+                        "code": "GOOGLE_SIGNIN_DISABLED"}), 403
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        data = {}
+
+    def _s(key):
+        v = data.get(key)
+        return v.strip() if isinstance(v, str) else ""
+
+    credential = _s("credential")
+    if not credential or len(credential) > 4096:
+        return jsonify({"error": "Missing Google credential"}), 400
+
+    claims = _verify_google_credential(credential)
+    if not claims:
+        return jsonify({"error": "Google sign-in could not be verified. Try again.", "code": "GOOGLE_INVALID"}), 401
+    google_sub = str(claims.get("sub") or "")
+    email = (claims.get("email") or "").strip().lower()
+    if not google_sub or not email or claims.get("email_verified") is not True:
+        return jsonify({"error": "That Google account has no verified email address. Use another account or sign up with email.",
+                        "code": "GOOGLE_EMAIL_UNVERIFIED"}), 401
+
+    created = False
+    referral = None
+    user = User.query.filter_by(google_sub=google_sub).first()
+    if not user:
+        user = User.query.filter_by(email=email).first()
+        if user:
+            # Existing account with this email.
+            if user.google_sub and user.google_sub != google_sub:
+                return jsonify({"error": "This email is linked to a different Google account.",
+                                "code": "GOOGLE_ACCOUNT_MISMATCH"}), 409
+            if not _google_is_authoritative(claims, email):
+                # Google can't vouch for this address today, so it can't unlock an existing account.
+                return jsonify({"error": "An account with this email already exists. Sign in with your email and password.",
+                                "code": "GOOGLE_LINK_NEEDS_PASSWORD"}), 409
+            if not user.email_verified:
+                # Someone may have registered this address without owning it (pre-account takeover):
+                # the owner now proves it, so nothing the squatter set up may keep working.
+                _reset_squatted_account(user)
+                user.email_verified = True
+            user.google_sub = google_sub
+        else:
+            from .. import platform_config as pc
+            if not pc.is_feature_enabled("registrations_enabled"):
+                return jsonify({"error": "New registrations are temporarily disabled. Please check back later.",
+                                "code": "REGISTRATIONS_DISABLED"}), 403
+            # The sign-up and sign-in screens both show "By continuing, you agree to..." with the button.
+            if not data.get("tos_accepted"):
+                return jsonify({"error": "You must accept the Terms of Service to register.", "code": "TOS_REQUIRED"}), 400
+
+            client_ip = _get_client_ip()
+            ip_hash = _hash_identifier(client_ip) if client_ip else None
+            raw_fingerprint = _s("device_fingerprint")
+            device_hash = _hash_identifier(raw_fingerprint) if raw_fingerprint else None
+            blocked = _ip_signup_block(ip_hash, device_hash)
+            if blocked:
+                return blocked
+
+            full_name = (claims.get("name") or "").strip()[:255] or email.split("@")[0]
+            user = User(
+                email=email,
+                password_hash=None,
+                full_name=full_name,
+                google_sub=google_sub,
+                referral_code=secrets.token_urlsafe(8)[:10],
+                email_verified=True,  # Google verified it
+                signup_ip_hash=ip_hash,
+                device_fingerprint_hash=device_hash,
+                tos_version_accepted="2.0",
+                tos_accepted_at=datetime.utcnow(),
+                aup_accepted_at=datetime.utcnow(),
+            )
+            db.session.add(user)
+            db.session.flush()
+            _finish_new_user(user, _s("ref"), ip_hash, device_hash)
+            referral = _approve_pending_referral(user)
+            created = True
+
+    if user.is_banned:
+        db.session.rollback()
+        return jsonify({"error": f"Account banned: {user.ban_reason or 'No reason provided'}"}), 403
+    if user.is_locked:
+        db.session.rollback()
+        return jsonify({"error": "Account temporarily locked due to too many failed attempts. Try again later.",
+                        "code": "ACCOUNT_LOCKED"}), 429
+
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # Double click / two tabs: the other request created or linked the account first.
+        db.session.rollback()
+        user = User.query.filter_by(google_sub=google_sub).first()
+        if not user:
+            return jsonify({"error": "Google sign-in did not complete. Try again.", "code": "GOOGLE_RETRY"}), 409
+        created, referral = False, None
+    _reward_referrer_async(user, referral)
+    if created:
+        _send_welcome_async(user.email, user.full_name)
+        logger.info("Google sign-up: new user %s", user.id)
+
+    if user.totp_enabled and user.totp_secret and not _check_totp_trusted(user.id):
+        return _totp_pending_response(user)
+    return _issue_full_session(user, 201 if created else 200, {"created": created})
 
 
 # ── 2FA login completion (submit code after receives requires_2fa) ─────────────
@@ -778,48 +1070,11 @@ def verify_email():
     user.email_verification_token = None
     user.email_verification_expires = None
 
-    # Approve any pending (non-suspicious) referral and trigger reward check
-    referral = Referral.query.filter_by(referred_user_id=user.id, status="pending").first()
-    if referral:
-        referral.status = "approved"
+    referral = _approve_pending_referral(user)
 
     db.session.commit()
 
-    # Trigger referral reward check for the referrer in a background thread
-    if referral:
-        try:
-            from flask import current_app
-            from ..routes.referrals import _apply_referral_rewards
-            _app = current_app._get_current_object()
-            _referrer_id = referral.referrer_user_id
-            _referred_first_name = user.full_name.split()[0] if user.full_name else "Someone"
-
-            def _reward():
-                try:
-                    with _app.app_context():
-                        from ..notifications import send_referral_conversion_email
-                        r = User.query.get(_referrer_id)
-                        if r:
-                            _apply_referral_rewards(r)
-                            from ..models import Referral as _Referral
-                            total = _Referral.query.filter_by(
-                                referrer_user_id=r.id, status="approved"
-                            ).count()
-                            try:
-                                send_referral_conversion_email(
-                                    r.email,
-                                    r.full_name.split()[0] if r.full_name else r.email,
-                                    _referred_first_name,
-                                    total,
-                                )
-                            except Exception as mail_exc:
-                                logger.warning("Referral conversion email failed: %s", mail_exc)
-                except Exception as exc:
-                    logger.warning("Referral reward check failed: %s", exc)
-
-            threading.Thread(target=_reward, daemon=True).start()
-        except Exception:
-            pass
+    _reward_referrer_async(user, referral)
 
     logger.info("Email verified for user %s", user.id)
     # Issue a full-scope JWT now that email is verified.

@@ -7,7 +7,7 @@ import { PALETTE } from '../../theme';
 
 // Shared frame for login, sign-up and 2FA: the form on the left, and on wide screens a panel on the
 // right that plays one short scene of the product at work. Phones get the form alone.
-export default function AuthShell({ title, subtitle, children, footer, scene = 'login' }) {
+export default function AuthShell({ title, subtitle, children, footer, above, scene = 'login' }) {
   return (
     <Box sx={{
       minHeight: '100dvh', bgcolor: PALETTE.bg0, display: 'grid',
@@ -28,6 +28,7 @@ export default function AuthShell({ title, subtitle, children, footer, scene = '
             '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
           }}
         >
+          {above}
           <Typography component="h1" sx={{ fontSize: { xs: '1.625rem', sm: '1.875rem' }, fontWeight: 500, letterSpacing: '-0.02em', lineHeight: 1.2 }}>
             {title}
           </Typography>
