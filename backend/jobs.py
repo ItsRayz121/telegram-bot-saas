@@ -1,6 +1,6 @@
 """Fire-and-forget job dispatch that does not need a Celery worker.
 
-The celery-worker service is idled (see railway.worker.toml) — it was a second
+The celery-worker service is idled (see .railway/README.md) — it was a second
 always-on Railway container whose tasks each rebuilt the whole Flask app. The
 handful of `.delay()` call sites we had are all "don't block the HTTP response"
 work, not durable queue work, so they run in a daemon thread instead. That is the

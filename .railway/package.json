@@ -1,0 +1,8 @@
+{
+  "name": "telegizer-railway-iac",
+  "private": true,
+  "description": "Railway Infrastructure as Code for this repo. Kept inside .railway/ so the root stays a Python project for Railpack.",
+  "dependencies": {
+    "railway": "^3.19.1"
+  }
+}

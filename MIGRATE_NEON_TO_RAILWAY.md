@@ -17,7 +17,7 @@ Neon is blocked (HTTP 402) until its quota resets (API says 2026-10-01 00:00 UTC
    from a machine with PostgreSQL 18 client tools. Compare the before/after row counts it prints.
 4. Railway → `telegram-bot-saas` → Variables: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`;
    delete `DATABASE_URL_UNPOOLED`. Settings → Deploy → **clear the custom Start Command** so
-   `Procfile`/`railway.toml` apply (`preDeployCommand = python -m backend.migrate`).
+   the Railway pre-deploy command applies them (`python -m backend.migrate`, set in `.railway/railway.ts`).
 5. Deploy. Verify `https://api.telegizer.com/health` shows `"db":"connected"` and a real login works.
 6. Keep Neon and the `backups/` dumps for a week; do not delete either until verified.
 

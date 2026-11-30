@@ -3839,6 +3839,37 @@ git push origin main
 - Browser, stubbed API, 375/768/1440 px: empty email, sent screen, password mismatch, success, expired token, missing token. No sideways scroll, no page errors.
 - Hydration is still kept for signed-out visitors. 149 unit tests and 168 e2e tests pass.
 
+## chore(railway): move deploy settings from railway.toml to Railway IaC — 2026-11-29
+**Date:** 2026-11-29 · **Risk:** medium (deploy path of every backend service, including the bots) · **Touches:** Railway service settings. No money, data or plan limits.
+
+### What changed
+- Railway is retiring config files (`railway.toml`, `railway.json`). Our four config files are replaced by `.railway/railway.ts`.
+- `railway config apply` wrote into Railway's own service settings the values that until now existed only in those files: the API's pre-deploy migration and 300 s health check, the Guildizer web API's start command and health check, and the idle Celery worker's start command. The plan was 0 to add, 3 to change, 0 to destroy; databases, Redis and volumes were not touched.
+- `railway config migrate cutover` cleared the config-file paths on Discord web, Discord bot and celery-worker. The four old files are deleted in this commit. Their knowledge (Celery re-enable steps, why the pre-deploy migration matters) moved to `.railway/README.md`.
+- Restart policy is not supported by the new format; all services use Railway's stored "on failure, up to 10 retries" (was 3 for both APIs and NEVER for the idle worker).
+
+### To revert
+Settings in Railway do not change with git. To go back to config files:
+```bash
+git revert <sha>                      # restores the four files
+git push origin main
+railway config migrate undo           # restores the saved config-file paths (.railway/.cac-migration.json)
+```
+This only works until Railway's cutoff for config files (docs: 2027-01-01; the CLI said 2026-12-01).
+
+### What revert restores, and what it does NOT
+- ✅ The old files and file paths.
+- ⚠️ The settings written by `apply` stay in Railway (they are the same values, so harmless).
+- ⚠️ No data is involved.
+
+### Kill switch
+None (deploy configuration). If a deploy misbehaves, fix `.railway/railway.ts` and run `railway config apply`, or set the value in the Railway dashboard.
+
+### Safety properties (verified, not assumed)
+- `railway config plan` before apply: 0 to add, 3 to change, 0 to destroy. After apply: "already up to date".
+- Railway API read-back after apply: `telegram-bot-saas` has preDeploy `python -m backend.migrate` and health check `/health` with timeout 300; Discord web API has its gunicorn start command and `/health`; Discord bot `python bot.py`; celery-worker the idle command. Postgres, Postgres-Discord and Redis are unchanged.
+- `railway config migrate status`: no services in production read config files.
+
 ---
 
 ## Template — copy this for the next change

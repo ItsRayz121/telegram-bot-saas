@@ -45,10 +45,10 @@ The main frontend embeds its UI under `/guildizer` and talks to it through `fron
   receiver in `app.py` (checks the per-bot `webhook_secret` with `hmac.compare_digest`) → `BotManager` →
   feature handlers in `backend/bot_features/`. These routes stay open during maintenance mode, otherwise Telegram
   retries and then disables the webhook.
-- **Scheduled work**: no Celery. `railway.worker.toml` is deliberately idled. All periodic jobs run in the web
-  process (`_scheduler_loop`); bringing Celery back needs the four steps written in `railway.worker.toml`.
+- **Scheduled work**: no Celery. The `celery-worker` service is deliberately idled. All periodic jobs run in the web
+  process (`_scheduler_loop`); bringing Celery back needs the four steps in `.railway/README.md`.
 - **Deploy**: push to `main` → Railway builds, runs `python -m backend.migrate` as the pre-deploy command, then
-  health-checks `/health`. Vercel builds the frontend from the same push. Railway ignores the Procfile `release:` line.
+  health-checks `/health`. Those settings live in `.railway/railway.ts` (applied with `railway config apply`, not on push). Vercel builds the frontend from the same push. Railway ignores the Procfile `release:` line.
 
 ## 3. Where things live
 

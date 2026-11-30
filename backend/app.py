@@ -849,7 +849,7 @@ def create_app():
     threading.Thread(target=_deferred_bot_start, daemon=True).start()
 
     # In-process scheduler: runs every 60 s inside the web process. This is now the
-    # only scheduler — the Celery worker service is idled (see railway.worker.toml),
+    # only scheduler — the Celery worker service is idled (see .railway/README.md),
     # and every job that used to run on Celery beat is registered in _scheduler_loop.
     threading.Thread(target=_scheduler_loop, args=(app,), daemon=True).start()
 
@@ -2988,7 +2988,7 @@ def _run_calendar_reverse_sync(app):
 
 
 # ── Jobs migrated off the Celery beat schedule ────────────────────────────────────
-# The celery-worker service is idled (see railway.worker.toml). It was a second
+# The celery-worker service is idled (see .railway/README.md). It was a second
 # always-on container, and every task in it opened with create_app() — which re-ran
 # the migrations, started a duplicate set of Telegram bots and spawned another copy
 # of this loop, once per task. That is what ran up the Railway GB-minute bill.

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "environmentId": "50edd9a5-8026-4ca8-878f-08161fc03041",
+  "environmentName": "production",
+  "createdAt": "2026-11-30T07:21:33.419401100+00:00",
+  "services": [
+    {
+      "serviceId": "2174cfe6-e509-458d-84cf-88ffabf9c32b",
+      "serviceName": "Discord Board (web API)",
+      "railwayConfigFile": "/discord-board/backend/railway.web.json"
+    },
+    {
+      "serviceId": "ce0f2d5b-761e-41f2-bfb6-d49460ed8d55",
+      "serviceName": "Discord Bot (worker)",
+      "railwayConfigFile": "/discord-board/backend/railway.bot.json"
+    },
+    {
+      "serviceId": "e68ef89a-4069-482c-9b20-20b319b7da14",
+      "serviceName": "celery-worker",
+      "railwayConfigFile": "/railway.worker.toml"
+    }
+  ]
+}
