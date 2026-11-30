@@ -3811,6 +3811,34 @@ git push origin main
 - Lighthouse phone, same machine, alternating runs (median of 4): performance 71 → 78, total blocking time 2,227 → 982 ms, time to interactive 5.9 → 4.6 s.
 - 144 unit tests and 168 e2e tests pass (desktop + phone: smoke, axe, responsive, visual).
 
+## feat(auth): forgot/reset password on the new layout; 30% less inlined homepage CSS — 2026-11-29
+**Date:** 2026-11-29 · **Risk:** low · **Touches:** forgot/reset password UI, homepage build output. No money, data, bot hot path or plan limits.
+
+### What changed
+- Forgot-password and reset-password use the same layout as login and sign-up. Reset adds show/hide, a live length check and a live "passwords match" check, a clear screen for expired or incomplete links (with "Send a new reset link"), and a "Password updated → Sign in" step. The calls sent to the API are unchanged.
+- The auth-page chat scene now strikes every line of a wrapped message.
+- Build: `scripts/slim-css.mjs` removes legacy vendor prefixes and always-true `@media (min-width:0px)` wrappers from the homepage's pre-rendered CSS. It goes from 109 KB to 77 KB raw (gzip saving is small, about 1 KB; the gain is less CSS to parse on phones).
+
+### To revert
+```bash
+git log --oneline --grep "forgot/reset password on the new layout"   # find the sha
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old centred-card forgot/reset pages and the unslimmed CSS.
+- ⚠️ No data is involved. Password resets done meanwhile stay done (same API).
+
+### Kill switch
+`SLIM_CSS=0` in Vercel env, then **Redeploy**: the pre-render keeps Emotion's CSS exactly as emitted. The UI part has no switch; revert it if needed.
+
+### Safety properties (verified, not assumed)
+- Computed styles of all 725 homepage elements are identical with and without slimming in Chromium and WebKit, at 375 and 1440 px, with JavaScript off. Firefox could not be launched in this environment; it has supported every unprefixed property involved since 2014.
+- `slimCss.test.js`: drops only the listed prefixes, keeps the ones Safari needs (`-webkit-user-select`, `-webkit-backdrop-filter`, `-webkit-sticky`), unwraps only `min-width:0px`, and leaves keyframes and data URIs intact.
+- Browser, stubbed API, 375/768/1440 px: empty email, sent screen, password mismatch, success, expired token, missing token. No sideways scroll, no page errors.
+- Hydration is still kept for signed-out visitors. 149 unit tests and 168 e2e tests pass.
+
 ---
 
 ## Template — copy this for the next change

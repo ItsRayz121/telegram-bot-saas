@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
+import { slimStyleTags } from './slim-css.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const out = path.join(root, 'build');
@@ -34,7 +35,10 @@ try {
   });
   const entry = fs.readdirSync(ssrOut).find((f) => /^prerender\.m?js$/.test(f));
   const { render } = await import(pathToFileURL(path.join(ssrOut, entry)).href);
-  const { html, styles } = render('/');
+  const { html, styles: rawStyles } = render('/');
+  // Same CSS meaning, about 30% less text (legacy prefixes, always-true media queries): see slim-css.mjs.
+  // SLIM_CSS=0 keeps Emotion's output as-is.
+  const styles = process.env.SLIM_CSS === '0' ? rawStyles : slimStyleTags(rawStyles);
 
   const marker = '<div id="root"></div>';
   if (!shell.includes(marker) || !shell.includes('</head>')) throw new Error('index.html has no empty #root / </head> to fill');
@@ -46,7 +50,7 @@ try {
     // The homepage reads fine without JavaScript now; the shell's warning only belongs on app routes.
     .replace(/<noscript>You need to enable JavaScript[^<]*<\/noscript>/, '');
   fs.writeFileSync(indexPath, page);
-  console.log(`[prerender] homepage pre-rendered: ${(html.length / 1024).toFixed(0)} KB markup, ${(styles.length / 1024).toFixed(0)} KB critical CSS`);
+  console.log(`[prerender] homepage pre-rendered: ${(html.length / 1024).toFixed(0)} KB markup, ${(styles.length / 1024).toFixed(0)} KB critical CSS (was ${(rawStyles.length / 1024).toFixed(0)} KB before slimming)`);
 } catch (err) {
   // A failed pre-render must not fail the deploy: the plain shell works exactly as before.
   console.warn('[prerender] skipped, serving the plain shell:', err && err.stack ? err.stack : err);

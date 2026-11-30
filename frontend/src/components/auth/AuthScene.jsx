@@ -22,6 +22,7 @@ const ROWS = [
 const CAPTION = {
   login: 'Signed out or asleep, your groups keep running.',
   register: 'Your group, five minutes after you sign up.',
+  recover: 'Locked out for a minute? Your bots keep moderating.',
 };
 
 function Avatar({ letter, bot }) {
@@ -58,8 +59,8 @@ function Row({ row }) {
           {bot ? 'Telegizer' : row.who}
           {row.tag && <Box component="span" sx={{ ...mono, ml: 1, fontSize: 11, color: PALETTE.text3 }}>{row.tag}</Box>}
         </Typography>
-        <Typography sx={{ fontSize: 14, lineHeight: 1.45, color: PALETTE.text1 }}>{row.text}</Typography>
-        {row.struck && <Box className="as-strike" sx={{ position: 'absolute', left: 10, right: 10, top: '62%', height: '1.5px', bgcolor: PALETTE.red, transformOrigin: 'left center' }} />}
+        {/* A real line-through, so a message that wraps is struck on every line. */}
+        <Typography className={row.struck ? 'as-strike' : undefined} sx={{ fontSize: 14, lineHeight: 1.45, color: PALETTE.text1, ...(row.struck ? { textDecorationLine: 'line-through', textDecorationThickness: '1.5px', textDecorationColor: 'transparent' } : {}) }}>{row.text}</Typography>
       </Box>
     </Box>
   );
@@ -70,15 +71,16 @@ export default function AuthScene({ variant = 'login' }) {
     <Box sx={{
       width: '100%', maxWidth: 440,
       '@keyframes asIn': { from: { opacity: 0, transform: 'translateY(8px)' }, to: { opacity: 1, transform: 'none' } },
-      '@keyframes asStrike': { from: { transform: 'scaleX(0)' }, to: { transform: 'scaleX(1)' } },
+      '@keyframes asStrike': { to: { textDecorationColor: PALETTE.red } },
       // Dim by colour, not opacity: opacity would drop the struck text below 4.5:1 contrast.
       '@keyframes asDim': { to: { color: PALETTE.text3 } },
       '& .as-spam p': { color: 'inherit' },
       '& .as-row': { animation: 'asIn 0.34s cubic-bezier(0.22,1,0.36,1) both' },
-      '& .as-strike': { animation: 'asStrike 0.3s ease-out both', animationDelay: 'var(--as-struck)' },
+      '& .as-strike': { animation: 'asStrike 0.25s ease-out forwards', animationDelay: 'var(--as-struck)' },
       '& .as-spam': { animation: 'asDim 0.3s ease-out forwards', animationDelay: 'calc(var(--as-struck) + 0.2s)' },
       '@media (prefers-reduced-motion: reduce)': {
         '& .as-row, & .as-strike': { animation: 'none' },
+        '& .as-strike': { textDecorationColor: PALETTE.red },
         '& .as-spam': { animation: 'none', color: PALETTE.text3 },
       },
     }}>
