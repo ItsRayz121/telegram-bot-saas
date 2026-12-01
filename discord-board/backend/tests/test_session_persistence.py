@@ -69,15 +69,22 @@ def test_bearer_session_gets_no_cookie(app):
     assert r.status_code == 200 and not r.headers.getlist("Set-Cookie")
 
 
-def test_empty_guild_list_from_discord_keeps_memberships(app):
-    """A glitchy empty reply from Discord must not wipe every server off the dashboard."""
+def test_failed_discord_call_keeps_memberships(app, monkeypatch):
+    """A failed Discord call must not touch the server list (the login just fails)."""
     import auth
+    import discord_api
     from database import SessionLocal
     from models import UserGuild
+
+    def boom(at):
+        raise RuntimeError("discord 500")
+    monkeypatch.setattr(discord_api, "exchange_code", lambda code, redirect_uri=None: {"access_token": "a"})
+    monkeypatch.setattr(discord_api, "get_current_user", lambda at: {"id": str(USER), "username": "u"})
+    monkeypatch.setattr(discord_api, "get_user_guilds", boom)
+    monkeypatch.setenv("GUILDIZER_ACTIVITY_ENABLED", "1")
+    assert app.test_client().post("/auth/activity/token", json={"code": "c"}).status_code == 502
     db = SessionLocal()
     try:
-        auth._sync_memberships(db, USER, [])
-        db.commit()
         assert {m.guild_id for m in db.query(UserGuild).filter_by(user_id=USER)} == {GA, GB}
     finally:
         db.close()
@@ -92,6 +99,10 @@ def test_left_server_is_still_removed(app):
         auth._sync_memberships(db, USER, [{"id": str(GA), "name": "A", "permissions": "32", "owner": False}])
         db.commit()
         assert {m.guild_id for m in db.query(UserGuild).filter_by(user_id=USER)} == {GA}
+        # A successful empty reply is authoritative: no access is kept.
+        auth._sync_memberships(db, USER, [])
+        db.commit()
+        assert db.query(UserGuild).filter_by(user_id=USER).count() == 0
     finally:
         db.close()
 

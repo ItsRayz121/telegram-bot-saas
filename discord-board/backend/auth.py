@@ -318,11 +318,9 @@ def _sync_memberships(db, user_id: int, guilds: list[dict]) -> None:
         membership.can_manage = discord_api.can_manage(permissions, is_owner=is_owner)
         membership.updated_at = datetime.utcnow()
 
-    # Drop memberships the user no longer has. An empty list is treated as a Discord
-    # glitch, not "left every server": wiping every server off the dashboard on one
-    # bad reply is far worse than keeping a stale row until the next login.
-    if not seen:
-        return
+    # Drop memberships the user no longer has. A successful reply is authoritative,
+    # even an empty one: keeping rows would let someone who lost Manage Server keep
+    # managing that server. Failed Discord calls raise before reaching here.
     stale = (
         db.query(UserGuild)
         .filter(UserGuild.user_id == user_id, ~UserGuild.guild_id.in_(seen or {0}))
