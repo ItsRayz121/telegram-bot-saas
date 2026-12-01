@@ -11,6 +11,7 @@ import './index.css';
 import App from './App';
 
 import { isTelegramMiniApp } from './utils/telegram';
+import { isDiscordActivity } from './utils/discordActivity';
 
 // The homepage is pre-rendered at build time (scripts/prerender.mjs). For a signed-out visitor outside
 // the Telegram Mini App the browser's first render matches that HTML exactly, so React hydrates it
@@ -27,7 +28,7 @@ let signedIn = false;
 try { signedIn = !!localStorage.getItem('token'); } catch { /* storage blocked */ }
 // ?debug=1 mounts a debug panel the pre-render never had, so it takes the client-render path too.
 const canHydrate = container.hasChildNodes() && window.location.pathname === '/' && !signedIn
-  && !isTelegramMiniApp() && !/[?&]debug=1(&|$)/.test(window.location.search);
+  && !isTelegramMiniApp() && !isDiscordActivity() && !/[?&]debug=1(&|$)/.test(window.location.search);
 if (canHydrate) {
   ReactDOM.hydrateRoot(container, app, {
     // A mismatch silently costs every visitor the speed-up, so make it visible: console + Sentry (when set up).

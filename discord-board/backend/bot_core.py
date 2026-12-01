@@ -469,6 +469,10 @@ class CoreMixin:
         await asyncio.to_thread(_load_routing)
         if serves(self, dguild.id):
             await command_registrar.register_guild_commands(self, dguild.id)
+        # Last, after the sync: points whoever added the bot at the dashboard.
+        # Official bot only; never raises.
+        import onboarding
+        await onboarding.send_welcome(self, dguild)
 
     async def on_guild_remove(self, dguild: discord.Guild) -> None:
         log.info("[bot %s] removed from guild %s (id=%s)",

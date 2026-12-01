@@ -60,9 +60,15 @@ def create_app() -> Flask:
         origin = request.headers.get("Origin")
         if not origin:
             return None
-        if urlparse(origin).netloc.lower() != _allowed_origin:
-            return jsonify(error="cross_origin_rejected"), 403
-        return None
+        host = urlparse(origin).netloc.lower()
+        if host == _allowed_origin:
+            return None
+        # The dashboard running inside Discord (Activity) is served from our own
+        # app's proxy host, <client_id>.discordsays.com. Exactly that host, never
+        # another app's.
+        if Config.DISCORD_CLIENT_ID and host == f"{Config.DISCORD_CLIENT_ID}.discordsays.com".lower():
+            return None
+        return jsonify(error="cross_origin_rejected"), 403
 
     @app.after_request
     def _security_headers(resp):

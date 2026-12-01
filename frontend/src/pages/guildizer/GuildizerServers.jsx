@@ -13,7 +13,7 @@ import {
   ExpandMore, ExpandLess, Groups, ArrowBack, Shield, Lock, Search, Close,
   Delete, Code,
 } from '@mui/icons-material';
-import guildizerApi, { guildizerLoginUrl, guildizerNotifications } from '../../services/guildizerApi';
+import guildizerApi, { guildizerLoginUrl, guildizerNotifications, guildListCache } from '../../services/guildizerApi';
 import { ConnectWizard } from './GuildizerBots';
 import NotificationBell from '../../components/NotificationBell';
 import AnnouncementBanner from '../../components/AnnouncementBanner';
@@ -100,14 +100,28 @@ export default function GuildizerServers() {
         const { data: me } = await guildizerApi.get('/auth/me');
         const { data } = await guildizerApi.get('/api/guilds');
         if (alive) {
-          setState({ loading: false, connected: true, guilds: Array.isArray(data?.guilds) ? data.guilds : [], inviteUrl: data?.invite_url || null });
+          const guilds = Array.isArray(data?.guilds) ? data.guilds : [];
+          guildListCache.save(guilds);
+          setState({ loading: false, connected: true, guilds, inviteUrl: data?.invite_url || null });
           setIsAdmin(!!me.is_admin);
         }
         await botsDone;
       } catch (e) {
         if (!alive) return;
-        if (e?.response?.status === 401) setState({ loading: false, connected: false, guilds: [], inviteUrl: null });
-        else { setError('Failed to load your Discord servers.'); setState((s) => ({ ...s, loading: false })); }
+        if (e?.response?.status === 401) {
+          guildListCache.clear();
+          setState({ loading: false, connected: false, guilds: [], inviteUrl: null });
+          return;
+        }
+        // Couldn't refresh (API restarting, network): keep showing the last list we had.
+        const cached = guildListCache.load();
+        if (cached) {
+          setError(`Couldn't refresh your servers just now. Showing the list from ${new Date(cached.savedAt).toLocaleString()}. Reload the page to try again.`);
+          setState({ loading: false, connected: true, guilds: cached.guilds, inviteUrl: null });
+        } else {
+          setError('Failed to load your Discord servers. Reload the page to try again.');
+          setState((s) => ({ ...s, loading: false }));
+        }
       }
     })();
     return () => { alive = false; };

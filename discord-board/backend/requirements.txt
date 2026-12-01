@@ -14,3 +14,4 @@ python-docx==1.1.2
 Pillow==12.2.0
 pywebpush==2.0.0
 beautifulsoup4==4.12.3
+tzdata==2026.6        # IANA time zones for zoneinfo when the host has none (digest timezones)

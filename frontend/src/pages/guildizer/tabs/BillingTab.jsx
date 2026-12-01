@@ -6,6 +6,7 @@ import {
 import { CheckCircle } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
+import { isDiscordActivity, openExternal } from '../../../utils/discordActivity';
 
 export default function BillingTab({ guildId }) {
   const [data, setData] = useState(null);
@@ -24,6 +25,13 @@ export default function BillingTab({ guildId }) {
     setBusy(true); setMsg(null);
     try {
       const { data } = await guildizerApi.post(`/api/guilds/${guildId}/billing/checkout`);
+      if (isDiscordActivity()) {
+        // Inside Discord the iframe can't navigate to the checkout: open it in the browser.
+        await openExternal(data.invoice_url);
+        setBusy(false);
+        setMsg('Checkout opened in your browser. Your plan updates here once the payment confirms.');
+        return;
+      }
       window.location.href = data.invoice_url; // hosted NOWPayments checkout
     } catch (e) {
       setMsg(e?.response?.status === 503 ? "Payments aren't configured on this instance yet." : 'Could not start checkout.');

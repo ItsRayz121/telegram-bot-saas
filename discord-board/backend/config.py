@@ -86,6 +86,20 @@ class Config:
     SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "Lax")
     SESSION_MAX_AGE = int(os.getenv("SESSION_MAX_AGE", str(60 * 60 * 24 * 14)))  # 14 days
 
+    # Kill switches, read on every call so a Railway variable change takes effect
+    # on the next restart without a code deploy.
+    @staticmethod
+    def activity_enabled() -> bool:
+        """Dashboard inside Discord (Activity login + "Open in Discord" buttons). On by default;
+        set GUILDIZER_ACTIVITY_ENABLED=0 to switch it off. If Activities aren't set up in the
+        Developer Portal yet, "Open in Discord" falls back to the web link."""
+        return os.getenv("GUILDIZER_ACTIVITY_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
+    @staticmethod
+    def welcome_enabled() -> bool:
+        """Post a "here's your dashboard" message when the official bot joins a server."""
+        return os.getenv("GUILDIZER_WELCOME_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
     @classmethod
     def require_bot_token(cls) -> str:
         if not cls.DISCORD_BOT_TOKEN:

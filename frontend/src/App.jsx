@@ -13,6 +13,7 @@ import PWAInstallBanner from './components/PWAInstallBanner';
 import CookieConsent from './components/CookieConsent';
 import { API_CONFIG_ERROR } from './services/api';
 import { isTelegramMiniApp } from './utils/telegram';
+import { isDiscordActivity, activityContext } from './utils/discordActivity';
 
 // Pages — public
 import Landing from './pages/Landing';
@@ -33,6 +34,7 @@ const AppLayout = lazyWithRetry(() => import('./layouts/AppLayout'));
 const AdminLayout = lazyWithRetry(() => import('./layouts/AdminLayout'));
 const MiniAppLayout = lazyWithRetry(() => import('./layouts/MiniAppLayout'));
 const GuildizerAdminLayout = lazyWithRetry(() => import('./layouts/GuildizerAdminLayout'));
+const ActivityLayout = lazyWithRetry(() => import('./layouts/ActivityLayout'));
 const DebugPanel = lazyWithRetry(() => import('./components/DebugPanel'));
 // Same condition DebugPanel checks itself; evaluated here so the chunk is only fetched when it will show.
 const SHOW_DEBUG_PANEL = process.env.NODE_ENV === 'development'
@@ -136,7 +138,10 @@ if (SENTRY_DSN && typeof window !== 'undefined') {
 }
 
 // Register service worker for PWA
-if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+// Not inside Discord: the Activity runs on Discord's proxy origin, where an offline
+// cache and push have no use and the API is same-origin.
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && process.env.NODE_ENV === 'production'
+    && !isDiscordActivity()) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
@@ -188,6 +193,32 @@ function AppRoute({ children }) {
   const hasTelegramAuth = user.auth_provider === 'telegram' || user.auth_provider === 'both';
   if (user.email_verified === false && !hasTelegramAuth) return <Navigate to="/verify-email" replace />;
   return <AppLayout>{children}</AppLayout>;
+}
+
+// Guildizer pages. On the website: the normal signed-in app. Inside Discord (Activity):
+// Discord sign-in and a slim shell instead, with no Telegizer account needed.
+function GuildizerRoute({ children }) {
+  if (isDiscordActivity()) return <ActivityLayout>{children}</ActivityLayout>;
+  return <AppRoute>{children}</AppRoute>;
+}
+
+// Inside Discord only the Guildizer pages exist. A link to anything else (the Telegizer
+// "Dashboard" breadcrumb, an error page's "go to dashboard", /login) would otherwise land
+// on the Telegizer email login inside Discord; send it back to the server instead.
+const ACTIVITY_PATHS = /^\/(guildizer|discord-activity)(\/|$)/;
+function ActivityBoundary({ children }) {
+  const { pathname, search } = useLocation();
+  if (isDiscordActivity() && pathname !== '/' && !ACTIVITY_PATHS.test(pathname)) {
+    return <Navigate to={`/discord-activity${search}`} replace />;
+  }
+  return children;
+}
+
+// Where an Activity lands: the server it was opened in, or the server list (DMs).
+function ActivityHome() {
+  // Rendered inside ActivityLayout, so the Discord sign-in has finished.
+  const { guildId } = activityContext() || {};
+  return <Navigate to={guildId ? `/guildizer/servers/${guildId}` : '/guildizer/servers'} replace />;
 }
 
 // Any public/marketing page that should NEVER render inside Telegram.
@@ -296,11 +327,14 @@ export default function App({ Router = BrowserRouter, routerProps } = {}) {
           <GATracker />
           <ScrollToTop />
           <React.Suspense fallback={<RouteFallback />}>
-          <Routes>
+          <ActivityBoundary><Routes>
 
             {/* ── Public (no sidebar) ─────────────────────────────────────── */}
             {/* Root + referral/invite entry pages: redirect to /mini-app when opened inside Telegram */}
-            <Route path="/" element={<TelegramAware><Landing /></TelegramAware>} />
+            <Route path="/" element={isDiscordActivity()
+              ? <Navigate to={`/discord-activity${window.location.search}`} replace />
+              : <TelegramAware><Landing /></TelegramAware>} />
+            <Route path="/discord-activity" element={<GuildizerRoute><ActivityHome /></GuildizerRoute>} />
             <Route path="/guildizer-landing" element={<GuildizerLanding />} />
             <Route path="/echo" element={<EchoLanding />} />
             <Route path="/pricing" element={<Pricing />} />
@@ -363,18 +397,18 @@ export default function App({ Router = BrowserRouter, routerProps } = {}) {
             <Route path="/hub/bots/:botId/:tab"        element={<Navigate to="/ark" replace />} />
 
             {/* ── Discord (Guildizer) — 3rd pillar ──────────────────────────── */}
-            <Route path="/guildizer"                    element={<AppRoute><GuildizerServers /></AppRoute>} />
-            <Route path="/guildizer/bots"               element={<AppRoute><GuildizerBots /></AppRoute>} />
-            <Route path="/guildizer/bots/:botId"        element={<AppRoute><GuildizerBots /></AppRoute>} />
-            <Route path="/guildizer/notifications"      element={<AppRoute><GuildizerNotifications /></AppRoute>} />
-            <Route path="/guildizer/referrals"          element={<AppRoute><GuildizerReferrals /></AppRoute>} />
-            <Route path="/guildizer/servers"            element={<AppRoute><GuildizerManageServers /></AppRoute>} />
-            <Route path="/guildizer/servers/:guildId"   element={<AppRoute><GuildizerServerDetail /></AppRoute>} />
-            <Route path="/guildizer/servers/:guildId/campaigns" element={<AppRoute><React.Suspense fallback={null}><GuildizerCampaignWorkspace view="overview" /></React.Suspense></AppRoute>} />
-            <Route path="/guildizer/servers/:guildId/campaigns/all" element={<AppRoute><React.Suspense fallback={null}><GuildizerCampaignWorkspace view="list" /></React.Suspense></AppRoute>} />
-            <Route path="/guildizer/servers/:guildId/campaigns/review" element={<AppRoute><React.Suspense fallback={null}><GuildizerCampaignWorkspace view="review" /></React.Suspense></AppRoute>} />
-            <Route path="/guildizer/servers/:guildId/campaigns/new" element={<AppRoute><React.Suspense fallback={null}><GuildizerCampaignWorkspace view="create" /></React.Suspense></AppRoute>} />
-            <Route path="/guildizer/servers/:guildId/campaigns/:campaignId" element={<AppRoute><React.Suspense fallback={null}><GuildizerCampaignWorkspace view="detail" /></React.Suspense></AppRoute>} />
+            <Route path="/guildizer"                    element={<GuildizerRoute><GuildizerServers /></GuildizerRoute>} />
+            <Route path="/guildizer/bots"               element={<GuildizerRoute><GuildizerBots /></GuildizerRoute>} />
+            <Route path="/guildizer/bots/:botId"        element={<GuildizerRoute><GuildizerBots /></GuildizerRoute>} />
+            <Route path="/guildizer/notifications"      element={<GuildizerRoute><GuildizerNotifications /></GuildizerRoute>} />
+            <Route path="/guildizer/referrals"          element={<GuildizerRoute><GuildizerReferrals /></GuildizerRoute>} />
+            <Route path="/guildizer/servers"            element={<GuildizerRoute><GuildizerManageServers /></GuildizerRoute>} />
+            <Route path="/guildizer/servers/:guildId"   element={<GuildizerRoute><GuildizerServerDetail /></GuildizerRoute>} />
+            <Route path="/guildizer/servers/:guildId/campaigns" element={<GuildizerRoute><React.Suspense fallback={null}><GuildizerCampaignWorkspace view="overview" /></React.Suspense></GuildizerRoute>} />
+            <Route path="/guildizer/servers/:guildId/campaigns/all" element={<GuildizerRoute><React.Suspense fallback={null}><GuildizerCampaignWorkspace view="list" /></React.Suspense></GuildizerRoute>} />
+            <Route path="/guildizer/servers/:guildId/campaigns/review" element={<GuildizerRoute><React.Suspense fallback={null}><GuildizerCampaignWorkspace view="review" /></React.Suspense></GuildizerRoute>} />
+            <Route path="/guildizer/servers/:guildId/campaigns/new" element={<GuildizerRoute><React.Suspense fallback={null}><GuildizerCampaignWorkspace view="create" /></React.Suspense></GuildizerRoute>} />
+            <Route path="/guildizer/servers/:guildId/campaigns/:campaignId" element={<GuildizerRoute><React.Suspense fallback={null}><GuildizerCampaignWorkspace view="detail" /></React.Suspense></GuildizerRoute>} />
             {/* Guildizer admin console — dedicated full-screen shell (nested) */}
             <Route path="/guildizer/admin" element={<GuildizerAdminRoute />}>
               <Route index element={<Navigate to="overview/dashboard" replace />} />
@@ -460,7 +494,7 @@ export default function App({ Router = BrowserRouter, routerProps } = {}) {
             {/* ── 404 ───────────────────────────────────────────────────────── */}
             <Route path="*" element={<NotFound />} />
 
-          </Routes>
+          </Routes></ActivityBoundary>
           </React.Suspense>
         </Router>
 
@@ -475,8 +509,10 @@ export default function App({ Router = BrowserRouter, routerProps } = {}) {
           style={{ zIndex: 9999 }}
         />
         <ConnectionStatus />
-        <PWAInstallBanner />
-        <CookieConsent />
+        {/* Inside Discord: no "install the app" prompt, and no analytics question (Discord's
+            sandbox blocks those scripts, so there is nothing to consent to). */}
+        {!isDiscordActivity() && <PWAInstallBanner />}
+        {!isDiscordActivity() && <CookieConsent />}
         {SHOW_DEBUG_PANEL && <React.Suspense fallback={null}><DebugPanel /></React.Suspense>}
       </ErrorBoundary>
     </ThemeProvider>

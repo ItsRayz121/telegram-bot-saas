@@ -8,21 +8,33 @@
 //   REACT_APP_GUILDIZER_API_URL=https://guild-api.telegizer.com
 import axios from 'axios';
 import { reportRequest } from './connectionMonitor';
+import { isDiscordActivity, getActivityBearer, ACTIVITY_API_PREFIX } from '../utils/discordActivity';
 
-export const GUILDIZER_API_URL = process.env.REACT_APP_GUILDIZER_API_URL || '';
+// Inside Discord (Activity) the API is only reachable through Discord's proxy at
+// /gapi, and login travels as a Bearer token instead of the cookie.
+const IN_ACTIVITY = isDiscordActivity();
+
+export const GUILDIZER_API_URL = IN_ACTIVITY
+  ? ACTIVITY_API_PREFIX
+  : (process.env.REACT_APP_GUILDIZER_API_URL || '');
 
 const guildizerApi = axios.create({
   baseURL: GUILDIZER_API_URL,
-  withCredentials: true, // send/receive the Guildizer session cookie
+  withCredentials: !IN_ACTIVITY, // website: send/receive the Guildizer session cookie
   headers: { 'Content-Type': 'application/json' },
 });
 
-// Super-admin bridge: attach the Telegizer website token so the Guildizer admin
-// panel can authorise off the existing email login (no separate Discord login).
-// Harmless for non-admin endpoints — only admin_required reads this header.
 guildizerApi.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token) config.headers['X-Telegizer-Token'] = token;
+  if (IN_ACTIVITY) {
+    const bearer = getActivityBearer();
+    if (bearer) config.headers.Authorization = `Bearer ${bearer}`;
+  } else {
+    // Super-admin bridge: attach the Telegizer website token so the Guildizer admin
+    // panel can authorise off the existing email login (no separate Discord login).
+    // Harmless for non-admin endpoints — only admin_required reads this header.
+    const token = localStorage.getItem('token');
+    if (token) config.headers['X-Telegizer-Token'] = token;
+  }
   config.metadata = { start: Date.now() };
   return config;
 });
@@ -34,20 +46,60 @@ guildizerApi.interceptors.response.use(
     reportRequest({ durationMs: Date.now() - (response.config?.metadata?.start || Date.now()) });
     return response;
   },
-  (error) => {
+  async (error) => {
     reportRequest({
       canceled: axios.isCancel(error),
       networkError: !error.response && !axios.isCancel(error),
       status: error.response?.status,
     });
+    // A deploy restarts the Guildizer API for a few seconds. Retry reads through it
+    // instead of showing an empty server list. Writes are never retried: the first
+    // attempt may already have been applied.
+    const cfg = error.config;
+    const status = error.response?.status;
+    const retriable = !axios.isCancel(error) && (!error.response || RETRY_STATUSES.has(status));
+    if (cfg && retriable && (cfg.method || 'get').toLowerCase() === 'get') {
+      const n = cfg.__retryCount || 0;
+      if (n < RETRY_DELAYS_MS.length) {
+        cfg.__retryCount = n + 1;
+        await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[n]));
+        return guildizerApi(cfg);
+      }
+    }
     return Promise.reject(error);
   },
 );
+
+// Backoff for retried reads: covers a typical restart (about 5 s in total).
+export const RETRY_DELAYS_MS = [600, 1500, 3000];
+const RETRY_STATUSES = new Set([502, 503, 504]);
+
+// The last server list that loaded, shown when a refresh fails, so servers never
+// vanish from the page just because the API was briefly unreachable. Cleared on
+// logout and when the Discord login is gone (401).
+const CACHE_KEY = 'guildizer_servers_cache';
+export const guildListCache = {
+  save(guilds) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), guilds })); } catch { /* storage full/blocked */ }
+  },
+  load() {
+    try {
+      const v = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      return v && Array.isArray(v.guilds) ? v : null;
+    } catch {
+      return null;
+    }
+  },
+  clear() {
+    try { localStorage.removeItem(CACHE_KEY); } catch { /* ignore */ }
+  },
+};
 
 // Full-page redirect into Discord OAuth (must be top-level navigation).
 export const guildizerLoginUrl = () => `${GUILDIZER_API_URL}/auth/discord/login`;
 
 export async function guildizerLogout() {
+  guildListCache.clear();
   try {
     await guildizerApi.post('/auth/logout');
   } catch {

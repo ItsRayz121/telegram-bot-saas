@@ -27,6 +27,15 @@
     var src = h.indexOf('tgWebAppData') !== -1 ? h.replace(/^#/, '') : s.replace(/^\?/, '');
     window.__TG_INIT_DATA__ = src ? (new URLSearchParams(src).get('tgWebAppData') || null) : null;
   } catch (e) { window.__IS_TELEGRAM__ = false; window.__TG_INIT_DATA__ = null; }
+  // Discord Activity: Discord always opens it at "/", whose HTML is the pre-rendered
+  // marketing homepage. Clear it now so it doesn't flash before the app redirects to
+  // the dashboard (index.jsx skips hydration there and renders fresh).
+  try {
+    if (/\.discordsays\.com$/i.test(window.location.hostname)) {
+      var _root = document.getElementById('root');
+      while (_root && _root.firstChild) _root.removeChild(_root.firstChild);
+    }
+  } catch (e) { /* never block the app */ }
   // Load the SDK if this is a Mini App launch (by hash) or the UA hints Telegram.
   // Harmless no-op for regular browsers.
   var uaTelegram = navigator.userAgent && /Telegram/i.test(navigator.userAgent);

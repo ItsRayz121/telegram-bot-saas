@@ -18,6 +18,8 @@ from discord import app_commands
 import bot_core
 import bot_policy
 import campaign_views
+import command_sync
+import onboarding
 import self_roles
 import tickets
 import verification
@@ -41,7 +43,9 @@ class GuildizerBot(bot_core.CoreMixin, discord.AutoShardedClient):
 
     async def setup_hook(self) -> None:
         await asyncio.to_thread(init_db)
-        await self.tree.sync()
+        # Not tree.sync(): that would drop the Activity entry point command, and
+        # Discord rejects the overwrite (see command_sync).
+        await command_sync.sync_global(self)
         log.info("Global slash commands synced.")
         # Persistent campaign proof buttons survive restarts via DynamicItem.
         self.add_dynamic_items(campaign_views.ProofButton, campaign_views.MySubmissionButton)
@@ -53,6 +57,7 @@ class GuildizerBot(bot_core.CoreMixin, discord.AutoShardedClient):
                                bot_policy.TrustBotButton, bot_policy.KickBotButton)
         self.add_dynamic_items(self_roles.SelfRoleButton)
         self.add_dynamic_items(tickets.TicketOpenButton, tickets.TicketClaimButton, tickets.TicketCloseButton)
+        self.add_dynamic_items(onboarding.LaunchActivityButton)
         self.resync_commands.start()
         self.command_cleanup_loop.start()
         self.post_campaigns.start()
@@ -81,6 +86,8 @@ class GuildizerBot(bot_core.CoreMixin, discord.AutoShardedClient):
 
 client = GuildizerBot()
 bot_core.attach_builtin_commands(client)
+# /dashboard is official-bot only: white-label bots never point at Telegizer.
+onboarding.attach_dashboard_command(client)
 
 
 def main() -> None:

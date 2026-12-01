@@ -4,7 +4,7 @@ import {
   Box, Container, Typography, CircularProgress, Alert, Button,
 } from '@mui/material';
 import { Groups, ArrowBack } from '@mui/icons-material';
-import guildizerApi from '../../services/guildizerApi';
+import guildizerApi, { guildListCache } from '../../services/guildizerApi';
 import { ManageServersView, PermissionsDialog, UnlinkDialog } from './GuildizerServers';
 
 // Dedicated "Manage Servers" page — the linked-server cards on their own route
@@ -24,11 +24,17 @@ export default function GuildizerManageServers() {
     try {
       await guildizerApi.get('/auth/me'); // 401 → not connected
       const { data } = await guildizerApi.get('/api/guilds');
+      guildListCache.save(data.guilds || []);
       setState({ loading: false, guilds: data.guilds || [], inviteUrl: data.invite_url, error: null });
     } catch (e) {
       // Not connected → there's nothing to manage; send the user back to connect.
-      if (e?.response?.status === 401) { navigate('/guildizer', { replace: true }); return; }
-      setState((s) => ({ ...s, loading: false, error: 'Failed to load your Discord servers.' }));
+      if (e?.response?.status === 401) { guildListCache.clear(); navigate('/guildizer', { replace: true }); return; }
+      // Couldn't refresh (API restarting, network): keep showing the last list we had.
+      const cached = guildListCache.load();
+      setState((s) => (cached
+        ? { ...s, loading: false, guilds: cached.guilds,
+          error: `Couldn't refresh your servers just now. Showing the list from ${new Date(cached.savedAt).toLocaleString()}.` }
+        : { ...s, loading: false, error: 'Failed to load your Discord servers.' }));
     } finally {
       setRefreshing(false);
     }
@@ -81,7 +87,9 @@ export default function GuildizerManageServers() {
         <Alert
           severity="warning"
           sx={{ mb: 2 }}
-          action={<Button size="small" startIcon={<ArrowBack />} onClick={() => navigate('/guildizer')}>Back</Button>}
+          action={state.guilds.length > 0
+            ? <Button size="small" onClick={() => load({ silent: true })}>Retry</Button>
+            : <Button size="small" startIcon={<ArrowBack />} onClick={() => navigate('/guildizer')}>Back</Button>}
         >
           {state.error}
         </Alert>
@@ -94,7 +102,7 @@ export default function GuildizerManageServers() {
         </Alert>
       )}
 
-      {!state.error && (
+      {(!state.error || state.guilds.length > 0) && (
         <ManageServersView
           visibleGuilds={visibleGuilds}
           inviteUrl={state.inviteUrl}

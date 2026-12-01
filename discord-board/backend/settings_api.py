@@ -31,7 +31,7 @@ _NAME_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 # override globals in Discord, so a custom command with one of these names
 # would silently hijack the built-in.
 _RESERVED = {
-    "ping", "rank", "leaderboard",
+    "ping", "rank", "leaderboard", "dashboard",
     "remind", "reminders", "note", "notes", "task", "tasks", "done", "ask",
     "wallet", "mywallet", "invitelink",
     "warn", "warnings", "removewarning", "mute", "unmute", "kick", "ban",

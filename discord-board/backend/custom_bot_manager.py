@@ -22,6 +22,7 @@ from discord import app_commands
 import bot_core
 import bot_policy
 import campaign_views
+import command_sync
 import self_roles
 import tickets
 import verification
@@ -48,8 +49,10 @@ class CustomBotClient(bot_core.CoreMixin, discord.Client):
 
     async def setup_hook(self) -> None:
         # Global built-ins registered on the CUSTOMER's application — their bot
-        # answers /ping, /rank, etc. under their own name and avatar.
-        await self.tree.sync()
+        # answers /ping, /rank, etc. under their own name and avatar. sync_global,
+        # not tree.sync(): if the customer ever turns Activities on for their app,
+        # a plain overwrite would be refused and this bot would fail to start.
+        await command_sync.sync_global(self)
         self.add_dynamic_items(campaign_views.ProofButton, campaign_views.MySubmissionButton)
         # ActionStartButton is the current per-action entry point; RaidStartButton
         # stays registered so raid posts made before it was generalized still work.

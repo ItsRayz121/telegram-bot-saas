@@ -65,15 +65,25 @@ def can_manage(permissions: int, *, is_owner: bool) -> bool:
 
 
 # --- OAuth2 -------------------------------------------------------------------
-def exchange_code(code: str) -> dict:
-    """Exchange an authorization code for an access/refresh token pair."""
+_DEFAULT_REDIRECT = object()
+
+
+def exchange_code(code: str, redirect_uri=_DEFAULT_REDIRECT) -> dict:
+    """Exchange an authorization code for an access/refresh token pair.
+
+    The website login sends the configured redirect URI. A code from the Activity
+    SDK's `authorize` was issued without one, so pass redirect_uri=None to omit it.
+    """
     data = {
         "client_id": Config.DISCORD_CLIENT_ID,
         "client_secret": Config.DISCORD_CLIENT_SECRET,
         "grant_type": "authorization_code",
         "code": code,
-        "redirect_uri": Config.DISCORD_REDIRECT_URI,
     }
+    if redirect_uri is _DEFAULT_REDIRECT:
+        redirect_uri = Config.DISCORD_REDIRECT_URI
+    if redirect_uri is not None:
+        data["redirect_uri"] = redirect_uri
     resp = requests.post(
         f"{API_BASE}/oauth2/token",
         data=data,
@@ -112,15 +122,6 @@ def get_current_user(access_token: str) -> dict:
     return resp.json()
 
 
-def get_user_guilds(access_token: str) -> list[dict]:
-    """The guilds the user is in, including their `permissions` and `owner`."""
-    resp = requests.get(
-        f"{API_BASE}/users/@me/guilds",
-        headers={"Authorization": f"Bearer {access_token}"},
-        timeout=_TIMEOUT,
-    )
-    resp.raise_for_status()
-    return resp.json()
 
 
 # --- Bot token calls (REST fallback to gateway sync) --------------------------
@@ -198,14 +199,31 @@ def list_guild_bots(guild_id: int, token: str | None = None, max_pages: int = 5)
 
 
 def get_user_guilds(access_token: str) -> list[dict]:
-    """The guilds the user is in, including their `permissions` and `owner`."""
-    resp = requests.get(
-        f"{API_BASE}/users/@me/guilds",
-        headers={"Authorization": f"Bearer {access_token}"},
-        timeout=_TIMEOUT,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    """Every guild the user is in, including their `permissions` and `owner`.
+
+    Discord returns at most 200 per call, so this pages with `after` until a short
+    page. Without paging, anyone in more than 200 servers lost the rest from the
+    dashboard on every login.
+    """
+    out: list[dict] = []
+    after = None
+    for _ in range(50):  # hard stop: 10,000 servers
+        params = {"limit": 200}
+        if after:
+            params["after"] = after
+        resp = requests.get(
+            f"{API_BASE}/users/@me/guilds",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params=params,
+            timeout=_TIMEOUT,
+        )
+        resp.raise_for_status()
+        page = resp.json()
+        out.extend(page)
+        if len(page) < 200:
+            break
+        after = page[-1]["id"]
+    return out
 
 
 

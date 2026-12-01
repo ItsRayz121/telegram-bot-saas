@@ -13,7 +13,7 @@ stored in an httpOnly cookie. No server-side session store needed.
 from __future__ import annotations
 
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import wraps
 from urllib.parse import urlencode
 
@@ -58,6 +58,40 @@ def _read_session(token: str):
         return None
 
 
+def _token_age_seconds(token: str) -> float | None:
+    try:
+        _, issued = _serializer().loads(token, max_age=Config.SESSION_MAX_AGE, return_timestamp=True)
+    except (BadSignature, SignatureExpired, ValueError, TypeError):
+        return None
+    return (datetime.now(timezone.utc) - issued).total_seconds()
+
+
+# Sliding session: a cookie older than this is re-issued on the next successful
+# request, so someone who uses the dashboard never hits the hard 14-day expiry
+# (which used to make every Discord server "disappear" behind "Connect Discord").
+SESSION_RENEW_AFTER = 24 * 3600
+
+
+@auth_bp.after_app_request
+def _renew_session_cookie(resp):
+    token = request.cookies.get(Config.SESSION_COOKIE_NAME)
+    if not token or resp.status_code >= 400:
+        return resp
+    # The response already sets or clears the cookie (login, logout): leave it alone.
+    if any(h.startswith(Config.SESSION_COOKIE_NAME + "=") for h in resp.headers.getlist("Set-Cookie")):
+        return resp
+    age = _token_age_seconds(token)
+    if age is None or age < SESSION_RENEW_AFTER:
+        return resp
+    try:
+        uid = current_user_id()          # re-checks signature + logout-everywhere epoch
+        if uid is not None:
+            _set_session_cookie(resp, uid)
+    except Exception:  # noqa: BLE001 - renewal is best-effort; never fail the request
+        current_app.logger.warning("Session renewal failed", exc_info=True)
+    return resp
+
+
 def _user_epoch(user_id: int) -> int | None:
     db = SessionLocal()
     try:
@@ -88,8 +122,17 @@ def _clear_session_cookie(resp) -> None:
 
 
 # --- request-scoped current user ----------------------------------------------
+def _bearer_token() -> str | None:
+    """Session token from `Authorization: Bearer`, used by the Discord Activity,
+    whose iframe can't rely on our cookie. Same token format as the cookie."""
+    header = request.headers.get("Authorization", "")
+    if header[:7].lower() == "bearer ":
+        return header[7:].strip() or None
+    return None
+
+
 def current_user_id() -> int | None:
-    token = request.cookies.get(Config.SESSION_COOKIE_NAME)
+    token = request.cookies.get(Config.SESSION_COOKIE_NAME) or _bearer_token()
     if not token:
         return None
     parsed = _read_session(token)
@@ -174,6 +217,17 @@ def discord_callback():
         current_app.logger.exception("Discord OAuth callback failed")
         return redirect(f"{return_to}?error=oauth_failed")
 
+    user_id = _record_login(profile, guilds)
+    resp = make_response(redirect(return_to))
+    _set_session_cookie(resp, user_id)
+    # Match the attributes the cookie was set with, or some browsers keep it.
+    resp.delete_cookie(_STATE_COOKIE, samesite=Config.SESSION_COOKIE_SAMESITE,
+                       secure=Config.SESSION_COOKIE_SECURE)
+    return resp
+
+
+def _record_login(profile: dict, guilds: list[dict]) -> int:
+    """Upsert the user and their guild memberships after a Discord login. Returns the user id."""
     db = SessionLocal()
     try:
         user_id = int(profile["id"])
@@ -181,7 +235,7 @@ def discord_callback():
         user.username = profile.get("username")
         user.global_name = profile.get("global_name")
         user.avatar = profile.get("avatar")
-        # OAuth tokens are used in-hand above and NOT persisted (nothing reads
+        # OAuth tokens are used in-hand and NOT persisted (nothing reads
         # them back; storing them at rest was an unnecessary liability). Null
         # out any value stored by earlier builds.
         user.access_token = None
@@ -192,16 +246,45 @@ def discord_callback():
 
         _sync_memberships(db, user_id, guilds)
         db.commit()
+        return user_id
     finally:
         db.close()
         SessionLocal.remove()
 
-    resp = make_response(redirect(return_to))
-    _set_session_cookie(resp, user_id)
-    # Match the attributes the cookie was set with, or some browsers keep it.
-    resp.delete_cookie(_STATE_COOKIE, samesite=Config.SESSION_COOKIE_SAMESITE,
-                       secure=Config.SESSION_COOKIE_SECURE)
-    return resp
+
+@auth_bp.post("/auth/activity/token")
+def activity_token():
+    """Login from inside Discord (the dashboard running as a Discord Activity).
+
+    The Activity calls the Embedded App SDK's `authorize` and posts the code here.
+    We exchange it, record the login exactly like the website callback, and return
+    the session token as JSON instead of a cookie: the Activity keeps it in memory
+    and sends `Authorization: Bearer <session>`. The Discord access token is
+    returned once so the Activity can call the SDK's `authenticate`; it is never
+    stored. Kill switch: GUILDIZER_ACTIVITY_ENABLED=0 makes this a 404.
+    """
+    if not Config.activity_enabled():
+        return jsonify(error="not_found"), 404
+    code = ((request.get_json(silent=True) or {}).get("code") or "").strip()
+    if not code or len(code) > 512:
+        return jsonify(error="missing_code"), 400
+    try:
+        # The SDK's authorize sends no redirect_uri, so the exchange must not either.
+        token = discord_api.exchange_code(code, redirect_uri=None)
+        access_token = token["access_token"]
+        profile = discord_api.get_current_user(access_token)
+        guilds = discord_api.get_user_guilds(access_token)
+    except Exception:  # noqa: BLE001 - any OAuth/REST failure is the same answer to the client
+        current_app.logger.exception("Discord Activity token exchange failed")
+        return jsonify(error="oauth_failed"), 502
+
+    user_id = _record_login(profile, guilds)
+    return jsonify(
+        session=_issue_session(user_id, _user_epoch(user_id) or 0),
+        access_token=access_token,
+        user={"id": str(user_id), "username": profile.get("username"),
+              "global_name": profile.get("global_name"), "avatar": profile.get("avatar")},
+    )
 
 
 def _sync_memberships(db, user_id: int, guilds: list[dict]) -> None:
@@ -235,7 +318,11 @@ def _sync_memberships(db, user_id: int, guilds: list[dict]) -> None:
         membership.can_manage = discord_api.can_manage(permissions, is_owner=is_owner)
         membership.updated_at = datetime.utcnow()
 
-    # drop memberships the user no longer has
+    # Drop memberships the user no longer has. An empty list is treated as a Discord
+    # glitch, not "left every server": wiping every server off the dashboard on one
+    # bad reply is far worse than keeping a stale row until the next login.
+    if not seen:
+        return
     stale = (
         db.query(UserGuild)
         .filter(UserGuild.user_id == user_id, ~UserGuild.guild_id.in_(seen or {0}))

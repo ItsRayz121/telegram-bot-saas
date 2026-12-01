@@ -3913,6 +3913,48 @@ Admin panel → Feature flags → **`google_signin_enabled` = off**. Within 30 s
 
 ---
 
+## feat(guildizer): dashboard inside Discord (Activity), /dashboard and a welcome message — 2026-12-01
+**Date:** 2026-12-01 · **Risk:** medium (Guildizer login path, bot boot-time command sync, bot guild-join handler) · **Touches:** bot hot path, auth. No money, data deletion or plan limits.
+
+### What changed
+- **Command sync at boot (official bot):** no longer `tree.sync()`. It reads the live global commands and keeps Discord's Activity "entry point" command (type 4) in the overwrite (`command_sync.py`). Without this, switching Activities on in the Developer Portal would make Discord reject the sync and the bot would fail to start. With no entry point present, it sends exactly what `tree.sync()` sent. Custom bots are unchanged.
+- **New login path for the Activity:** `POST /auth/activity/token` swaps a Discord code for the normal session token, returned as JSON. Every endpoint now also accepts that token as `Authorization: Bearer …` (same signature, expiry and logout-everywhere check as the cookie). The CSRF origin check also allows `<DISCORD_CLIENT_ID>.discordsays.com`.
+- **Bot:** new `/dashboard` command (official bot only, reply visible only to the caller). On joining a server, the official bot posts one welcome message with "Open on the web" (plus "Open in Discord" when the Activity is on).
+- **Website:** `/guildizer/*` pages run inside Discord without a Telegizer account (Discord sign-in, slim layout). Any other page opened there (`/dashboard`, `/login`, …) returns to the server instead of the Telegizer login. The pre-rendered homepage is cleared on load there, and no service worker is registered (the worker also never touches `/gapi`, so API responses are never cached). The site's CSP now lets discord.com and our own app's host `1514145107559845949.discordsays.com` (not other apps') frame it. Outside Discord nothing changes.
+- **Discord servers no longer "disappear" from the website.** Causes: (1) the Discord login hard-expired 14 days after connecting, so every server dropped behind "Connect Discord"; (2) during a deploy the API restarts and the page gave up after one failed request; (3) on reconnect, the list came from one unpaged Discord call (at most 200 servers), and an empty reply wiped every membership. Fixes: the session cookie is re-issued on any successful request once it is older than a day (still re-checked against logout-everywhere); reads to the Guildizer API retry on network errors and 502/503/504 (about 5 s, writes never retried); both server pages show the last list that loaded, with a notice and Retry, when a refresh fails (cleared on logout and on 401); the server list is paged; an empty reply from Discord keeps existing rows.
+- **Logo:** Guildizer mark (Telegizer's paper plane swapped for a guild shield, same blue, crease and motion lines) in `frontend/public/icons/guildizer-*` and `GuildizerMark` (shown in the Discord dashboard header). `guildizer-app-icon-1024.png` is the square file for the Discord app icon.
+- **Also:** custom (white-label) bots use the same entry-point-safe sync. "Open in Discord" falls back to an ephemeral web link if Discord refuses the launch. `tzdata` was added to the Guildizer requirements, so digest time zones work even on hosts without a time-zone database (without it they silently fell back to UTC).
+
+### To revert
+```bash
+git log --oneline --grep "dashboard inside Discord"   # find the sha
+git revert <sha>
+git push origin main
+```
+**Before reverting:** if Activities are switched on in the Developer Portal, switch them off first (Developer Portal → Activities → Settings), or delete the "Launch" entry point command. The old `tree.sync()` cannot boot while that command exists.
+
+### What revert restores, and what it does NOT
+- ✅ The old boot sync, cookie-only login, no `/dashboard`, no welcome message, and the old CSP.
+- ⚠️ Welcome messages already posted stay in those servers. Their "Open in Discord" button then fails ("This interaction failed"); the web link keeps working.
+- ⚠️ The `/dashboard` command stays visible in Discord until the next boot sync removes it (automatic on the first restart after the revert).
+- ⚠️ Logins made through the Activity created or updated user and membership rows. They stay (the website login writes the same rows).
+- ⚠️ After a revert, sessions stop renewing: anyone whose cookie is older than 14 days must press "Connect Discord" again (nothing is lost; their servers come back on login).
+
+### Kill switch
+- `GUILDIZER_ACTIVITY_ENABLED=0` on the Guildizer API **and** bot services (Railway → Variables; the services restart in about 30 s). `/auth/activity/token` returns 404, so the Activity shows "can't open inside Discord right now". No new "Open in Discord" buttons appear, and old ones reply with the web link instead. **Default is ON** (unset = on), so the feature works without setting anything.
+- `GUILDIZER_WELCOME_ENABLED=0` on the bot service: no welcome message on join. **Default is ON.**
+- The Bearer header and the boot sync have no switch. The boot sync is a no-op difference until Activities are on; use the revert above.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_command_sync.py` (5): entry point kept, never duplicated, identity when absent, falls back to `tree.sync()` when the read fails. The real bot module loads 30 global commands including `/dashboard`, and its payload builds.
+- `tests/test_activity_auth.py` (9): switch off → 404; missing code → 400; bad code → 502; exchange sends no `redirect_uri`; Bearer works on `/auth/me`; memberships synced with the right manage flag; Discord token never stored; logout-everywhere kills the Bearer token; garbage token → 401; `<id>.discordsays.com` allowed, look-alike hosts and other apps' hosts → 403.
+- `tests/test_onboarding.py` (16): dashboard URL; an expired /dashboard reply does not un-register the launch handler; Discord refusing the launch → ephemeral web link; both switches default on; channel choice (system / first postable / none); button set per switch; welcome skipped for custom bots, when switched off, and send failures swallowed; launch button sends callback type 12, or explains when switched off; `dashboard` reserved for custom commands.
+- `tests/test_session_persistence.py` (6): a 3-day-old cookie is renewed; a fresh one isn't rewritten; Bearer sessions get no cookie; an empty Discord reply keeps memberships; a server you left is still removed; 202 servers are fetched across 2 pages.
+- Full Guildizer suite: 378 passed, 0 failed (the 2 digest time-zone tests that failed before now pass with `tzdata`).
+- Frontend: vitest 171 passed (`guildizerApi.test.js`: GET retried through 502/network/503, gives up after 3 retries, writes and 401 never retried, list cache save/clear/corrupt). Browser: with the API answering 503, Manage servers keeps showing the server with a "Showing the list from …" notice and Retry. Earlier: vitest 164 passed (`discordActivity` has 14: detection only trusts our own `1514145107559845949.discordsays.com` host; launch params only on localhost). Production build OK; the Discord SDK sits in its own lazy chunk. Browser runs (stand-in SDK, faked API): at 375/768/1440 it lands on the launching server, every API call carries the Bearer token, non-admin message, switched-off screen, DM launch → server list, "Open on the web" goes through Discord. On the real hostname `1514145107559845949.discordsays.com` (mapped to localhost): `/dashboard`, `/login`, `/pricing` return to the server; on the production build the homepage is not visible at DOMContentLoaded there, but is on the website. The website outside Discord is unchanged.
+
+---
+
 ## Template — copy this for the next change
 
 ```markdown

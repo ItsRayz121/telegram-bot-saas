@@ -69,6 +69,8 @@ self.addEventListener('fetch', (event) => {
 
   // Always bypass API requests — never cache or intercept them.
   if (url.pathname.startsWith('/api/')) return;
+  // Guildizer API through Discord's Activity proxy (same origin there): never cache.
+  if (url.pathname.startsWith('/gapi/')) return;
 
   // Bypass auth/password-flow pages — must always be fresh from network.
   if (BYPASS_PATHS.some((p) => url.pathname.startsWith(p))) return;

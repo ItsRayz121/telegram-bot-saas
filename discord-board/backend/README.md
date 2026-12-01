@@ -29,7 +29,8 @@ python bot.py                   # -> logs "Guildizer is online as ..."
 
 ## Test the bot
 1. Invite the bot to your test server using this URL (replace nothing — client id is baked in):
-   `https://discord.com/oauth2/authorize?client_id=1514145107559845949&scope=bot+applications.commands&permissions=8`
+   `https://discord.com/oauth2/authorize?client_id=1514145107559845949&scope=bot+applications.commands&permissions=1100451277943`
+   (the same permission set the dashboard invite asks for, see `discord_api._INVITE_BITS`; not Administrator)
 2. In the server, type `/ping` → the bot replies "🟢 Guildizer is online — Xms".
 
 ## Deploy (later — see ../SETUP.md Part B)

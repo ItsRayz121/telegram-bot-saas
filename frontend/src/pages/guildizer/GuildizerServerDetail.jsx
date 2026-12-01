@@ -10,6 +10,7 @@ import {
   SmartToy, Bolt, Assessment, Settings as SettingsIcon, Refresh,
 } from '@mui/icons-material';
 import guildizerApi from '../../services/guildizerApi';
+import { isDiscordActivity } from '../../utils/discordActivity';
 import { GuildizerUiPrefsProvider } from '../../context/GuildizerUiPrefsContext';
 import GuildizerCollapsibleCard from '../../components/guildizer/GuildizerCollapsibleCard';
 import { SaveBarContext } from './tabs/saveBar';
@@ -38,6 +39,8 @@ import SelfRolesSubtab from './tabs/SelfRolesSubtab';
 import {
   LeaderboardSubtab, AuditLogSubtab, WarningsSubtab, DigestSubtab, AIActivitySubtab,
 } from './tabs/AnalyticsSubtabs';
+
+const IN_ACTIVITY = isDiscordActivity();
 
 // Discord channel type enum → label (common ones).
 const CHANNEL_TYPES = { 0: 'Text', 2: 'Voice', 4: 'Category', 5: 'Announcement', 13: 'Stage', 15: 'Forum' };
@@ -138,7 +141,10 @@ function GuildizerServerDetailInner() {
       .then(({ data }) => { if (alive) setState({ loading: false, guild: data, error: null }); })
       .catch((e) => {
         if (!alive) return;
-        const msg = e?.response?.status === 403 ? "You can't manage this server."
+        const msg = e?.response?.status === 403
+          ? (IN_ACTIVITY
+            ? 'You need the Manage Server permission in this server to manage Guildizer. Ask a server admin to give you access from Settings › Team.'
+            : "You can't manage this server.")
           : e?.response?.status === 401 ? 'Connect your Discord account first.'
           : 'Failed to load this server.';
         setState({ loading: false, guild: null, error: msg });
@@ -246,11 +252,15 @@ function GuildizerServerDetailInner() {
                 <ArrowBack fontSize="small" />
               </IconButton>
               <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 0.5, mr: 0.5 }}>
-                <Button size="small" variant="text" onClick={() => navigate('/dashboard')}
-                  sx={{ fontSize: '0.75rem', px: 1, py: 0.25, minWidth: 0, color: 'text.secondary' }}>
-                  Dashboard
-                </Button>
-                <Box component="span" sx={{ color: 'text.disabled', fontSize: '0.75rem' }}>/</Box>
+                {!IN_ACTIVITY && (
+                  <>
+                    <Button size="small" variant="text" onClick={() => navigate('/dashboard')}
+                      sx={{ fontSize: '0.75rem', px: 1, py: 0.25, minWidth: 0, color: 'text.secondary' }}>
+                      Dashboard
+                    </Button>
+                    <Box component="span" sx={{ color: 'text.disabled', fontSize: '0.75rem' }}>/</Box>
+                  </>
+                )}
                 <Button size="small" variant="text" onClick={() => navigate('/guildizer')}
                   sx={{ fontSize: '0.75rem', px: 1, py: 0.25, minWidth: 0, color: 'text.secondary' }}>
                   My servers
