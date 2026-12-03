@@ -48,6 +48,7 @@ import knowledge
 import content_runtime
 import governor
 import mod_log
+import guild_pulse
 import guild_sync
 import invite_tracking
 import level_roles
@@ -384,6 +385,20 @@ def record_health(custom_bot_id: int | None, event: str, detail: str | None = No
     except Exception:  # noqa: BLE001
         db.rollback()
         log.exception("record_health failed")
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
+def _record_heartbeat(custom_bot_id: int | None) -> None:
+    """Sync — call off-loop. Never raises."""
+    db = SessionLocal()
+    try:
+        guild_pulse.heartbeat(db, custom_bot_id)
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.debug("heartbeat failed", exc_info=True)
     finally:
         db.close()
         SessionLocal.remove()
@@ -2319,6 +2334,9 @@ class CoreMixin:
                     uid, None, None, "tempban expired",
                 )
             await asyncio.to_thread(self._mark_mod_action_done, aid)
+
+        # "bot online" dot on the dashboard (guild_pulse); never blocks the loop's work
+        await asyncio.to_thread(_record_heartbeat, self.custom_bot_id)
 
         # housekeeping: bounded rate maps + daily retention prune
         _sweep_rate_maps()

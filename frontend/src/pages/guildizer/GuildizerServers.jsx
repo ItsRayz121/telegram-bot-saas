@@ -14,7 +14,7 @@ import {
   Delete, Code,
 } from '@mui/icons-material';
 import guildizerApi, {
-  guildizerLoginUrl, guildizerNotifications, guildListCache, guildizerLinkAccount, guildizerUnlinkAccount,
+  guildizerLoginUrl, guildizerNotifications, guildListCache, linkAfterConnect, guildizerUnlinkAccount,
 } from '../../services/guildizerApi';
 import { ConnectWizard } from './GuildizerBots';
 import NotificationBell from '../../components/NotificationBell';
@@ -103,7 +103,7 @@ export default function GuildizerServers() {
         // Back from "Connect Discord": link it to this Telegizer account so it never
         // needs connecting again. Best-effort; the page works either way.
         if (params.get('connected') === '1') {
-          try { await guildizerLinkAccount(); } catch { /* retried on the next connect */ }
+          await linkAfterConnect(params);
           navigate('/guildizer', { replace: true });
         }
         const { data: me } = await guildizerApi.get('/auth/me');
@@ -134,6 +134,24 @@ export default function GuildizerServers() {
       }
     })();
     return () => { alive = false; };
+  }, []);
+
+  // Coming back from Discord (e.g. after "Add to server" in another tab): refresh the
+  // list quietly so a newly added server shows up without pressing anything.
+  useEffect(() => {
+    let last = 0;
+    const onFocus = async () => {
+      if (Date.now() - last < 5000) return;
+      last = Date.now();
+      try {
+        const { data } = await guildizerApi.get('/api/guilds');
+        const guilds = Array.isArray(data?.guilds) ? data.guilds : [];
+        guildListCache.save(guilds);
+        setState((s) => (s.connected ? { ...s, guilds, inviteUrl: data?.invite_url || s.inviteUrl } : s));
+      } catch { /* keep what is shown */ }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
 
   const installedCount = useMemo(

@@ -3995,6 +3995,59 @@ UPDATE users SET refresh_token = NULL, telegizer_user_id = NULL;
 
 ---
 
+## feat(guildizer): one-click "Add Guildizer" that lands on the server, live join detection — 2026-12-03
+**Date:** 2026-12-03 · **Risk:** low-medium (Guildizer login path) · **Touches:** auth. No money, data deletion or plan limits.
+
+### What changed
+- **One Discord screen instead of two:** every dashboard "Add to server" button now goes to `GET /auth/discord/add` (scopes identify+guilds+bot+applications.commands, the usual non-Administrator permission set, `?guild_id=` preselects a server). The same callback signs the user in and then lands on that server's dashboard (`/guildizer/servers/<id>?connected=1&added=1`), using the server id Discord returns. A plain login still lands on the server list.
+- **Live join detection:** on that landing the page shows "Guildizer is joining …", checks every 2 s for up to about 40 s, then "Guildizer joined … A good first step: Moderation › AutoMod" (or "hasn't shown up yet" with Check again).
+- **Server lists refresh themselves** when the tab regains focus (back from Discord), at most every 5 s.
+- **Railway (not code):** `FRONTEND_URL=https://telegizer.com` was added to the Discord Bot (worker) service on 2026-12-03. It was missing, so the bot's "Open on the web" buttons pointed at localhost.
+
+### To revert
+```bash
+git log --oneline --grep "One-click Add Guildizer"   # find the sha
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ "Add to server" opens the bot-only invite again; login and adding the bot are two steps.
+- ⚠️ The Railway variable `FRONTEND_URL` on the bot service stays (keep it; the bot's buttons need it).
+
+### Kill switch
+None needed: the old `/auth/discord/login` and the bot-only invite still work. To fall back quickly without a revert, there is no flag; use the revert above.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_one_click_add.py` (7): one screen asks for identify+guilds+bot+commands with a CSRF state, never Administrator; `guild_id` preselects and junk is ignored; the callback lands on the added server (from the token or from `?guild_id=`); a plain login still lands on the list; dashboard buttons use the new route.
+- Full Guildizer suite: 406 passed (with the live-pulse tests below). Frontend: vitest 173 passed, production build OK. Browser (375 px, faked API with the bot appearing 5 s after landing): "joining" banner shown, then "joined", one account-link call, URL cleaned, no page errors.
+
+---
+
+## Same commit — live dashboard bits: bot online dot, live member count, latest moderation
+**Date:** 2026-12-03 · **Risk:** low · **Touches:** bot hot path (one tiny DB write per minute in the bot's 60 s loop)
+
+### What changed
+- The bot worker stamps `bot_heartbeats` (new table, one row per bot identity) once a minute.
+- New `GET /api/guilds/<id>/pulse`: bot online (heartbeat < 3 min), Discord's live member/online counts (cached 2 min per server), the 3 latest moderation actions.
+- Server page header shows "● Bot online · 1,234 members (210 online)"; the Moderation area shows a "Latest moderation" strip with "See audit log". Polled once a minute, only while the tab is visible.
+
+### Kill switch (fastest, no deploy)
+Railway → **Discord Board (web API)** → set `GUILDIZER_LIVE_PULSE_ENABLED=0` → the endpoint answers 404 and the dashboard hides the dot, online count and strip (members fall back to the stored count). The bot's heartbeat write keeps running; it is harmless.
+
+### To revert
+Same commit as "One-click Add Guildizer" above; reverting it removes both.
+
+### What revert does NOT undo
+- The `bot_heartbeats` table stays in the database (unused, a few rows). Drop it by hand only if you want: `DROP TABLE bot_heartbeats;`
+- `guilds.member_count` values refreshed from Discord stay (they're just more accurate).
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_guild_pulse.py` (7): counts are live and cached (one Discord call for two polls) and saved; Discord down → stored count, no crash; online follows the heartbeat (never seen → shows nothing, stale → offline); only the 3 latest real actions; strangers 403, signed-out 401; kill switch 404; one heartbeat row per identity.
+- A heartbeat failure is caught and logged at debug level; it never stops the mod-action loop.
+
+---
+
 ## Template — copy this for the next change
 
 ```markdown

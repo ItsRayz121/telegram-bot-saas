@@ -100,6 +100,12 @@ class Config:
         """Post a "here's your dashboard" message when the official bot joins a server."""
         return os.getenv("GUILDIZER_WELCOME_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 
+    @staticmethod
+    def live_pulse_enabled() -> bool:
+        """Live bits on a server's dashboard: bot online dot, live member count, latest
+        moderation actions. Set GUILDIZER_LIVE_PULSE_ENABLED=0 to hide them."""
+        return os.getenv("GUILDIZER_LIVE_PULSE_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
     @classmethod
     def require_bot_token(cls) -> str:
         if not cls.DISCORD_BOT_TOKEN:

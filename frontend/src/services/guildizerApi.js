@@ -103,6 +103,13 @@ export const guildizerLoginUrl = () => `${GUILDIZER_API_URL}/auth/discord/login`
 // or clearing cookies). Called right after a fresh "Connect Discord".
 export const guildizerLinkAccount = () => guildizerApi.post('/auth/telegizer/link');
 
+// Back from Discord's sign-in or "Add Guildizer" screen (?connected=1): link the
+// accounts once. Best-effort, never throws; the page works either way.
+export async function linkAfterConnect(params) {
+  if (params.get('connected') !== '1' || IN_ACTIVITY) return;
+  try { await guildizerLinkAccount(); } catch { /* retried on the next connect */ }
+}
+
 // "Disconnect Discord": removes the link and ends Discord sessions.
 export async function guildizerUnlinkAccount() {
   guildListCache.clear();

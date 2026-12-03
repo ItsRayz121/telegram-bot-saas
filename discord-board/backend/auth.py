@@ -221,8 +221,8 @@ def login_required(fn):
 
 
 # --- routes -------------------------------------------------------------------
-@auth_bp.get("/auth/discord/login")
-def discord_login():
+def _authorize_redirect(scope: str, extra: dict | None = None):
+    """Redirect to Discord's consent screen with a CSRF state cookie."""
     if not Config.DISCORD_CLIENT_ID:
         return jsonify(error="DISCORD_CLIENT_ID not configured"), 500
     state = secrets.token_urlsafe(24)
@@ -230,9 +230,9 @@ def discord_login():
         "client_id": Config.DISCORD_CLIENT_ID,
         "redirect_uri": Config.DISCORD_REDIRECT_URI,
         "response_type": "code",
-        "scope": _OAUTH_SCOPES,
+        "scope": scope,
         "state": state,
-        "prompt": "consent",
+        **(extra or {}),
     }
     url = f"{discord_api.AUTHORIZE_URL}?{urlencode(params)}"
     resp = make_response(redirect(url))
@@ -246,6 +246,23 @@ def discord_login():
         samesite=Config.SESSION_COOKIE_SAMESITE,
     )
     return resp
+
+
+@auth_bp.get("/auth/discord/login")
+def discord_login():
+    return _authorize_redirect(_OAUTH_SCOPES, {"prompt": "consent"})
+
+
+@auth_bp.get("/auth/discord/add")
+def discord_add():
+    """One click "Add Guildizer": a single Discord screen signs the user in AND adds the
+    bot (scopes identify+guilds+bot). The callback then lands on that server's
+    dashboard. ?guild_id= preselects a server (from a server's own "Add" button)."""
+    extra = {"permissions": str(discord_api.bot_invite_permissions())}
+    gid = (request.args.get("guild_id") or "").strip()
+    if gid.isdigit() and len(gid) <= 20:
+        extra.update(guild_id=gid, disable_guild_select="true")
+    return _authorize_redirect(f"{_OAUTH_SCOPES} bot applications.commands", extra)
 
 
 @auth_bp.get("/auth/discord/callback")
@@ -275,7 +292,13 @@ def discord_callback():
     user_id = _record_login(profile, guilds, token.get("refresh_token"))
     # ?connected=1 tells the page this is a fresh Discord login, the one moment it may
     # link the Discord account to the signed-in Telegizer account.
-    resp = make_response(redirect(f"{return_to}?connected=1"))
+    # After "Add Guildizer" Discord reports the server the bot was added to (in the token
+    # response, and as ?guild_id=): land straight on that server's dashboard.
+    added = str(((token.get("guild") or {}).get("id")) or request.args.get("guild_id") or "")
+    if added.isdigit() and len(added) <= 20:
+        resp = make_response(redirect(f"{return_to}/servers/{added}?connected=1&added=1"))
+    else:
+        resp = make_response(redirect(f"{return_to}?connected=1"))
     _set_session_cookie(resp, user_id, fresh_login=True)
     # Match the attributes the cookie was set with, or some browsers keep it.
     resp.delete_cookie(_STATE_COOKIE, samesite=Config.SESSION_COOKIE_SAMESITE,

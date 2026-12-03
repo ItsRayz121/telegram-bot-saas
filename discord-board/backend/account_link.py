@@ -12,9 +12,9 @@ cookies, logging out or a new browser meant "Connect Discord" again. Now:
   identity, with or without a Discord cookie. It also wins over a leftover cookie
   from someone else on a shared computer.
 - Honest list: without a fresh Discord login we'd never notice someone losing
-  Manage Server. So the Discord refresh token is kept (encrypted, scopes
-  identify+guilds only) and the server list is re-read from Discord when it is
-  older than REFRESH_AFTER. A failed Discord call keeps the current list; a
+  Manage Server. So the Discord refresh token is kept (encrypted) and the server list is re-read from Discord when it is
+  older than REFRESH_AFTER. (After "Add Guildizer" the token also carries the bot
+  scope; refreshing never re-adds the bot.) A failed Discord call keeps the list; a
   revoked authorization removes access.
 
 Kill switch: GUILDIZER_ACCOUNT_LINK_ENABLED=0 (Telegizer logins stop counting as

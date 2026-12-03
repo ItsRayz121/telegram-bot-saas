@@ -3,6 +3,7 @@
   GET /api/guilds                 -> the user's manageable servers (+ bot status)
   GET /api/guilds/<id>            -> one server's detail (channels + roles)
   GET /api/guilds/<id>/invite     -> the bot-invite OAuth2 URL for that server
+  GET /api/guilds/<id>/pulse      -> live header bits (bot online, counts, latest mod actions)
 
 All endpoints require a logged-in session (login_required sets g.user_id/g.db).
 """
@@ -16,6 +17,7 @@ from flask import Blueprint, g, jsonify
 import discord_api
 import access
 import account_link
+import guild_pulse
 import guild_sync
 import sync_errors
 from auth import login_required
@@ -28,15 +30,11 @@ guilds_bp = Blueprint("guilds", __name__)
 
 
 def _build_invite_url(guild_id: int | None = None) -> str:
-    params = {
-        "client_id": Config.DISCORD_CLIENT_ID,
-        "scope": "bot applications.commands",
-        "permissions": str(discord_api.bot_invite_permissions()),
-    }
-    if guild_id is not None:
-        params["guild_id"] = str(guild_id)
-        params["disable_guild_select"] = "true"
-    return f"{discord_api.AUTHORIZE_URL}?{urlencode(params)}"
+    """Where every dashboard "Add to server" button goes: the one-click route that signs
+    in AND adds the bot, then lands on the server's dashboard (auth.discord_add)."""
+    base = Config.DISCORD_REDIRECT_URI.rsplit("/auth/", 1)[0]
+    url = f"{base}/auth/discord/add"
+    return f"{url}?{urlencode({'guild_id': str(guild_id)})}" if guild_id is not None else url
 
 
 @guilds_bp.get("/api/guilds")
@@ -198,3 +196,17 @@ def guild_invite(guild_id: int):
     if not access.can_manage_guild(g.db, g.user_id, guild_id):
         return jsonify(error="forbidden"), 403
     return jsonify(invite_url=_build_invite_url(guild_id))
+
+
+@guilds_bp.get("/api/guilds/<int:guild_id>/pulse")
+@login_required
+def guild_pulse_route(guild_id: int):
+    """Polled about once a minute by an open dashboard (see guild_pulse.py)."""
+    if not Config.live_pulse_enabled():
+        return jsonify(error="disabled"), 404
+    if not access.can_manage_guild(g.db, g.user_id, guild_id):
+        return jsonify(error="forbidden"), 403
+    guild = g.db.get(Guild, guild_id)
+    if guild is None:
+        return jsonify(error="not_found"), 404
+    return jsonify(guild_pulse.pulse(g.db, guild))

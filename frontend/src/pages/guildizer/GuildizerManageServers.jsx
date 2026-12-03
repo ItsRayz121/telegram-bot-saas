@@ -43,6 +43,19 @@ export default function GuildizerManageServers() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, []);
 
+  // Back from Discord's "Add to server" tab: refresh quietly so the new server appears.
+  useEffect(() => {
+    let last = 0;
+    const onFocus = () => {
+      if (Date.now() - last < 5000) return;
+      last = Date.now();
+      load({ silent: true });
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const visibleGuilds = useMemo(
     () => (state.guilds || []).filter((g) => g.bot_present && !g.custom_bot_id),
     [state.guilds],

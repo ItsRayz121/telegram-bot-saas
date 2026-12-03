@@ -9,10 +9,11 @@ import {
   ArrowBack, Save, Schedule, Shield, People, Forum as ForumIcon,
   SmartToy, Bolt, Assessment, Settings as SettingsIcon, Refresh,
 } from '@mui/icons-material';
-import guildizerApi from '../../services/guildizerApi';
+import guildizerApi, { linkAfterConnect } from '../../services/guildizerApi';
 import { isDiscordActivity } from '../../utils/discordActivity';
 import { GuildizerUiPrefsProvider } from '../../context/GuildizerUiPrefsContext';
 import GuildizerCollapsibleCard from '../../components/guildizer/GuildizerCollapsibleCard';
+import { useGuildPulse, BotStatusDot, RecentModeration } from '../../components/guildizer/GuildizerPulse';
 import { SaveBarContext } from './tabs/saveBar';
 import SettingsTab from './tabs/SettingsTab';
 import RoleHub from './tabs/RoleHub';
@@ -135,6 +136,39 @@ function GuildizerServerDetailInner() {
   // register() and wrongly wipe it.)
   const key = sub ? `${area.label}/${sub}` : area.label;
 
+  // Just added from "Add Guildizer" (?added=1). The bot joins a few seconds after
+  // Discord sends the user back, so watch for it instead of showing a half-ready page.
+  const [joining, setJoining] = useState(searchParams.get('added') === '1' ? 'waiting' : null);
+  useEffect(() => {
+    const connected = searchParams.get('connected') === '1';
+    if (!connected && searchParams.get('added') !== '1') return;
+    linkAfterConnect(searchParams);
+    const next = new URLSearchParams(searchParams);
+    next.delete('connected');
+    next.delete('added');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (joining !== 'waiting' || !state.guild) return undefined;
+    if (state.guild.bot_present) { setJoining('joined'); return undefined; }
+    let tries = 0;
+    const t = setInterval(async () => {
+      tries += 1;
+      try {
+        const { data } = await guildizerApi.get(`/api/guilds/${guildId}`);
+        if (data?.bot_present) {
+          clearInterval(t);
+          setState({ loading: false, guild: data, error: null });
+          setJoining('joined');
+          return;
+        }
+      } catch { /* keep waiting */ }
+      if (tries >= 20) { clearInterval(t); setJoining('slow'); }   // ~40 s
+    }, 2000);
+    return () => clearInterval(t);
+  }, [joining, state.guild, guildId]);
+
   useEffect(() => {
     let alive = true;
     guildizerApi.get(`/api/guilds/${guildId}`)
@@ -153,6 +187,7 @@ function GuildizerServerDetailInner() {
   }, [guildId]);
 
   const guild = state.guild;
+  const pulse = useGuildPulse(guildId, !!guild?.bot_present);
   const channels = guild?.channels || [];
   const roles = guild?.roles || [];
 
@@ -215,6 +250,22 @@ function GuildizerServerDetailInner() {
     <Box sx={{ maxWidth: 1000, mx: 'auto', px: { xs: 2, md: 3 }, py: 0 }}>
       {state.loading && <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 240 }}><CircularProgress /></Box>}
       {state.error && <Alert severity="warning" sx={{ mt: 3 }}>{state.error}</Alert>}
+      {joining === 'waiting' && (
+        <Alert severity="info" icon={<CircularProgress size={18} />} sx={{ mt: 2 }}>
+          Guildizer is joining {state.guild?.name || 'your server'}. This takes a few seconds.
+        </Alert>
+      )}
+      {joining === 'joined' && (
+        <Alert severity="success" sx={{ mt: 2 }} onClose={() => setJoining(null)}>
+          Guildizer joined {state.guild?.name || 'your server'}. A good first step: Moderation › AutoMod.
+        </Alert>
+      )}
+      {joining === 'slow' && (
+        <Alert severity="warning" sx={{ mt: 2 }} onClose={() => setJoining(null)}
+          action={<Button color="inherit" size="small" onClick={() => setJoining('waiting')}>Check again</Button>}>
+          Guildizer hasn't shown up in {state.guild?.name || 'this server'} yet. If you closed Discord's screen early, use Add to server again.
+        </Alert>
+      )}
 
       {syncProblem && (
         <Alert
@@ -303,7 +354,9 @@ function GuildizerServerDetailInner() {
               <Alert severity="info" sx={{ mb: 1 }}>You have view-only access to this server. You can look around, but changes are not saved.</Alert>
             )}
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, ml: { md: 0.5 } }}>
-              {guild.member_count?.toLocaleString?.() || guild.member_count || 0} members ·{' '}
+              {pulse?.bot_online != null && (<><BotStatusDot online={pulse.bot_online} />{' · '}</>)}
+              {(pulse?.member_count ?? guild.member_count ?? 0).toLocaleString()} members
+              {pulse?.online_count != null && ` (${pulse.online_count.toLocaleString()} online)`} ·{' '}
               {(guild.channels || []).filter((c) => c.type !== 4).length} channels ·{' '}
               {(guild.roles || []).filter((r) => r.name !== '@everyone').length} roles
             </Typography>
@@ -356,6 +409,10 @@ function GuildizerServerDetailInner() {
 
           {/* ── Tab content ── */}
           <Box sx={{ pt: 3, pb: 4 }}>
+            {area.label === 'Moderation' && (
+              <RecentModeration events={pulse?.recent}
+                onSeeAll={() => setSearchParams({ tab: 'Analytics', sub: 'Audit Log' })} />
+            )}
             {/* SETTINGS (server-level) */}
             {key === 'Settings/Overview' && <Overview guild={guild} onManageRole={() => setSearchParams({ tab: 'Members', sub: 'Roles' })} />}
             {key === 'Members/Roles' && <RoleHub guildId={guildId} onNavigate={(sb) => setSearchParams({ tab: 'Members', sub: sb })} />}

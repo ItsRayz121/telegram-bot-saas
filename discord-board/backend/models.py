@@ -2032,3 +2032,13 @@ class RaidAutomation(Base):
     last_error = Column(String(300), nullable=True)
     raids_started = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class BotHeartbeat(Base):
+    """Last "I'm alive" stamp per bot identity (0 = the official bot, else the custom
+    bot id), written every minute by the bot worker. Powers the dashboard's online dot."""
+
+    __tablename__ = "bot_heartbeats"
+
+    identity = Column(Integer, primary_key=True, autoincrement=False)
+    beat_at = Column(DateTime, nullable=False)
