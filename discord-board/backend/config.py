@@ -106,6 +106,20 @@ class Config:
         moderation actions. Set GUILDIZER_LIVE_PULSE_ENABLED=0 to hide them."""
         return os.getenv("GUILDIZER_LIVE_PULSE_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 
+    @staticmethod
+    def private_log_channel_enabled() -> bool:
+        """"Create a private channel for me" on the log / alert pickers: the bot creates a
+        staff-only text channel in the server. Set GUILDIZER_PRIVATE_LOG_CHANNEL_ENABLED=0
+        to hide the button and refuse the request (existing channels are untouched)."""
+        return os.getenv("GUILDIZER_PRIVATE_LOG_CHANNEL_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
+    @staticmethod
+    def full_access_invite_enabled() -> bool:
+        """Offer "Full access (Administrator)" next to the normal add link. Set
+        GUILDIZER_FULL_ACCESS_INVITE_ENABLED=0 and ?access=full asks for the normal
+        limited set again. Servers that already granted Administrator keep it."""
+        return os.getenv("GUILDIZER_FULL_ACCESS_INVITE_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
     @classmethod
     def require_bot_token(cls) -> str:
         if not cls.DISCORD_BOT_TOKEN:

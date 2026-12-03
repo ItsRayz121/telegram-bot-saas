@@ -73,7 +73,8 @@ def list_guilds():
         out.append(data)
     # bot-present servers first, then alphabetical
     out.sort(key=lambda d: (not d["bot_present"], (d["name"] or "").lower()))
-    return jsonify(guilds=out, invite_url=_build_invite_url())
+    return jsonify(guilds=out, invite_url=_build_invite_url(),
+                   full_access_invite=Config.full_access_invite_enabled())
 
 
 @guilds_bp.get("/api/guilds/<int:guild_id>")
@@ -109,6 +110,7 @@ def guild_detail(guild_id: int):
     data["roles"] = [r.to_dict() for r in roles]
     if not guild.is_served:
         data["invite_url"] = _build_invite_url(guild_id)
+    data["full_access_invite"] = Config.full_access_invite_enabled()
     return jsonify(data)
 
 

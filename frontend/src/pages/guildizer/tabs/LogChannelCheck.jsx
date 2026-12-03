@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Stack, CircularProgress } from '@mui/material';
+import { Alert, Box, Button, Stack, CircularProgress } from '@mui/material';
 import guildizerApi from '../../../services/guildizerApi';
 
 const ERR = {
@@ -11,7 +11,7 @@ const ERR = {
 // Under a staff log / alert channel picker: warns when @everyone can see the channel
 // (moderation records would be public) and can send one test message so a missing
 // permission shows up now, not when a real event fires. Nothing is saved here.
-export default function LogChannelCheck({ guildId, channelId }) {
+export default function LogChannelCheck({ guildId, channelId, onRecheck }) {
   const [res, setRes] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -43,7 +43,19 @@ export default function LogChannelCheck({ guildId, channelId }) {
           reasons — make the channel staff-only in Discord (deny View Channel for @everyone).
         </Alert>
       )}
-      {res && !res.public && !res.test && <Alert severity="success" icon={false} sx={{ py: 0 }}>#{res.channel.name} is not visible to @everyone.</Alert>}
+      {res?.bot?.missing?.length > 0 && (
+        <Alert severity="error"
+          action={<Button size="small" color="inherit" disabled={busy} onClick={() => { run(false); onRecheck?.(); }}>Check again</Button>}>
+          Guildizer can’t post in <b>#{res.channel.name}</b> yet (missing {res.bot.missing.join(', ')}).
+          <Box component="ol" sx={{ pl: 2.5, my: 0.5 }}>
+            <li>In Discord, right-click <b>#{res.channel.name}</b> → <b>Edit Channel</b> → <b>Permissions</b>.</li>
+            <li><b>Add members or roles</b> → pick <b>Guildizer</b>.</li>
+            <li>Allow View Channel, Send Messages, Embed Links and Read Message History, then save.</li>
+          </Box>
+          Tip: do it once on the category and every private channel in it is covered.
+        </Alert>
+      )}
+      {res && !res.public && !res.test && !res.bot?.missing?.length && <Alert severity="success" icon={false} sx={{ py: 0 }}>#{res.channel.name} is not visible to @everyone{res.bot ? ' and Guildizer can post there' : ''}.</Alert>}
       {res?.test?.ok && <Alert severity="success">Test message sent to #{res.channel.name}.</Alert>}
       {res?.test && !res.test.ok && (
         <Alert severity="error">

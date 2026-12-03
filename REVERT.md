@@ -40,6 +40,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `BOT_TOKEN_AUTO_OFFLINE` | `0` | Stops a bot with a rejected Telegram token from being flagged offline in the database. It still stops polling after 6 rejections in a row (waits 10s, 1m, 5m, 30m, 12h), but the watchdog may restart it, as before. Env var only, needs the ~30s restart. |
 | `MODERATION_PROMO_CONTEXT_GUARD` | `0` | **Discord Bot (worker) only for Guildizer; also Telegizer's web service.** Smart Moderation Layer 2 goes back to removing on any matching promo phrase (no question/warning/link checks). |
 | `KNOWLEDGE_SOURCES_ENABLED` / `KNOWLEDGE_SCHEDULED_SYNC_ENABLED` / `KNOWLEDGE_X_SYNC_ENABLED` | `0` | Guildizer (set on both Discord services) as well as Telegizer: stops all source syncing / only scheduled syncs / only X syncs. See the Guildizer phase 2 entry. |
+| `GUILDIZER_PRIVATE_LOG_CHANNEL_ENABLED` | `0` | **Guildizer (Discord API service).** Hides "Create a private channel for me" and refuses the request. Channels already created stay in their servers and keep working. |
+| `GUILDIZER_FULL_ACCESS_INVITE_ENABLED` | `0` | **Guildizer (Discord API service).** The "Full access (Administrator)" add link asks for the normal limited permissions again, and the dashboard shows a plain "Add" button. Servers that already granted Administrator keep it until their owner removes it. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4045,6 +4047,40 @@ Same commit as "One-click Add Guildizer" above; reverting it removes both.
 ### Safety properties (verified, not assumed)
 - `discord-board/backend/tests/test_guild_pulse.py` (7): counts are live and cached (one Discord call for two polls) and saved; Discord down → stored count, no crash; online follows the heartbeat (never seen → shows nothing, stale → offline); only the 3 latest real actions; strangers 403, signed-out 401; kill switch 404; one heartbeat row per identity.
 - A heartbeat failure is caught and logged at debug level; it never stops the mod-action loop.
+
+---
+
+## feat(guildizer): private channels without Administrator: private log channel, channel check, access choice — 2026-12-03
+**Date:** 2026-12-03 · **Risk:** medium (the bot creates channels in customers' servers; a new invite option asks for Administrator) · **Touches:** Guildizer API and dashboard. No money, data deletion, plan limits or bot hot path.
+
+### What changed
+- **"Create a private channel for me"** on the Mod-action log and Critical alerts cards. `POST /api/guilds/<id>/log-channel/create {section: mod_log | admin_alerts}` makes `#guildizer-mod-log` / `#guildizer-alerts`: hidden from @everyone, open to the bot and to roles with Administrator or Manage Server (up to 10), then saves it as that section's channel (and switches the section on). A second click reuses the channel. It needs Manage Channels and Manage Roles; without them it answers 409 and says which one.
+- **Bot access check:** `GET /api/guilds/<id>/bot-access` reads the bot's real permissions from Discord (channel overwrites included). The channel pickers mark channels Guildizer can't post in; the log channel check now says what is missing and gives the 3 Discord steps (plus the category tip); a banner at the top of a server's dashboard lists server-wide permissions that were unticked and member roles above Guildizer's role (staff roles and integration roles are not counted). Read-only: it changes nothing in Discord.
+- **Access choice when adding the bot:** every "Add Guildizer" button opens "Limited access (recommended)" or "Full access (Administrator)". Full access is `/auth/discord/add?access=full`, which asks for Administrator on top of the normal set, so an owner who unticks Administrator on Discord's screen still gets the rest. Custom bots are unchanged. The Developer Portal default stays the limited set.
+
+### To revert
+```bash
+git log --oneline --grep "private channels without Administrator"   # find the sha
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ No create button, no access banner or channel marks, one plain "Add" link with the limited permissions.
+- ⚠️ **Channels already created stay in those servers** (`#guildizer-mod-log`, `#guildizer-alerts`) and stay saved as the log/alert channel, so logs keep arriving there. Only the server's admins can delete them.
+- ⚠️ **Servers added with Full access keep Administrator.** A revert can't take a permission back; the server owner removes it in Server Settings → Roles → Guildizer.
+- ⚠️ A "channel_created" line stays in those servers' moderation event list.
+
+### Kill switch
+- `GUILDIZER_PRIVATE_LOG_CHANNEL_ENABLED=0` on the Guildizer API (Railway → Variables; restarts in about 30 s): the button disappears and the request answers 404. **Default ON.**
+- `GUILDIZER_FULL_ACCESS_INVITE_ENABLED=0` on the Guildizer API: `?access=full` asks for the limited set again and the dashboard shows a plain "Add" button. **Default ON.**
+- The access check has no switch: it only reads. If Discord is slow, each call fails quietly and the page works as before.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_bot_access.py` (15): permission maths in Discord's order (@everyone deny reaches the bot, a role allow opens a private channel, the bot's own deny beats its role allow, Administrator reaches everything, no View Channel means nothing); roles above the bot skip staff and integration roles; unticked permissions named; endpoint 200 / 403 stranger / 502 when Discord is down; the check lists what the bot lacks; create sends @everyone deny + bot allow + staff-role allow only, saves the section, adds the channel row, logs one event, and a second click reuses the channel; refuses without Manage Channels (409, nothing created); a refused staff-role entry is retried once with only @everyone + the bot; Discord 403 → `missing_permission`; bad section 400, stranger 403, kill switch 404; invite without `access` never asks for Administrator, `access=full` asks for Administrator + the full limited set, and the switch turns it off.
+- `test_native_slowmode.py`: the old log channel test still passes (and stays offline).
+- Full Guildizer suite: 421 passed. Frontend vitest: 184 passed (`BotAccess.test.jsx` 12: access links, plain link when switched off, banner silent when fine or when Discord is down, banner wording, create button success and the missing-permission message).
+- Browser (Chromium, API faked) at 1440 and 375 px: banner shows the missing permission and the VIP role; the picker marks the private channel "Guildizer can't post here" with the fix steps; "Create a private channel for me" adds `#guildizer-mod-log` to the picker straight away and the check then says Guildizer can post; the add menu links to the limited and `access=full` URLs; no page errors.
 
 ---
 

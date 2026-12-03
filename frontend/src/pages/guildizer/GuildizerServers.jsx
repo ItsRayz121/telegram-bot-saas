@@ -8,7 +8,7 @@ import {
   InputAdornment,
 } from '@mui/material';
 import {
-  Forum, Add, OpenInNew, AdminPanelSettings, SmartToy, Redeem, CardGiftcard,
+  Forum, Add, AdminPanelSettings, SmartToy, Redeem, CardGiftcard,
   CheckCircle, Settings, Refresh, BarChart, LinkOff, Security, HelpOutline,
   ExpandMore, ExpandLess, Groups, ArrowBack, Shield, Lock, Search, Close,
   Delete, Code,
@@ -17,6 +17,7 @@ import guildizerApi, {
   guildizerLoginUrl, guildizerNotifications, guildListCache, linkAfterConnect, guildizerUnlinkAccount,
 } from '../../services/guildizerApi';
 import { ConnectWizard } from './GuildizerBots';
+import AddGuildizerButton from './AddGuildizerButton';
 import NotificationBell from '../../components/NotificationBell';
 import AnnouncementBanner from '../../components/AnnouncementBanner';
 import PushNudge from '../../components/PushNudge';
@@ -111,7 +112,7 @@ export default function GuildizerServers() {
         if (alive) {
           const guilds = Array.isArray(data?.guilds) ? data.guilds : [];
           guildListCache.save(guilds);
-          setState({ loading: false, connected: true, guilds, inviteUrl: data?.invite_url || null });
+          setState({ loading: false, connected: true, guilds, inviteUrl: data?.invite_url || null, fullAccess: data?.full_access_invite !== false });
           setIsAdmin(!!me.is_admin);
         }
         await botsDone;
@@ -147,7 +148,7 @@ export default function GuildizerServers() {
         const { data } = await guildizerApi.get('/api/guilds');
         const guilds = Array.isArray(data?.guilds) ? data.guilds : [];
         guildListCache.save(guilds);
-        setState((s) => (s.connected ? { ...s, guilds, inviteUrl: data?.invite_url || s.inviteUrl } : s));
+        setState((s) => (s.connected ? { ...s, guilds, inviteUrl: data?.invite_url || s.inviteUrl, fullAccess: data?.full_access_invite !== false } : s));
       } catch { /* keep what is shown */ }
     };
     window.addEventListener('focus', onFocus);
@@ -205,6 +206,7 @@ export default function GuildizerServers() {
         connected={state.connected}
         installedCount={installedCount}
         inviteUrl={state.inviteUrl}
+        fullAccess={state.fullAccess}
         onManage={() => navigate('/guildizer/servers')}
         onConnect={connect}
       />
@@ -327,7 +329,7 @@ function ConnectBanner({ onConnect }) {
 // ── Official Guildizer Bot hero card (mirrors Telegizer's OfficialBotSection) ──
 // Always rendered. Pre-auth it shows a generic "preview" (no live counts) and its
 // action buttons funnel into the Discord connect flow.
-function OfficialBotCard({ connected, installedCount, inviteUrl, onManage, onConnect }) {
+function OfficialBotCard({ connected, installedCount, inviteUrl, fullAccess, onManage, onConnect }) {
   return (
     <Card
       sx={{
@@ -365,10 +367,9 @@ function OfficialBotCard({ connected, installedCount, inviteUrl, onManage, onCon
       </CardContent>
       <CardActions sx={{ px: 2, pb: 2, pt: 1, gap: 1 }}>
         {connected && inviteUrl ? (
-          <Button size="small" variant="contained" component="a" href={inviteUrl} target="_blank" rel="noopener noreferrer"
-            startIcon={<Add />}>
+          <AddGuildizerButton size="small" variant="contained" href={inviteUrl} fullAccess={fullAccess} startIcon={<Add />}>
             Add to server
-          </Button>
+          </AddGuildizerButton>
         ) : (
           <Button size="small" variant="contained" startIcon={<Add />} onClick={onConnect}>
             Add to server
@@ -385,7 +386,7 @@ function OfficialBotCard({ connected, installedCount, inviteUrl, onManage, onCon
 // ── "Manage Servers" view — the linked-server cards, shown only after the user
 //    clicks "Manage Servers" on the hero card (mirrors Telegizer's Manage Groups) ──
 export function ManageServersView({
-  visibleGuilds, inviteUrl, refreshing, guideOpen,
+  visibleGuilds, inviteUrl, fullAccess = true, refreshing, guideOpen,
   onToggleGuide, onRefresh, onBack, navigate, onViewPerms, onUnlink,
 }) {
   return (
@@ -420,17 +421,16 @@ export function ManageServersView({
           How to link a server?
         </Button>
         {inviteUrl && (
-          <Button
+          <AddGuildizerButton
             size="small"
             variant="outlined"
             startIcon={<Add fontSize="small" />}
             href={inviteUrl}
-            target="_blank"
-            rel="noreferrer"
+            fullAccess={fullAccess}
             sx={{ ml: 'auto' }}
           >
             Add to a server
-          </Button>
+          </AddGuildizerButton>
         )}
       </Box>
 
@@ -458,9 +458,9 @@ export function ManageServersView({
             You need the <b>Manage server</b> permission, or to own the server.
           </Typography>
           {inviteUrl && (
-            <Button sx={{ mt: 2 }} variant="contained" startIcon={<Add />} href={inviteUrl} target="_blank" rel="noreferrer">
+            <AddGuildizerButton sx={{ mt: 2 }} variant="contained" startIcon={<Add />} href={inviteUrl} fullAccess={fullAccess}>
               Add Guildizer to a server
-            </Button>
+            </AddGuildizerButton>
           )}
         </CardContent></Card>
       ) : (
@@ -473,6 +473,7 @@ export function ManageServersView({
               navigate={navigate}
               onViewPerms={() => onViewPerms(g)}
               onUnlink={() => onUnlink(g)}
+              fullAccess={fullAccess}
             />
           ))}
         </Grid>
@@ -732,7 +733,7 @@ function RedeemDialog({ open, onClose }) {
 }
 
 // ── Telegizer-parity server card ──────────────────────────────────────────────
-export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unlinkTitle = 'How to remove Guildizer', botName, statusChip }) {
+export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unlinkTitle = 'How to remove Guildizer', botName, statusChip, fullAccess = true }) {
   const initials = (guild.name || '?').slice(0, 2).toUpperCase();
   const installed = guild.bot_present;
   const isCustomBot = !!guild.custom_bot_id;
@@ -844,9 +845,9 @@ export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unli
               </Tooltip>
             </Box>
           ) : (
-            <Button fullWidth variant="contained" endIcon={<OpenInNew />} href={guild.invite_url} target="_blank" rel="noreferrer">
+            <AddGuildizerButton fullWidth variant="contained" href={guild.invite_url} fullAccess={fullAccess}>
               Add Guildizer
-            </Button>
+            </AddGuildizerButton>
           )}
         </CardContent>
       </Card>

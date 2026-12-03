@@ -136,6 +136,8 @@ def test_log_channel_check_flags_public_channels(world, discord, monkeypatch):
             {"id": str(G), "type": 0, "allow": "0", "deny": str(1 << 10)}]},
         {"id": "71", "type": 0, "name": "general", "permission_overwrites": []},
         {"id": "72", "type": 2, "name": "vc", "permission_overwrites": []}])
+    import channel_access
+    monkeypatch.setattr(channel_access, "fetch_live", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
     c = world[OWNER]
     chk = "/api/guilds/%d/log-channel/check" % G
     assert c.post(chk, json={"channel_id": "70"}).get_json()["public"] is False

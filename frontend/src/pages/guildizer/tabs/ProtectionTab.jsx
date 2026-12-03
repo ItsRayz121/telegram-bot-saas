@@ -14,6 +14,8 @@ import { useSaveBar } from './saveBar';
 import NativeSlowmode from './NativeSlowmode';
 import TrustedBots from './TrustedBots';
 import LogChannelCheck from './LogChannelCheck';
+import PrivateLogChannel from './PrivateLogChannel';
+import useBotAccess, { missingIn } from '../useBotAccess';
 import ApprovalQueue from './ApprovalQueue';
 import GuildizerCommandCard, { GZ_MOD_COMMANDS } from '../../../components/guildizer/GuildizerCommandCard';
 import StaffReport from './StaffReport';
@@ -80,8 +82,9 @@ function ProBadge() {
 // One shared component for every moderation-backed subtab. `section` selects
 // which cards render: automod | behavior | reports | verification | escalation.
 // All sections share the same GET/PUT /moderation config + save bar.
-export default function ProtectionTab({ guildId, channels = [], roles = [], section = 'automod' }) {
+export default function ProtectionTab({ guildId, channels = [], roles = [], section = 'automod', onChannelCreated }) {
   const [cfg, setCfg] = useState(null);
+  const { access: botAccess, refresh: refreshAccess } = useBotAccess(guildId);
   const [wordsText, setWordsText] = useState('');
   const [events, setEvents] = useState([]);
   const [wlText, setWlText] = useState('');
@@ -159,6 +162,27 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
     });
   }
 
+  // A section the API just saved itself (private log channel): update the page AND the
+  // unsaved-changes baseline, so the Save bar neither flags nor reverts it.
+  function syncSavedSection(sect, patch) {
+    setCfg((c) => ({ ...c, [sect]: { ...c[sect], ...patch } }));
+    setOrig((o) => {
+      try {
+        const arr = JSON.parse(o);
+        arr[0][sect] = { ...arr[0][sect], ...patch };
+        return JSON.stringify(arr);
+      } catch { return o; }
+    });
+  }
+  const privateChannelCreated = (sect) => (ch) => {
+    syncSavedSection(sect, { enabled: true, channel_id: ch.id });
+    onChannelCreated?.(ch);
+    refreshAccess();
+  };
+  // Offer the button when no channel is picked yet, or Guildizer can't post in the picked one.
+  const offerPrivate = (channelId) => !!botAccess?.private_log_channel
+    && (!channelId || missingIn(botAccess, channelId).length > 0);
+
   async function reviewReport(id, status) {
     try {
       await guildizerApi.post(`/api/guilds/${guildId}/reports/${id}/review`, { status });
@@ -215,7 +239,15 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
     <TextField select size="small" margin="dense" fullWidth label={label}
       value={value || ''} onChange={(e) => onChange(e.target.value || null)}>
       <MenuItem value="">{emptyLabel}</MenuItem>
-      {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
+      {textChannels.map((c) => {
+        const blocked = missingIn(botAccess, c.id).length > 0;
+        return (
+          <MenuItem key={c.id} value={c.id}>
+            # {c.name}
+            {blocked && <Box component="span" sx={{ ml: 1, fontSize: 12, color: 'warning.main' }}>Guildizer can’t post here</Box>}
+          </MenuItem>
+        );
+      })}
     </TextField>
   );
 
@@ -1044,7 +1076,10 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
               />
               {cfg.mod_log?.enabled && channelSelect('Log channel', cfg.mod_log?.channel_id,
                 (v) => setMl({ channel_id: v }), '— pick a channel —')}
-              {cfg.mod_log?.enabled && <LogChannelCheck guildId={guildId} channelId={cfg.mod_log?.channel_id} />}
+              {offerPrivate(cfg.mod_log?.enabled && cfg.mod_log?.channel_id) && (
+                <PrivateLogChannel guildId={guildId} section="mod_log" onCreated={privateChannelCreated('mod_log')} />
+              )}
+              {cfg.mod_log?.enabled && <LogChannelCheck guildId={guildId} channelId={cfg.mod_log?.channel_id} onRecheck={refreshAccess} />}
               <StaffReport guildId={guildId} logChannelSet={!!(cfg.mod_log?.enabled && cfg.mod_log?.channel_id)} />
             </GuildizerCollapsibleCard>
           </Grid>
@@ -1059,11 +1094,17 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
                 control={<Switch checked={!!cfg.admin_alerts?.enabled} onChange={(e) => setAa({ enabled: e.target.checked })} />}
                 label="Enable a consolidated critical-alerts channel"
               />
+              {!cfg.admin_alerts?.enabled && offerPrivate(null) && (
+                <PrivateLogChannel guildId={guildId} section="admin_alerts" onCreated={privateChannelCreated('admin_alerts')} />
+              )}
               {cfg.admin_alerts?.enabled && (
                 <>
                   {channelSelect('Alert channel', cfg.admin_alerts?.channel_id,
                     (v) => setAa({ channel_id: v }), '— pick a channel —')}
-                  <LogChannelCheck guildId={guildId} channelId={cfg.admin_alerts?.channel_id} />
+                  {offerPrivate(cfg.admin_alerts?.channel_id) && (
+                    <PrivateLogChannel guildId={guildId} section="admin_alerts" onCreated={privateChannelCreated('admin_alerts')} />
+                  )}
+                  <LogChannelCheck guildId={guildId} channelId={cfg.admin_alerts?.channel_id} onRecheck={refreshAccess} />
                   <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column' }}>
                     {[
                       ['on_ban', 'Bans (automod + manual)'],

@@ -45,7 +45,11 @@ _INVITE_BITS = (
 )
 
 
-def bot_invite_permissions() -> int:
+def bot_invite_permissions(full: bool = False) -> int:
+    """The permissions the add screen asks for. full=True adds Administrator on top of the
+    normal set, so an owner who unticks Administrator still gets every limited permission."""
+    if full and Config.full_access_invite_enabled():
+        return bot_invite_permissions() | PERM_ADMINISTRATOR
     raw = Config.DISCORD_BOT_PERMISSIONS
     if raw:
         try:
@@ -287,6 +291,19 @@ def _mod_headers(reason: str | None = None, token: str | None = None) -> dict:
     if reason:
         h["X-Audit-Log-Reason"] = reason[:400]
     return h
+
+
+def create_text_channel(guild_id: int, name: str, overwrites: list[dict], topic: str | None = None,
+                        reason: str | None = None, token: str | None = None) -> dict:
+    """Create a text channel with the given permission overwrites. Needs Manage Channels
+    (and Manage Roles for the overwrites). Returns the channel object."""
+    body = {"name": name, "type": 0, "permission_overwrites": overwrites}
+    if topic:
+        body["topic"] = topic[:1024]
+    resp = requests.post(f"{API_BASE}/guilds/{int(guild_id)}/channels", json=body,
+                         headers=_mod_headers(reason, token), timeout=_TIMEOUT)
+    resp.raise_for_status()
+    return resp.json()
 
 
 def kick_member(guild_id: int, user_id: int, reason: str | None = None, token: str | None = None) -> None:

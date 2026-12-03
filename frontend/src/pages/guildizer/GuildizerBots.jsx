@@ -419,6 +419,7 @@ function BotServers({ bot, guilds, onChanged, navigate }) {
               onViewPerms={() => setPermsGuild(g)}
               unlinkTitle="Unlink (the bot leaves this server)"
               onUnlink={() => setUnlinkTarget(g)}
+              fullAccess={false}
             />
           ))}
         </Grid>

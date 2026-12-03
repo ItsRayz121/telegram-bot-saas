@@ -20,6 +20,7 @@ import RoleHub from './tabs/RoleHub';
 import RoleDirectory from './tabs/RoleDirectory';
 import CommandsTab from './tabs/CommandsTab';
 import ProtectionTab from './tabs/ProtectionTab';
+import BotAccessBanner from './BotAccessBanner';
 import LevelingTab from './tabs/LevelingTab';
 import GuildizerCampaignsEntry from './campaigns/GuildizerCampaignsEntry';
 import BillingTab from './tabs/BillingTab';
@@ -206,6 +207,15 @@ function GuildizerServerDetailInner() {
       },
     } : s));
   }, []);
+  // A channel the dashboard just created (private log channel) shows in every picker
+  // straight away, without waiting for a resync.
+  const addChannel = useCallback((ch) => {
+    if (!ch?.id) return;
+    setState((s) => (s.guild ? {
+      ...s,
+      guild: { ...s.guild, channels: [...(s.guild.channels || []).filter((c) => c.id !== ch.id), ch] },
+    } : s));
+  }, []);
   const resync = useCallback(async () => {
     setResyncing(true);
     try {
@@ -284,6 +294,10 @@ function GuildizerServerDetailInner() {
           {sync?.message || 'Channels and roles have not been loaded for this server yet.'}
           {sync?.fix ? ` ${sync.fix}` : ' Press Retry; this usually takes a few seconds.'}
         </Alert>
+      )}
+
+      {guild?.bot_present && (
+        <Box sx={{ mt: 2 }}><BotAccessBanner guildId={guildId} /></Box>
       )}
 
       {guild && (
@@ -433,7 +447,7 @@ function GuildizerServerDetailInner() {
 
             {/* MODERATION */}
             {key === 'Moderation/AutoMod' && <ProtectionTab guildId={guildId} channels={channels} roles={roles} section="automod" />}
-            {key === 'Moderation/Behavior' && <ProtectionTab guildId={guildId} channels={channels} section="behavior" />}
+            {key === 'Moderation/Behavior' && <ProtectionTab guildId={guildId} channels={channels} section="behavior" onChannelCreated={addChannel} />}
             {key === 'Moderation/Reports' && <ProtectionTab guildId={guildId} channels={channels} section="reports" />}
 
             {/* MEMBERS */}

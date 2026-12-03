@@ -257,8 +257,11 @@ def discord_login():
 def discord_add():
     """One click "Add Guildizer": a single Discord screen signs the user in AND adds the
     bot (scopes identify+guilds+bot). The callback then lands on that server's
-    dashboard. ?guild_id= preselects a server (from a server's own "Add" button)."""
-    extra = {"permissions": str(discord_api.bot_invite_permissions())}
+    dashboard. ?guild_id= preselects a server (from a server's own "Add" button).
+    ?access=full asks for Administrator on top of the normal set (the owner's choice on
+    the dashboard; off with GUILDIZER_FULL_ACCESS_INVITE_ENABLED=0)."""
+    full = (request.args.get("access") or "").strip().lower() == "full"
+    extra = {"permissions": str(discord_api.bot_invite_permissions(full=full))}
     gid = (request.args.get("guild_id") or "").strip()
     if gid.isdigit() and len(gid) <= 20:
         extra.update(guild_id=gid, disable_guild_select="true")

@@ -25,7 +25,7 @@ export default function GuildizerManageServers() {
       await guildizerApi.get('/auth/me'); // 401 → not connected
       const { data } = await guildizerApi.get('/api/guilds');
       guildListCache.save(data.guilds || []);
-      setState({ loading: false, guilds: data.guilds || [], inviteUrl: data.invite_url, error: null });
+      setState({ loading: false, guilds: data.guilds || [], inviteUrl: data.invite_url, fullAccess: data.full_access_invite !== false, error: null });
     } catch (e) {
       // Not connected → there's nothing to manage; send the user back to connect.
       if (e?.response?.status === 401) { guildListCache.clear(); navigate('/guildizer', { replace: true }); return; }
@@ -119,6 +119,7 @@ export default function GuildizerManageServers() {
         <ManageServersView
           visibleGuilds={visibleGuilds}
           inviteUrl={state.inviteUrl}
+          fullAccess={state.fullAccess}
           refreshing={refreshing}
           guideOpen={guideOpen}
           onToggleGuide={() => setGuideOpen((o) => !o)}

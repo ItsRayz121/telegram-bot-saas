@@ -726,7 +726,8 @@ def check_log_channel(guild_id: int):
         if str(ow.get("id")) == str(guild_id) and ow.get("type") == 0:
             perms = (perms & ~int(ow.get("deny") or 0)) | int(ow.get("allow") or 0)
     public = bool(perms & _VIEW_CHANNEL) or bool(perms & (1 << 3))
-    result = {"channel": {"id": cid, "name": ch.get("name")}, "public": public, "test": None}
+    result = {"channel": {"id": cid, "name": ch.get("name")}, "public": public, "test": None,
+              "bot": _bot_channel_access(guild, token, raw, cid)}
     if body.get("test"):
         try:
             r = _rq.post(f"{discord_api.API_BASE}/channels/{cid}/messages",
@@ -738,6 +739,135 @@ def check_log_channel(guild_id: int):
         except Exception:
             result["test"] = {"ok": False, "error": "discord_unavailable"}
     return jsonify(result)
+
+
+def _bot_channel_access(guild, token, channels, cid):
+    """{"missing": [...]} for the bot in one channel, read live; None if Discord is unreachable
+    (the check still answers the public/private question)."""
+    import channel_access
+    try:
+        chans, roles, member, bid = channel_access.fetch_live(guild.id, token, channels=channels)
+    except Exception:
+        return None
+    if member is None:
+        return None
+    s = channel_access.summarize(guild.id, chans, roles, member, bid, owner_id=guild.owner_id)
+    info = s["channels"].get(str(cid))
+    return {"missing": info["missing"] if info else [], "admin": s["admin"]}
+
+
+@protection_bp.get("/api/guilds/<int:guild_id>/bot-access")
+@login_required
+def get_bot_access(guild_id: int):
+    """What the bot can do here: Administrator or not, server-wide permissions that were
+    unticked on the add screen, roles above its own (it can't moderate those members) and,
+    per text channel, what it lacks to post. Read live from Discord."""
+    import channel_access
+    import team_direct
+    ok, err = _manage_or_403(guild_id)
+    if not ok:
+        return err
+    guild, err = _served_guild_or_error(guild_id)
+    if err:
+        return err
+    token = team_direct.bot_token_for(g.db, guild)
+    try:
+        chans, roles, member, bid = channel_access.fetch_live(guild_id, token)
+    except Exception:
+        return jsonify(error="discord_unavailable"), 502
+    if member is None:
+        return jsonify(error="bot_not_in_server"), 409
+    out = channel_access.summarize(guild_id, chans, roles, member, bid, owner_id=guild.owner_id)
+    out["private_log_channel"] = Config.private_log_channel_enabled()
+    return jsonify(out)
+
+
+# Sections whose channel the dashboard can create for the owner, and the channel's name.
+_PRIVATE_CHANNELS = {
+    "mod_log": ("guildizer-mod-log", "Guildizer mod-action log. Staff only."),
+    "admin_alerts": ("guildizer-alerts", "Guildizer critical alerts. Staff only."),
+}
+
+
+@protection_bp.post("/api/guilds/<int:guild_id>/log-channel/create")
+@login_required
+def create_private_log_channel(guild_id: int):
+    """Create a staff-only text channel for the mod-action log or critical alerts and
+    save it as that section's channel. Hidden from @everyone; the bot and the server's
+    staff roles (Administrator or Manage Server) can see it. A second click reuses the
+    channel instead of making another. Kill switch: GUILDIZER_PRIVATE_LOG_CHANNEL_ENABLED=0."""
+    import requests as _rq
+    import channel_access as ca
+    import team_direct
+    from models import Channel
+    ok, err = _manage_or_403(guild_id)
+    if not ok:
+        return err
+    if not Config.private_log_channel_enabled():
+        return jsonify(error="disabled"), 404
+    section = str((request.get_json(silent=True) or {}).get("section") or "")
+    if section not in _PRIVATE_CHANNELS:
+        return jsonify(error="bad_section"), 400
+    guild, err = _served_guild_or_error(guild_id)
+    if err:
+        return err
+    token = team_direct.bot_token_for(g.db, guild)
+    try:
+        chans, roles, member, bid = ca.fetch_live(guild_id, token)
+    except Exception:
+        return jsonify(error="discord_unavailable"), 502
+    if member is None:
+        return jsonify(error="bot_not_in_server"), 409
+    access = ca.summarize(guild_id, chans, roles, member, bid, owner_id=guild.owner_id)
+    lacking = [m["name"] for m in access["missing_guild"] if m["name"] in ("Manage Channels", "Manage Roles")]
+    if lacking:
+        return jsonify(error="missing_permission", missing=lacking), 409
+
+    name, topic = _PRIVATE_CHANNELS[section]
+    existing = next((c for c in chans if c.get("type") == 0 and c.get("name") == name
+                     and not access["channels"].get(str(c["id"]), {}).get("missing")), None)
+    if existing is not None:
+        ch, created = existing, False
+    else:
+        post = ca.VIEW_CHANNEL | ca.SEND_MESSAGES | ca.EMBED_LINKS | ca.ATTACH_FILES | ca.READ_HISTORY
+        overwrites = [{"id": str(guild_id), "type": 0, "allow": "0", "deny": str(ca.VIEW_CHANNEL)},
+                      {"id": str(bid), "type": 1, "allow": str(post), "deny": "0"}]
+        staff_bits = ca.ADMINISTRATOR | discord_api.PERM_MANAGE_GUILD
+        staff = [r for r in roles if str(r["id"]) != str(guild_id) and not r.get("managed")
+                 and int(r.get("permissions") or 0) & staff_bits]
+        for r in sorted(staff, key=lambda r: -int(r.get("position") or 0))[:10]:
+            overwrites.append({"id": str(r["id"]), "type": 0,
+                               "allow": str(ca.VIEW_CHANNEL | ca.READ_HISTORY), "deny": "0"})
+        reason = "Private log channel, created from the Guildizer dashboard"
+        try:
+            try:
+                ch = discord_api.create_text_channel(guild_id, name, overwrites, topic=topic, reason=reason, token=token)
+            except _rq.HTTPError as e:
+                # Discord can refuse an entry for a staff role (e.g. one above the bot). Admins
+                # see every channel anyway, so retry once with just @everyone + the bot.
+                if getattr(e.response, "status_code", 0) != 403 or len(overwrites) == 2:
+                    raise
+                ch = discord_api.create_text_channel(guild_id, name, overwrites[:2], topic=topic, reason=reason, token=token)
+        except _rq.HTTPError as e:
+            code = getattr(e.response, "status_code", 0)
+            return jsonify(error="missing_permission" if code in (401, 403) else "discord_error"), 502
+        except Exception:
+            return jsonify(error="discord_unavailable"), 502
+        created = True
+
+    cid = int(ch["id"])
+    if g.db.get(Channel, cid) is None:          # show up in the pickers without a resync
+        g.db.add(Channel(id=cid, guild_id=guild_id, name=ch.get("name") or name, type=0,
+                         position=int(ch.get("position") or 0),
+                         parent_id=int(ch["parent_id"]) if ch.get("parent_id") else None))
+    _lock_settings(guild_id)
+    protection.update_extra_section(g.db, guild_id, section, {"enabled": True, "channel_id": str(cid)})
+    if created:
+        g.db.add(ProtectionEvent(guild_id=guild_id, category=section, action="channel_created",
+                                 detail=f"Private #{ch.get('name') or name} created from the dashboard"))
+    g.db.commit()
+    return jsonify(channel={"id": str(cid), "name": ch.get("name") or name, "type": 0},
+                   section=section, created=created), (201 if created else 200)
 
 
 @protection_bp.get("/api/guilds/<int:guild_id>/staff-report")
