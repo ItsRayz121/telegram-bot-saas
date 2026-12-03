@@ -56,14 +56,16 @@ def telegizer(monkeypatch):
     monkeypatch.setattr(account_link.requests, "get", fake_get)
 
 
-def _session(uid):
+def _session(uid, fresh=True):
+    """fresh=True: a session minted by a real Discord login a moment ago (as after
+    "Connect Discord"); False: an ordinary/renewed session."""
     import auth
-    return auth._issue_session(uid, auth._user_epoch(uid) or 0)
+    return auth._issue_session(uid, auth._user_epoch(uid) or 0, fresh_login=fresh)
 
 
-def _cookie(c, uid):
+def _cookie(c, uid, fresh=True):
     from config import Config
-    c.set_cookie(Config.SESSION_COOKIE_NAME, _session(uid))
+    c.set_cookie(Config.SESSION_COOKIE_NAME, _session(uid, fresh))
 
 
 def _guild_ids(resp):
@@ -89,13 +91,46 @@ def test_linked_account_survives_cookie_loss(app):
     assert _guild_ids(fresh.get("/api/guilds", headers={"X-Telegizer-Token": "tg-ana"})) == {str(GA)}
 
 
-def test_survives_guildizer_logout(app):
+def test_survives_signing_out_of_this_browser(app):
     c = app.test_client()
     _cookie(c, ANA)
     c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"})
-    c.post("/auth/logout")
+    assert c.post("/auth/signout").status_code == 200        # what a Telegizer logout calls
     fresh = app.test_client()
     assert fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+
+
+def test_link_needs_a_fresh_discord_login(app):
+    """A stolen or old session (incl. one renewed by the sliding cookie) can't be linked."""
+    c = app.test_client()
+    _cookie(c, BOB, fresh=False)
+    assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-bob"}).status_code == 403
+    import auth
+    import time
+    real = time.time
+    try:
+        then = real() - 11 * 60                                   # logged in 11 minutes ago
+        time.time = lambda: then
+        old = auth._issue_session(BOB, auth._user_epoch(BOB) or 0, fresh_login=True)
+    finally:
+        time.time = real
+    from config import Config
+    c.set_cookie(Config.SESSION_COOKIE_NAME, old)
+    assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-bob"}).status_code == 403
+
+
+def test_logout_everywhere_ends_the_link(app):
+    c = app.test_client()
+    _cookie(c, ANA)
+    assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+    assert c.post("/auth/logout").status_code == 200          # revokes every session
+    fresh = app.test_client()
+    assert fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 401
+    # connecting again (fresh login) restores it
+    again = app.test_client()
+    _cookie(again, ANA)
+    assert again.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+    assert app.test_client().get("/auth/me", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
 
 
 def test_unlinked_or_invalid_token_gets_nothing(app):

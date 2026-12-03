@@ -3964,6 +3964,7 @@ git push origin main
 - **Telegizer logout ends the Discord cookie** (every logout path, plus account deletion, which also unlinks). This fixes an older privacy bug: before, the next person to log in on that browser saw the previous person's Discord servers. The link stays, so logging back in restores the servers.
 - **Honest list:** the Discord refresh token is now stored **encrypted** (Fernet, scopes identify+guilds). `GET /api/guilds` re-reads the server list from Discord when it is older than 12 h, so losing Manage Server still removes access without any reconnect. Discord down → list kept. Authorization revoked in Discord → stored token dropped and access removed.
 - **"Disconnect Discord"** button on the Discord page (`POST /auth/telegizer/unlink`): removes the link and the stored token, and ends Discord sessions.
+- **Hardening (follow-up):** linking only accepts a cookie from a real Discord login in the last 10 minutes (a stolen, old or auto-renewed session gets 403). A link records the session version it was made at, so "log out everywhere" (`POST /auth/logout`) also ends it. Telegizer logout now calls `POST /auth/signout`, which clears this browser's cookie only and keeps the link. New column `users.telegizer_link_epoch`.
 - New columns `users.telegizer_user_id` (indexed) and `users.guilds_synced_at`, added automatically at startup (additive).
 
 ### To revert
@@ -3989,7 +3990,8 @@ UPDATE users SET refresh_token = NULL, telegizer_user_id = NULL;
 ### Safety properties (verified, not assumed)
 - `discord-board/backend/tests/test_account_link.py` (12): linking needs both logins (missing or forged Telegizer login refused); a linked account loads its servers with no cookie and after Guildizer logout; unlinked or forged tokens get nothing; a linked account beats a leftover cookie (shared computer); re-linking moves the account; unlink works and ends sessions; kill switch; a stale list is refreshed from Discord and a lost Manage Server is removed with no reconnect; the rotated refresh token is stored encrypted; a fresh list is not re-fetched; Discord down keeps the list; revoked in Discord removes access.
 - `tests/test_activity_auth.py`: the access token is never stored; the refresh token is stored only encrypted.
-- Full Guildizer suite: 390 passed. Frontend: vitest 171 passed, production build OK. Browser: back from "Connect Discord" (`?connected=1`), one link request carrying the Telegizer login, URL cleaned; "Disconnect Discord" → one unlink request and the Connect banner returns.
+- Hardening tests: an ordinary or renewed session can't link, nor a login older than 10 minutes (403); "log out everywhere" ends the link and reconnecting restores it; signing out of one browser keeps it.
+- Full Guildizer suite: 392 passed. Frontend: vitest 171 passed, production build OK. Browser: back from "Connect Discord" (`?connected=1`), one link request carrying the Telegizer login, URL cleaned; "Disconnect Discord" → one unlink request and the Connect banner returns.
 
 ---
 

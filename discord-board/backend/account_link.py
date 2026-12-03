@@ -81,7 +81,12 @@ def linked_discord_id(db) -> int | None:
     if tg is None:
         return None
     user = db.query(User).filter(User.telegizer_user_id == tg).first()
-    return user.id if user is not None else None
+    if user is None:
+        return None
+    # "Log out everywhere" (session_epoch bump) ends the link too.
+    if int(user.telegizer_link_epoch or 0) != int(user.session_epoch or 0):
+        return None
+    return user.id
 
 
 def link(db, discord_id: int, tg_id: int) -> None:
@@ -91,6 +96,7 @@ def link(db, discord_id: int, tg_id: int) -> None:
     user = db.get(User, discord_id)
     if user is not None:
         user.telegizer_user_id = tg_id
+        user.telegizer_link_epoch = int(user.session_epoch or 0)
 
 
 def unlink(db, discord_id: int) -> None:

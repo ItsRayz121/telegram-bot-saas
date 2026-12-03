@@ -48,6 +48,7 @@ _HEAL_COLUMNS = [
     # Discord servers stay on the Telegizer account (account_link.py)
     ("users", "telegizer_user_id", "BIGINT"),
     ("users", "guilds_synced_at", "TIMESTAMP"),
+    ("users", "telegizer_link_epoch", "INTEGER"),
     # Direct team invites (bot DM Accept / Decline instead of a code)
     ("team_invites", "invitee_discord_id", "BIGINT"),
     ("team_invites", "invitee_name", "VARCHAR(120)"),

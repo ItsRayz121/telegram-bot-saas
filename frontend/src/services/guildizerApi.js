@@ -115,7 +115,8 @@ export async function guildizerUnlinkAccount() {
 export async function guildizerLogout() {
   guildListCache.clear();
   try {
-    await guildizerApi.post('/auth/logout');
+    // This browser only: the Telegizer link stays (see /auth/signout).
+    await guildizerApi.post('/auth/signout');
   } catch {
     /* ignore */
   }

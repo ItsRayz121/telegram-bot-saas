@@ -45,8 +45,33 @@ def _serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(Config.SECRET_KEY, salt="guildizer-session")
 
 
-def _issue_session(user_id: int, epoch: int = 0) -> str:
-    return _serializer().dumps({"uid": str(user_id), "ep": int(epoch or 0)})
+def _issue_session(user_id: int, epoch: int = 0, fresh_login: bool = False) -> str:
+    """fresh_login marks a token minted by an actual Discord OAuth login (not by the
+    sliding renewal). Only such a token, within LINK_WINDOW, may link a Telegizer
+    account, so a stolen or old session can never be linked."""
+    data = {"uid": str(user_id), "ep": int(epoch or 0)}
+    if fresh_login:
+        data["fl"] = 1
+    return _serializer().dumps(data)
+
+
+# How long after "Connect Discord" the page may link the Telegizer account.
+LINK_WINDOW_SECONDS = 10 * 60
+
+
+def _fresh_login_user_id() -> int | None:
+    """The Discord user, only if this request's cookie comes from a Discord login made
+    in the last LINK_WINDOW_SECONDS (and is still valid)."""
+    token = request.cookies.get(Config.SESSION_COOKIE_NAME)
+    if not token:
+        return None
+    try:
+        data, _issued = _serializer().loads(token, max_age=LINK_WINDOW_SECONDS, return_timestamp=True)
+    except (BadSignature, SignatureExpired, ValueError, TypeError):
+        return None
+    if not data.get("fl"):
+        return None
+    return _session_user_id()
 
 
 def _read_session(token: str):
@@ -103,10 +128,10 @@ def _user_epoch(user_id: int) -> int | None:
         SessionLocal.remove()
 
 
-def _set_session_cookie(resp, user_id: int) -> None:
+def _set_session_cookie(resp, user_id: int, fresh_login: bool = False) -> None:
     resp.set_cookie(
         Config.SESSION_COOKIE_NAME,
-        _issue_session(user_id, _user_epoch(user_id) or 0),
+        _issue_session(user_id, _user_epoch(user_id) or 0, fresh_login=fresh_login),
         max_age=Config.SESSION_MAX_AGE,
         httponly=True,
         secure=Config.SESSION_COOKIE_SECURE,
@@ -251,7 +276,7 @@ def discord_callback():
     # ?connected=1 tells the page this is a fresh Discord login, the one moment it may
     # link the Discord account to the signed-in Telegizer account.
     resp = make_response(redirect(f"{return_to}?connected=1"))
-    _set_session_cookie(resp, user_id)
+    _set_session_cookie(resp, user_id, fresh_login=True)
     # Match the attributes the cookie was set with, or some browsers keep it.
     resp.delete_cookie(_STATE_COOKIE, samesite=Config.SESSION_COOKIE_SAMESITE,
                        secure=Config.SESSION_COOKIE_SECURE)
@@ -411,10 +436,21 @@ def me():
         SessionLocal.remove()
 
 
+@auth_bp.post("/auth/signout")
+def signout():
+    """Sign out of THIS browser only: clear the cookie. Called on every Telegizer
+    logout, so the next person on a shared computer never sees these servers. The
+    Telegizer link stays, so logging back in to Telegizer restores the servers."""
+    resp = make_response(jsonify(ok=True))
+    _clear_session_cookie(resp)
+    return resp
+
+
 @auth_bp.post("/auth/logout")
 def logout():
-    """Clear the cookie AND revoke every session token issued so far (bumps the
-    user's epoch), so a copied cookie stops working too."""
+    """Log out everywhere: clear the cookie AND revoke every session token issued so
+    far (bumps the user's epoch), so a copied cookie stops working too. This also
+    ends the Telegizer link (account_link checks the epoch it was made at)."""
     uid = current_user_id()
     if uid is not None:
         db = SessionLocal()
@@ -444,9 +480,13 @@ def telegizer_link():
     """
     if not account_link.enabled():
         return jsonify(error="not_found"), 404
-    discord_id = _session_user_id()
-    if discord_id is None:
+    if _session_user_id() is None:
         return jsonify(error="unauthorized"), 401
+    # Only right after a real "Connect Discord": a stolen, old or renewed session
+    # must never be able to attach this Discord account to someone's Telegizer login.
+    discord_id = _fresh_login_user_id()
+    if discord_id is None:
+        return jsonify(error="fresh_discord_login_required"), 403
     tg_id = account_link.telegizer_user_id()
     if tg_id is None:
         return jsonify(error="telegizer_login_required"), 400

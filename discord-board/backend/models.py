@@ -43,6 +43,8 @@ class User(Base):
     token_expires_at = Column(DateTime)
     # The Telegizer account this Discord user is linked to (one-to-one).
     telegizer_user_id = Column(BigInteger, nullable=True, index=True)
+    # session_epoch at link time; a later "log out everywhere" (epoch bump) ends the link.
+    telegizer_link_epoch = Column(Integer, nullable=True)
     # When the server list (UserGuild rows) was last read from Discord.
     guilds_synced_at = Column(DateTime, nullable=True)
 
