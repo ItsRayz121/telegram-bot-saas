@@ -3,6 +3,8 @@ import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material'
 import { LockOutlined } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 
+const andList = (a) => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+
 const ERR = {
   discord_unavailable: "Couldn't reach Discord. Try again in a moment.",
   bot_not_in_server: 'Guildizer is not in this server any more.',
@@ -21,12 +23,12 @@ export default function PrivateLogChannel({ guildId, section, onCreated }) {
     setBusy(true); setErr(null);
     try {
       const { data } = await guildizerApi.post(`/api/guilds/${guildId}/log-channel/create`, { section });
-      onCreated?.(data.channel, data.created);
+      onCreated?.(data.channel, data.created, data.staff_roles_skipped || []);
     } catch (e) {
       const d = e?.response?.data || {};
       if (d.error === 'missing_permission') {
         setErr(d.missing?.length
-          ? `Guildizer needs ${d.missing.join(' and ')} to create a channel. Turn ${d.missing.length === 1 ? 'it' : 'them'} on in Server Settings → Roles → Guildizer, or pick an existing channel.`
+          ? `Guildizer needs ${andList(d.missing)} to create a channel. Turn ${d.missing.length === 1 ? 'it' : 'them'} on in Server Settings → Roles → Guildizer, or pick an existing channel.`
           : "Discord didn't let Guildizer create a channel. Check its Manage Channels and Manage Roles permissions.");
       } else if (e?.response?.status === 403) {
         setErr('Only server managers can create channels here.');

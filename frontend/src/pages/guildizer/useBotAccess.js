@@ -19,13 +19,21 @@ export function loadBotAccess(guildId, { force = false } = {}) {
   if (!force && hit?.data && Date.now() - hit.at < TTL) return Promise.resolve(hit.data);
   const promise = guildizerApi.get(`/api/guilds/${guildId}/bot-access`)
     .then(({ data }) => {
+      // An older request that finishes after a newer one must not overwrite it.
+      if (cache.get(guildId)?.promise !== promise) return cache.get(guildId)?.data ?? data;
       cache.set(guildId, { data, at: Date.now() });
       notify(guildId, data);
       return data;
     })
     .catch(() => {
+      const cur = cache.get(guildId);
+      if (cur?.promise !== promise) return cur?.data ?? null;
+      // A failed re-check keeps what we knew: a slow Discord must not make a warning vanish.
+      if (cur?.data) {
+        cache.set(guildId, { data: cur.data, at: cur.at });
+        return cur.data;
+      }
       cache.delete(guildId);
-      notify(guildId, null);
       return null;
     });
   cache.set(guildId, { ...(hit || {}), promise });
@@ -42,13 +50,17 @@ export default function useBotAccess(guildId, enabled = true) {
 
   useEffect(() => {
     if (!guildId || !enabled) return undefined;
+    let alive = true;
+    setData(cache.get(guildId)?.data || null);   // never show another server's data
     const set = listeners.get(guildId) || new Set();
-    const fn = (d) => setData(d);
+    const fn = (d) => { if (alive) setData(d); };
     set.add(fn);
     listeners.set(guildId, set);
     setLoading(true);
-    loadBotAccess(guildId).finally(() => setLoading(false));
-    return () => { set.delete(fn); };
+    loadBotAccess(guildId)
+      .then((d) => { if (alive && d) setData(d); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; set.delete(fn); };
   }, [guildId, enabled]);
 
   const refresh = useCallback(() => {

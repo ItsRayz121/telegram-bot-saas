@@ -4082,6 +4082,15 @@ git push origin main
 - Full Guildizer suite: 421 passed. Frontend vitest: 184 passed (`BotAccess.test.jsx` 12: access links, plain link when switched off, banner silent when fine or when Discord is down, banner wording, create button success and the missing-permission message).
 - Browser (Chromium, API faked) at 1440 and 375 px: banner shows the missing permission and the VIP role; the picker marks the private channel "Guildizer can't post here" with the fix steps; "Create a private channel for me" adds `#guildizer-mod-log` to the picker straight away and the check then says Guildizer can post; the add menu links to the limited and `access=full` URLs; no page errors.
 
+### Follow-up: review fixes — 2026-12-03
+- Reuse only a `#guildizer-*` channel that is still hidden from @everyone: a public channel with the same name is never saved as the log channel (a new private one is made).
+- The bot's own channel entry only grants permissions the bot has (Attach Files is dropped when it was unticked); without View Channel, Send Messages, Embed Links or Read Message History the button answers 409 and names them.
+- Two clicks at once (two tabs, a retry) can no longer create two channels: the settings row is locked before the lookup.
+- If Discord refuses the staff-role entries, the response lists them (`staff_roles_skipped`) and the card tells the owner which roles to add by hand.
+- The log channel check works out "visible to @everyone" from the live roles when Discord answers.
+- Dashboard: a failed "Check again" keeps the last answer (warnings no longer vanish), an older answer can't overwrite a newer one, and switching servers never shows the previous server's data.
+- Tests: `test_bot_access.py` 19, full Guildizer suite 424 passed; frontend 188 passed; browser re-run at 1440/375, no page errors. Revert and kill switches as above.
+
 ---
 
 ## Template — copy this for the next change

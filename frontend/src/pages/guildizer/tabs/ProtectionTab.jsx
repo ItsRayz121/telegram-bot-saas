@@ -85,6 +85,7 @@ function ProBadge() {
 export default function ProtectionTab({ guildId, channels = [], roles = [], section = 'automod', onChannelCreated }) {
   const [cfg, setCfg] = useState(null);
   const { access: botAccess, refresh: refreshAccess } = useBotAccess(guildId);
+  const [staffSkipped, setStaffSkipped] = useState({});   // section -> staff role names to add by hand
   const [wordsText, setWordsText] = useState('');
   const [events, setEvents] = useState([]);
   const [wlText, setWlText] = useState('');
@@ -174,11 +175,19 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
       } catch { return o; }
     });
   }
-  const privateChannelCreated = (sect) => (ch) => {
+  const privateChannelCreated = (sect) => (ch, _created, skipped = []) => {
+    setStaffSkipped((m) => ({ ...m, [sect]: skipped.length ? { channel: ch.name, roles: skipped } : null }));
     syncSavedSection(sect, { enabled: true, channel_id: ch.id });
     onChannelCreated?.(ch);
     refreshAccess();
   };
+  // Discord refused the staff-role entries, so those roles can't see the new channel yet.
+  const staffNote = (sect) => staffSkipped[sect] && (
+    <Alert severity="info" sx={{ mt: 1 }} onClose={() => setStaffSkipped((m) => ({ ...m, [sect]: null }))}>
+      #{staffSkipped[sect].channel} is ready, but Discord didn’t let Guildizer add {staffSkipped[sect].roles.join(', ')} to it.
+      Add {staffSkipped[sect].roles.length === 1 ? 'that role' : 'those roles'} in Discord: right-click the channel → Edit Channel → Permissions.
+    </Alert>
+  );
   // Offer the button when no channel is picked yet, or Guildizer can't post in the picked one.
   const offerPrivate = (channelId) => !!botAccess?.private_log_channel
     && (!channelId || missingIn(botAccess, channelId).length > 0);
@@ -1079,6 +1088,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
               {offerPrivate(cfg.mod_log?.enabled && cfg.mod_log?.channel_id) && (
                 <PrivateLogChannel guildId={guildId} section="mod_log" onCreated={privateChannelCreated('mod_log')} />
               )}
+              {staffNote('mod_log')}
               {cfg.mod_log?.enabled && <LogChannelCheck guildId={guildId} channelId={cfg.mod_log?.channel_id} onRecheck={refreshAccess} />}
               <StaffReport guildId={guildId} logChannelSet={!!(cfg.mod_log?.enabled && cfg.mod_log?.channel_id)} />
             </GuildizerCollapsibleCard>
@@ -1104,6 +1114,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
                   {offerPrivate(cfg.admin_alerts?.channel_id) && (
                     <PrivateLogChannel guildId={guildId} section="admin_alerts" onCreated={privateChannelCreated('admin_alerts')} />
                   )}
+                  {staffNote('admin_alerts')}
                   <LogChannelCheck guildId={guildId} channelId={cfg.admin_alerts?.channel_id} onRecheck={refreshAccess} />
                   <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column' }}>
                     {[

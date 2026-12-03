@@ -726,8 +726,10 @@ def check_log_channel(guild_id: int):
         if str(ow.get("id")) == str(guild_id) and ow.get("type") == 0:
             perms = (perms & ~int(ow.get("deny") or 0)) | int(ow.get("allow") or 0)
     public = bool(perms & _VIEW_CHANNEL) or bool(perms & (1 << 3))
-    result = {"channel": {"id": cid, "name": ch.get("name")}, "public": public, "test": None,
-              "bot": _bot_channel_access(guild, token, raw, cid)}
+    bot, live_public = _bot_channel_access(guild, token, raw, cid)
+    if live_public is not None:
+        public = live_public           # live roles beat the synced copy of @everyone
+    result = {"channel": {"id": cid, "name": ch.get("name")}, "public": public, "test": None, "bot": bot}
     if body.get("test"):
         try:
             r = _rq.post(f"{discord_api.API_BASE}/channels/{cid}/messages",
@@ -742,18 +744,21 @@ def check_log_channel(guild_id: int):
 
 
 def _bot_channel_access(guild, token, channels, cid):
-    """{"missing": [...]} for the bot in one channel, read live; None if Discord is unreachable
-    (the check still answers the public/private question)."""
+    """({"missing": [...], "admin": bool}, everyone_can_view) for one channel, read live.
+    (None, None) when Discord is unreachable: the check then answers public/private from
+    the synced @everyone role, as before."""
     import channel_access
     try:
         chans, roles, member, bid = channel_access.fetch_live(guild.id, token, channels=channels)
     except Exception:
-        return None
+        return None, None
+    ch = next((c for c in chans if str(c["id"]) == str(cid)), None)
+    public = channel_access.everyone_can_view(ch, guild.id, roles) if ch else None
     if member is None:
-        return None
+        return None, public
     s = channel_access.summarize(guild.id, chans, roles, member, bid, owner_id=guild.owner_id)
     info = s["channels"].get(str(cid))
-    return {"missing": info["missing"] if info else [], "admin": s["admin"]}
+    return {"missing": info["missing"] if info else [], "admin": s["admin"]}, public
 
 
 @protection_bp.get("/api/guilds/<int:guild_id>/bot-access")
@@ -812,6 +817,9 @@ def create_private_log_channel(guild_id: int):
     if err:
         return err
     token = team_direct.bot_token_for(g.db, guild)
+    # Held until commit: a second click (another tab, a retry) waits here and then finds
+    # the channel the first one made, instead of creating a duplicate. No-op on SQLite.
+    _lock_settings(guild_id)
     try:
         chans, roles, member, bid = ca.fetch_live(guild_id, token)
     except Exception:
@@ -819,23 +827,32 @@ def create_private_log_channel(guild_id: int):
     if member is None:
         return jsonify(error="bot_not_in_server"), 409
     access = ca.summarize(guild_id, chans, roles, member, bid, owner_id=guild.owner_id)
+    base = ca.base_permissions(guild_id, roles, member.get("roles") or [],
+                               is_owner=str(guild.owner_id) == str(bid))
+    # Discord refuses an overwrite that grants a permission the bot doesn't have itself.
+    needed = [n for bit, n in ca.POST_NEEDS if not base & bit]
     lacking = [m["name"] for m in access["missing_guild"] if m["name"] in ("Manage Channels", "Manage Roles")]
-    if lacking:
-        return jsonify(error="missing_permission", missing=lacking), 409
+    if lacking or needed:
+        return jsonify(error="missing_permission", missing=lacking + needed), 409
 
     name, topic = _PRIVATE_CHANNELS[section]
+    # Reuse only a channel that is still private and that the bot can post in: a public
+    # channel with the same name must never receive moderation records.
     existing = next((c for c in chans if c.get("type") == 0 and c.get("name") == name
+                     and not ca.everyone_can_view(c, guild_id, roles)
                      and not access["channels"].get(str(c["id"]), {}).get("missing")), None)
+    skipped = []
     if existing is not None:
         ch, created = existing, False
     else:
-        post = ca.VIEW_CHANNEL | ca.SEND_MESSAGES | ca.EMBED_LINKS | ca.ATTACH_FILES | ca.READ_HISTORY
+        post = (ca.VIEW_CHANNEL | ca.SEND_MESSAGES | ca.EMBED_LINKS | ca.ATTACH_FILES | ca.READ_HISTORY) & base
         overwrites = [{"id": str(guild_id), "type": 0, "allow": "0", "deny": str(ca.VIEW_CHANNEL)},
                       {"id": str(bid), "type": 1, "allow": str(post), "deny": "0"}]
         staff_bits = ca.ADMINISTRATOR | discord_api.PERM_MANAGE_GUILD
-        staff = [r for r in roles if str(r["id"]) != str(guild_id) and not r.get("managed")
-                 and int(r.get("permissions") or 0) & staff_bits]
-        for r in sorted(staff, key=lambda r: -int(r.get("position") or 0))[:10]:
+        staff = sorted((r for r in roles if str(r["id"]) != str(guild_id) and not r.get("managed")
+                        and int(r.get("permissions") or 0) & staff_bits),
+                       key=lambda r: -int(r.get("position") or 0))[:10]
+        for r in staff:
             overwrites.append({"id": str(r["id"]), "type": 0,
                                "allow": str(ca.VIEW_CHANNEL | ca.READ_HISTORY), "deny": "0"})
         reason = "Private log channel, created from the Guildizer dashboard"
@@ -843,11 +860,13 @@ def create_private_log_channel(guild_id: int):
             try:
                 ch = discord_api.create_text_channel(guild_id, name, overwrites, topic=topic, reason=reason, token=token)
             except _rq.HTTPError as e:
-                # Discord can refuse an entry for a staff role (e.g. one above the bot). Admins
-                # see every channel anyway, so retry once with just @everyone + the bot.
+                # Discord can refuse a staff-role entry. Retry once with only @everyone + the
+                # bot, and tell the owner which staff roles still need adding by hand (roles
+                # with Administrator see every channel anyway).
                 if getattr(e.response, "status_code", 0) != 403 or len(overwrites) == 2:
                     raise
                 ch = discord_api.create_text_channel(guild_id, name, overwrites[:2], topic=topic, reason=reason, token=token)
+                skipped = [r.get("name") for r in staff if not int(r.get("permissions") or 0) & ca.ADMINISTRATOR]
         except _rq.HTTPError as e:
             code = getattr(e.response, "status_code", 0)
             return jsonify(error="missing_permission" if code in (401, 403) else "discord_error"), 502
@@ -860,14 +879,13 @@ def create_private_log_channel(guild_id: int):
         g.db.add(Channel(id=cid, guild_id=guild_id, name=ch.get("name") or name, type=0,
                          position=int(ch.get("position") or 0),
                          parent_id=int(ch["parent_id"]) if ch.get("parent_id") else None))
-    _lock_settings(guild_id)
     protection.update_extra_section(g.db, guild_id, section, {"enabled": True, "channel_id": str(cid)})
     if created:
         g.db.add(ProtectionEvent(guild_id=guild_id, category=section, action="channel_created",
                                  detail=f"Private #{ch.get('name') or name} created from the dashboard"))
     g.db.commit()
     return jsonify(channel={"id": str(cid), "name": ch.get("name") or name, "type": 0},
-                   section=section, created=created), (201 if created else 200)
+                   section=section, created=created, staff_roles_skipped=skipped), (201 if created else 200)
 
 
 @protection_bp.get("/api/guilds/<int:guild_id>/staff-report")

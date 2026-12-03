@@ -235,6 +235,29 @@ def test_create_retries_without_staff_roles_when_refused(world, discord):
     assert discord["attempts"] == [3, 2]                               # with Mods, then @everyone + bot only
     ow = {o["id"] for o in discord["created"][0]["permission_overwrites"]}
     assert ow == {str(G), str(BOT)}
+    assert r.get_json()["staff_roles_skipped"] == ["Mods"]             # the owner is told who to add
+
+
+def test_public_channel_with_the_same_name_is_never_reused(world, discord):
+    discord["channels"].append({"id": "80", "type": 0, "name": "guildizer-mod-log", "permission_overwrites": []})
+    r = world[OWNER].post("/api/guilds/%d/log-channel/create" % G, json={"section": "mod_log"})
+    assert r.status_code == 201 and r.get_json()["channel"]["id"] != "80"
+    assert len(discord["created"]) == 1
+
+
+def test_overwrite_only_grants_what_the_bot_has(world, discord):
+    discord["perms"] &= ~ca.ATTACH_FILES                               # unticked on the add screen
+    r = world[OWNER].post("/api/guilds/%d/log-channel/create" % G, json={"section": "admin_alerts"})
+    assert r.status_code == 201
+    bot_ow = next(o for o in discord["created"][0]["permission_overwrites"] if o["id"] == str(BOT))
+    assert not int(bot_ow["allow"]) & ca.ATTACH_FILES and int(bot_ow["allow"]) & POST == POST
+
+
+def test_create_refuses_when_the_bot_cannot_post_at_all(world, discord):
+    discord["perms"] &= ~EMBED
+    r = world[OWNER].post("/api/guilds/%d/log-channel/create" % G, json={"section": "admin_alerts"})
+    assert r.status_code == 409 and r.get_json()["missing"] == ["Embed Links"]
+    assert discord["created"] == []
 
 
 def test_create_guards(world, discord, monkeypatch):

@@ -10,7 +10,7 @@ import guildizerApi from '../../services/guildizerApi';
 import AddGuildizerButton, { withFullAccess } from './AddGuildizerButton';
 import BotAccessBanner, { rolesTitle } from './BotAccessBanner';
 import PrivateLogChannel from './tabs/PrivateLogChannel';
-import { clearBotAccess, missingIn } from './useBotAccess';
+import { clearBotAccess, loadBotAccess, missingIn } from './useBotAccess';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -77,6 +77,29 @@ describe('missingIn', () => {
   });
 });
 
+describe('loadBotAccess', () => {
+  test('a failed re-check keeps the last good answer', async () => {
+    guildizerApi.get.mockResolvedValueOnce({ data: OK });
+    expect(await loadBotAccess('5')).toEqual(OK);
+    guildizerApi.get.mockRejectedValueOnce({ response: { status: 502 } });
+    expect(await loadBotAccess('5', { force: true })).toEqual(OK);
+    expect(await loadBotAccess('5')).toEqual(OK);                // still cached, no new request
+    expect(guildizerApi.get).toHaveBeenCalledTimes(2);
+  });
+
+  test('an older answer does not overwrite a newer one', async () => {
+    let releaseOld;
+    guildizerApi.get
+      .mockReturnValueOnce(new Promise((r) => { releaseOld = () => r({ data: { ...OK, admin: false } }); }))
+      .mockResolvedValueOnce({ data: { ...OK, admin: true } });
+    const old = loadBotAccess('6');
+    expect((await loadBotAccess('6', { force: true })).admin).toBe(true);
+    releaseOld();
+    await old;
+    expect((await loadBotAccess('6')).admin).toBe(true);
+  });
+});
+
 describe('BotAccessBanner', () => {
   test('silent when everything is fine', async () => {
     guildizerApi.get.mockResolvedValue({ data: OK });
@@ -122,7 +145,24 @@ describe('PrivateLogChannel', () => {
     act(() => { el.querySelector('button').click(); });
     await flush();
     expect(guildizerApi.post).toHaveBeenCalledWith('/api/guilds/1/log-channel/create', { section: 'mod_log' });
-    expect(onCreated).toHaveBeenCalledWith({ id: '9', name: 'guildizer-mod-log', type: 0 }, true);
+    expect(onCreated).toHaveBeenCalledWith({ id: '9', name: 'guildizer-mod-log', type: 0 }, true, []);
+  });
+
+  test('passes on staff roles Discord would not add', async () => {
+    guildizerApi.post.mockResolvedValue({ data: { channel: { id: '9', name: 'guildizer-alerts', type: 0 }, created: true, staff_roles_skipped: ['Mods'] } });
+    const onCreated = vi.fn();
+    const el = render(<PrivateLogChannel guildId="1" section="admin_alerts" onCreated={onCreated} />);
+    act(() => { el.querySelector('button').click(); });
+    await flush();
+    expect(onCreated.mock.calls[0][2]).toEqual(['Mods']);
+  });
+
+  test('lists several missing permissions naturally', async () => {
+    guildizerApi.post.mockRejectedValue({ response: { status: 409, data: { error: 'missing_permission', missing: ['Manage Roles', 'Embed Links', 'Send Messages'] } } });
+    const el = render(<PrivateLogChannel guildId="1" section="mod_log" />);
+    act(() => { el.querySelector('button').click(); });
+    await flush();
+    expect(el.textContent).toContain('needs Manage Roles, Embed Links and Send Messages to create');
   });
 
   test('explains a missing permission', async () => {
