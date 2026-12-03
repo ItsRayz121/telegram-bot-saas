@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { Telegram } from '@mui/icons-material';
 import { PALETTE, FONT_MONO } from '../../theme';
+import { MemberAvatar, GroupAvatar, hasAvatar } from '../story/Avatars';
 
 // One short, one-shot scene for the auth pages: a scam message lands, Telegizer strikes and removes it,
 // a real member is verified and welcomed, and their question gets answered. It plays once on load and
@@ -25,13 +26,14 @@ const CAPTION = {
   recover: 'Locked out for a minute? Your bots keep moderating.',
 };
 
-function Avatar({ letter, bot }) {
+function Avatar({ name, bot }) {
+  if (!bot && hasAvatar(name)) return <MemberAvatar name={name} size={28} />;
   return (
     <Box sx={{
       width: 28, height: 28, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center',
       bgcolor: bot ? PALETTE.blue : PALETTE.bg4, color: bot ? '#0f1012' : PALETTE.text2, fontSize: 12, fontWeight: 600,
     }}>
-      {bot ? <Telegram sx={{ fontSize: 16 }} /> : letter}
+      {bot ? <Telegram sx={{ fontSize: 16 }} /> : (name || '?')[0].toUpperCase()}
     </Box>
   );
 }
@@ -49,7 +51,7 @@ function Row({ row }) {
   const bot = row.kind === 'bot';
   return (
     <Box className="as-row" style={enter} sx={{ display: 'flex', gap: 1, alignItems: 'flex-end', maxWidth: '88%' }}>
-      <Avatar letter={bot ? null : row.who[0].toUpperCase()} bot={bot} />
+      <Avatar name={row.who} bot={bot} />
       <Box
         className={row.struck ? 'as-spam' : undefined}
         style={row.struck ? { '--as-struck': `${row.struck}s` } : undefined}
@@ -86,7 +88,7 @@ export default function AuthScene({ variant = 'login' }) {
     }}>
       <Box sx={{ borderRadius: '14px', border: `1px solid ${PALETTE.border2}`, bgcolor: PALETTE.bg0, overflow: 'hidden', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, height: 56, borderBottom: `1px solid ${PALETTE.border1}`, bgcolor: PALETTE.bg1 }}>
-          <Box sx={{ width: 32, height: 32, borderRadius: '50%', bgcolor: '#2c4a63', color: '#cfe4f7', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 600 }}>B</Box>
+          <GroupAvatar size={32} />
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography sx={{ fontSize: 14, fontWeight: 500 }}>Base builders</Typography>
             <Typography sx={{ ...mono, fontSize: 12, color: PALETTE.text3 }}>12,847 members · example group</Typography>

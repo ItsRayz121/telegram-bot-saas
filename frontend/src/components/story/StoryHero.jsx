@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Typography, Button, Stack, Container } from '@mui/material';
-import { ArrowForward, Telegram, Pause, PlayArrow, Tag, Forum, SmartToy } from '@mui/icons-material';
+import { ArrowForward, Telegram, Pause, PlayArrow, Tag, Forum, SmartToy, Shield } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import PlatformSwitcher from '../PlatformSwitcher';
 import Sticker from './Stickers';
+import { MemberAvatar, GroupAvatar, hasAvatar } from './Avatars';
 import { PALETTE, FONT_MONO } from '../../theme';
 
 // Story-driven hero shared by the Telegizer, Guildizer and Echo landing pages.
@@ -77,10 +78,11 @@ function Avatar({ name, bot, own, skin, size = 28 }) {
   if (own) {
     return (
       <Box sx={{ width: size, height: size, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center', bgcolor: OWN.bg, color: OWN.fg, fontSize: size * 0.36, fontWeight: 700 }}>
-        {own}
+        <Shield sx={{ fontSize: size * 0.58 }} />
       </Box>
     );
   }
+  if (!bot && hasAvatar(name)) return <MemberAvatar name={name} size={size} />;
   return (
     <Box sx={{
       width: size, height: size, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center',
@@ -404,6 +406,7 @@ function StoryCard({ row, skin, story }) {
             {row.rows.map(([n, xp], i) => (
               <Box key={n} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Typography sx={{ ...mono, fontSize: 12, color: i === 0 ? s.accentLt : 'text.disabled', width: 16 }}>{i + 1}</Typography>
+                <Avatar name={n} skin={skin} size={20} />
                 <Typography sx={{ fontSize: 13, flex: 1 }}>{n}</Typography>
                 <Typography sx={{ ...mono, fontSize: 12, color: 'text.secondary' }}>{xp.toLocaleString('en-US')} XP</Typography>
               </Box>
@@ -448,8 +451,10 @@ function Header({ story, scene, members, startMembers }) {
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, height: 56, borderBottom: `1px solid ${PALETTE.border1}`, bgcolor: PALETTE.bg1 }}>
       {story.skin === 'discord' ? (
         <Tag sx={{ fontSize: 22, color: 'text.disabled' }} />
+      ) : story.skin === 'telegram' ? (
+        <GroupAvatar size={32} />
       ) : (
-        <Box sx={{ width: 32, height: 32, borderRadius: '50%', bgcolor: story.skin === 'echo' ? s.accent : '#2c4a63', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 600, color: story.skin === 'echo' ? '#0f1012' : '#cfe4f7' }}>
+        <Box sx={{ width: 32, height: 32, borderRadius: '50%', bgcolor: s.accent, display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 600, color: '#0f1012' }}>
           {story.header.avatar}
         </Box>
       )}
