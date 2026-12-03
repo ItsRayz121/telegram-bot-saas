@@ -34,12 +34,17 @@ class User(Base):
     global_name = Column(String(120))                  # Discord display name
     avatar = Column(String(255))
 
-    # Legacy OAuth2 token columns — no longer written (tokens are used in-hand
-    # during the OAuth callback and never persisted). Kept for schema compat;
-    # values are nulled on each login.
+    # access_token / token_expires_at: legacy, never written (nulled on login).
+    # refresh_token: Discord refresh token, Fernet-ENCRYPTED (crypto.encrypt_token),
+    # scopes identify+guilds only. Used to re-read the server list so a linked
+    # Telegizer account never has to reconnect Discord (see account_link.py).
     access_token = Column(String(255))
     refresh_token = Column(String(255))
     token_expires_at = Column(DateTime)
+    # The Telegizer account this Discord user is linked to (one-to-one).
+    telegizer_user_id = Column(BigInteger, nullable=True, index=True)
+    # When the server list (UserGuild rows) was last read from Discord.
+    guilds_synced_at = Column(DateTime, nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow)
     last_login_at = Column(DateTime, default=datetime.utcnow)

@@ -22,6 +22,7 @@ import { PALETTE } from '../theme';
 import useAssistantName from '../hooks/useAssistantName';
 import { SUPPORT_LINKS, openSupportEmail } from '../config/support';
 import { clickableProps } from '../utils/a11y';
+import { guildizerLogout } from '../services/guildizerApi';
 
 // Opens the in-app live-chat panel from anywhere (ChatWidget listens for this).
 const openLiveChat = () => window.dispatchEvent(new Event('open-support-chat'));
@@ -202,6 +203,7 @@ export default function Sidebar({ onClose, collapsed, onToggle }) {
   const isAdmin = user?.is_admin;
 
   const handleLogout = () => {
+    guildizerLogout();
     authApi.logout?.().catch(() => {});
     localStorage.removeItem('token');
     localStorage.removeItem('user');

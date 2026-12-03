@@ -18,6 +18,7 @@ import { auth, totp as totpApi, billing, userSettings, telegramAccount, googleCa
 import { track } from '../services/analytics';
 import TimezoneSelect from '../components/TimezoneSelect';
 import ReferralLinks from '../components/ReferralLinks';
+import { guildizerUnlinkAccount } from '../services/guildizerApi';
 
 function safeParseUser() {
   try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
@@ -961,6 +962,7 @@ export default function Settings() {
     try {
       await userSettings.deleteAccount({ password: deletePw });
       toast.success('Account deletion scheduled. Your data will be removed within 30 days.');
+      guildizerUnlinkAccount().catch(() => {});
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       navigate('/');

@@ -1,0 +1,241 @@
+"""Discord servers stay with the Telegizer account (no reconnecting after logout/cookies).
+Run from discord-board/backend:  python -m pytest tests/test_account_link.py
+Throwaway SQLite database; Discord and the Telegizer API are faked."""
+import os
+import sys
+import tempfile
+from datetime import datetime, timedelta
+
+os.environ.setdefault("DATABASE_URL", "sqlite:///" + os.path.join(tempfile.mkdtemp(), "al.db"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pytest  # noqa: E402
+
+ANA, BOB = 5501, 5502            # Discord user ids
+TG_ANA, TG_BOB = 901, 902         # Telegizer user ids
+GA, GB = 5510, 5511
+TOKENS = {"tg-ana": TG_ANA, "tg-bob": TG_BOB}
+
+
+@pytest.fixture(scope="module")
+def app():
+    import app as appmod
+    from database import SessionLocal, init_db
+    from models import Guild, User, UserGuild
+    init_db()
+    db = SessionLocal()
+    db.add_all([User(id=ANA, username="ana"), User(id=BOB, username="bob")])
+    db.add_all([Guild(id=GA, name="Ana's", bot_present=True), Guild(id=GB, name="Bob's", bot_present=True)])
+    db.flush()
+    db.add_all([UserGuild(user_id=ANA, guild_id=GA, can_manage=True),
+                UserGuild(user_id=BOB, guild_id=GB, can_manage=True)])
+    db.commit()
+    db.close()
+    return appmod.create_app()
+
+
+@pytest.fixture(autouse=True)
+def telegizer(monkeypatch):
+    import account_link
+    from config import Config
+    monkeypatch.setattr(Config, "TELEGIZER_API_URL", "https://api.example")
+    monkeypatch.setenv("GUILDIZER_ACCOUNT_LINK_ENABLED", "1")
+    account_link._cache.clear()
+
+    class Resp:
+        def __init__(self, status, data=None):
+            self.status_code, self._d = status, data
+
+        def json(self):
+            return self._d
+
+    def fake_get(url, headers=None, timeout=None):
+        tok = headers["Authorization"].split(" ", 1)[1]
+        uid = TOKENS.get(tok)
+        return Resp(200, {"user": {"id": uid, "email": f"{uid}@x"}}) if uid else Resp(401, {})
+    monkeypatch.setattr(account_link.requests, "get", fake_get)
+
+
+def _session(uid):
+    import auth
+    return auth._issue_session(uid, auth._user_epoch(uid) or 0)
+
+
+def _cookie(c, uid):
+    from config import Config
+    c.set_cookie(Config.SESSION_COOKIE_NAME, _session(uid))
+
+
+def _guild_ids(resp):
+    return {g["id"] for g in resp.get_json()["guilds"]}
+
+
+def test_link_needs_both_logins(app):
+    c = app.test_client()
+    assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 401
+    _cookie(c, ANA)
+    assert c.post("/auth/telegizer/link").status_code == 400
+    assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "forged"}).status_code == 400
+
+
+def test_linked_account_survives_cookie_loss(app):
+    c = app.test_client()
+    _cookie(c, ANA)
+    assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+    fresh = app.test_client()                         # cleared cookies / another browser
+    me = fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-ana"})
+    assert me.status_code == 200 and me.get_json()["id"] == str(ANA)
+    assert me.get_json()["telegizer_linked"] is True
+    assert _guild_ids(fresh.get("/api/guilds", headers={"X-Telegizer-Token": "tg-ana"})) == {str(GA)}
+
+
+def test_survives_guildizer_logout(app):
+    c = app.test_client()
+    _cookie(c, ANA)
+    c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"})
+    c.post("/auth/logout")
+    fresh = app.test_client()
+    assert fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+
+
+def test_unlinked_or_invalid_token_gets_nothing(app):
+    c = app.test_client()
+    assert c.get("/auth/me", headers={"X-Telegizer-Token": "tg-bob"}).status_code == 401   # Bob never linked
+    assert c.get("/auth/me", headers={"X-Telegizer-Token": "forged"}).status_code == 401
+
+
+def test_linked_account_beats_a_leftover_cookie(app):
+    """Shared computer: Bob's old Discord cookie must not show Bob's servers to Ana."""
+    c = app.test_client()
+    _cookie(c, ANA)
+    c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"})
+    shared = app.test_client()
+    _cookie(shared, BOB)
+    me = shared.get("/auth/me", headers={"X-Telegizer-Token": "tg-ana"})
+    assert me.get_json()["id"] == str(ANA)
+
+
+def test_relinking_moves_the_telegizer_account(app):
+    c = app.test_client()
+    _cookie(c, BOB)
+    assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+    fresh = app.test_client()
+    assert fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-ana"}).get_json()["id"] == str(BOB)
+    # restore for the following tests
+    _cookie(c, ANA)
+    c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"})
+
+
+def test_unlink(app):
+    c = app.test_client()
+    _cookie(c, ANA)
+    c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"})
+    assert c.post("/auth/telegizer/unlink", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+    fresh = app.test_client()
+    assert fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 401
+    # Unlink also ended Ana's Discord sessions; reconnect (fresh session) and link again.
+    relink = app.test_client()
+    _cookie(relink, ANA)
+    assert relink.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+
+
+def test_kill_switch(app, monkeypatch):
+    monkeypatch.setenv("GUILDIZER_ACCOUNT_LINK_ENABLED", "0")
+    fresh = app.test_client()
+    assert fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 401
+    c = app.test_client()
+    _cookie(c, ANA)
+    assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 404
+
+
+# --- keeping the list honest without reconnecting -------------------------------
+def _set_refresh(uid, synced_ago_hours, token="r1"):
+    import account_link
+    from database import SessionLocal
+    from models import User
+    db = SessionLocal()
+    try:
+        u = db.get(User, uid)
+        account_link.store_refresh_token(u, token)
+        u.guilds_synced_at = datetime.utcnow() - timedelta(hours=synced_ago_hours)
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_stale_list_is_refreshed_from_discord(app, monkeypatch):
+    import discord_api
+    _set_refresh(ANA, 13)
+    seen = {}
+
+    def refresh(tok):
+        seen["refresh"] = tok
+        return {"access_token": "new-at", "refresh_token": "r2"}
+    monkeypatch.setattr(discord_api, "refresh_token", refresh)
+    monkeypatch.setattr(discord_api, "get_user_guilds", lambda at: [
+        {"id": str(GA), "name": "Ana's", "permissions": "0", "owner": False}])      # lost Manage Server
+    r = app.test_client().get("/api/guilds", headers={"X-Telegizer-Token": "tg-ana"})
+    assert seen["refresh"] == "r1"
+    assert _guild_ids(r) == set()                   # access removed without any reconnect
+
+    import account_link
+    from database import SessionLocal
+    from models import User
+    db = SessionLocal()
+    try:
+        u = db.get(User, ANA)
+        assert account_link.read_refresh_token(u) == "r2"          # rotated token kept
+        assert u.refresh_token != "r2"                             # stored encrypted
+    finally:
+        db.close()
+
+
+def test_fresh_list_is_not_refetched(app, monkeypatch):
+    import discord_api
+    _set_refresh(ANA, 1)
+    monkeypatch.setattr(discord_api, "refresh_token",
+                        lambda tok: (_ for _ in ()).throw(AssertionError("must not call Discord")))
+    app.test_client().get("/api/guilds", headers={"X-Telegizer-Token": "tg-ana"})
+
+
+def test_discord_down_keeps_the_list(app, monkeypatch):
+    import discord_api
+    from database import SessionLocal
+    from models import UserGuild
+    db = SessionLocal()
+    db.merge(UserGuild(user_id=ANA, guild_id=GA, can_manage=True))
+    db.commit()
+    db.close()
+    _set_refresh(ANA, 13)
+
+    def boom(tok):
+        raise discord_api.requests.ConnectionError("down")
+    monkeypatch.setattr(discord_api, "refresh_token", boom)
+    r = app.test_client().get("/api/guilds", headers={"X-Telegizer-Token": "tg-ana"})
+    assert _guild_ids(r) == {str(GA)}
+
+
+def test_revoked_in_discord_removes_access(app, monkeypatch):
+    import account_link
+    import discord_api
+    from database import SessionLocal
+    from models import User, UserGuild
+    db = SessionLocal()
+    db.merge(UserGuild(user_id=ANA, guild_id=GA, can_manage=True))
+    db.commit()
+    db.close()
+    _set_refresh(ANA, 13)
+
+    def refused(tok):
+        resp = discord_api.requests.Response()
+        resp.status_code = 400
+        raise discord_api.requests.HTTPError("invalid_grant", response=resp)
+    monkeypatch.setattr(discord_api, "refresh_token", refused)
+    r = app.test_client().get("/api/guilds", headers={"X-Telegizer-Token": "tg-ana"})
+    assert _guild_ids(r) == set()
+    db = SessionLocal()
+    try:
+        assert db.get(User, ANA).refresh_token is None
+        assert db.query(UserGuild).filter_by(user_id=ANA).count() == 0
+    finally:
+        db.close()

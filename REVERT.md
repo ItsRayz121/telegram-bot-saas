@@ -3955,6 +3955,44 @@ git push origin main
 
 ---
 
+## feat(guildizer): Discord servers stay on the Telegizer account — 2026-12-01
+**Date:** 2026-12-01 · **Risk:** medium (Guildizer login path) · **Touches:** auth. No money, data deletion or plan limits.
+
+### What changed
+- **Link once:** right after a fresh "Connect Discord", the page calls `POST /auth/telegizer/link`. It needs both logins in the same request: the Discord session and a valid Telegizer login (`X-Telegizer-Token`, verified with the Telegizer API). The Discord user row records `telegizer_user_id`.
+- **Telegizer login = Discord login on the website:** a request carrying a linked Telegizer login is that Discord user, with or without a Discord cookie (new browser, cleared cookies, after logout). It also wins over a leftover Discord cookie from someone else on a shared computer.
+- **Telegizer logout ends the Discord cookie** (every logout path, plus account deletion, which also unlinks). This fixes an older privacy bug: before, the next person to log in on that browser saw the previous person's Discord servers. The link stays, so logging back in restores the servers.
+- **Honest list:** the Discord refresh token is now stored **encrypted** (Fernet, scopes identify+guilds). `GET /api/guilds` re-reads the server list from Discord when it is older than 12 h, so losing Manage Server still removes access without any reconnect. Discord down → list kept. Authorization revoked in Discord → stored token dropped and access removed.
+- **"Disconnect Discord"** button on the Discord page (`POST /auth/telegizer/unlink`): removes the link and the stored token, and ends Discord sessions.
+- New columns `users.telegizer_user_id` (indexed) and `users.guilds_synced_at`, added automatically at startup (additive).
+
+### To revert
+```bash
+git log --oneline --grep "stay on the Telegizer account"   # find the sha
+git revert <sha>
+git push origin main
+```
+Then, to remove stored Discord refresh tokens and links (recommended):
+```sql
+UPDATE users SET refresh_token = NULL, telegizer_user_id = NULL;
+```
+
+### What revert restores, and what it does NOT
+- ✅ Cookie-only Discord login, as before this change.
+- ⚠️ Stored encrypted refresh tokens and links stay in the database until the SQL above runs (the old code would null each refresh token at that user's next login).
+- ⚠️ Everyone without a valid Discord cookie must press "Connect Discord" again.
+- ⚠️ Telegizer logout stops clearing the Discord cookie (the old shared-computer bug returns).
+
+### Kill switch
+`GUILDIZER_ACCOUNT_LINK_ENABLED=0` on the Guildizer API service (Railway; restarts in about 30 s). Telegizer logins stop counting as Discord logins, and linking returns 404. Discord cookies, the Activity and the 12-hour refresh for people with a cookie keep working. **Default is ON.**
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_account_link.py` (12): linking needs both logins (missing or forged Telegizer login refused); a linked account loads its servers with no cookie and after Guildizer logout; unlinked or forged tokens get nothing; a linked account beats a leftover cookie (shared computer); re-linking moves the account; unlink works and ends sessions; kill switch; a stale list is refreshed from Discord and a lost Manage Server is removed with no reconnect; the rotated refresh token is stored encrypted; a fresh list is not re-fetched; Discord down keeps the list; revoked in Discord removes access.
+- `tests/test_activity_auth.py`: the access token is never stored; the refresh token is stored only encrypted.
+- Full Guildizer suite: 390 passed. Frontend: vitest 171 passed, production build OK. Browser: back from "Connect Discord" (`?connected=1`), one link request carrying the Telegizer login, URL cleaned; "Disconnect Discord" → one unlink request and the Connect banner returns.
+
+---
+
 ## Template — copy this for the next change
 
 ```markdown

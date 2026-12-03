@@ -45,6 +45,9 @@ _HEAL_COLUMNS = [
     ("users", "admin_notes", "TEXT"),
     # Unified Telegizer plan seen for this user (custom-bot entitlement)
     ("users", "unified_pro_until", "TIMESTAMP"),
+    # Discord servers stay on the Telegizer account (account_link.py)
+    ("users", "telegizer_user_id", "BIGINT"),
+    ("users", "guilds_synced_at", "TIMESTAMP"),
     # Direct team invites (bot DM Accept / Decline instead of a code)
     ("team_invites", "invitee_discord_id", "BIGINT"),
     ("team_invites", "invitee_name", "VARCHAR(120)"),
@@ -136,6 +139,10 @@ _HEAL_INDEXES = [
      "WHERE kind = 'rank' GROUP BY guild_id, user_id, role_id)",
      "CREATE UNIQUE INDEX IF NOT EXISTS uq_mod_approval_rank ON mod_approvals (guild_id, user_id, role_id) "
      "WHERE kind = 'rank'"),
+    # Lookup of the Discord user linked to a Telegizer account (every website request).
+    ("ix_users_telegizer_user_id",
+     "SELECT 1",
+     "CREATE INDEX IF NOT EXISTS ix_users_telegizer_user_id ON users (telegizer_user_id)"),
 ]
 
 

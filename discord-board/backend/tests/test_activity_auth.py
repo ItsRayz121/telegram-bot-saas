@@ -89,14 +89,18 @@ def test_memberships_synced(client, fake_discord):
     assert rows == {G_ADMIN: True, G_MEMBER: False}
 
 
-def test_access_token_not_persisted(client, fake_discord):
+def test_access_token_never_stored_refresh_token_encrypted(client, fake_discord):
     client.post("/auth/activity/token", json={"code": "abc"})
     from database import SessionLocal
     from models import User
     db = SessionLocal()
     try:
         u = db.get(User, USER)
-        assert u.access_token is None and u.refresh_token is None
+        # The access token is never stored; the refresh token only encrypted.
+        assert u.access_token is None
+        assert u.refresh_token and u.refresh_token != "r"
+        import account_link
+        assert account_link.read_refresh_token(u) == "r"
     finally:
         db.close()
 

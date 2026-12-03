@@ -13,7 +13,9 @@ import {
   ExpandMore, ExpandLess, Groups, ArrowBack, Shield, Lock, Search, Close,
   Delete, Code,
 } from '@mui/icons-material';
-import guildizerApi, { guildizerLoginUrl, guildizerNotifications, guildListCache } from '../../services/guildizerApi';
+import guildizerApi, {
+  guildizerLoginUrl, guildizerNotifications, guildListCache, guildizerLinkAccount, guildizerUnlinkAccount,
+} from '../../services/guildizerApi';
 import { ConnectWizard } from './GuildizerBots';
 import NotificationBell from '../../components/NotificationBell';
 import AnnouncementBanner from '../../components/AnnouncementBanner';
@@ -72,6 +74,7 @@ export default function GuildizerServers() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [redeemOpen, setRedeemOpen] = useState(false);
   const [addBotOpen, setAddBotOpen] = useState(false);
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [botSearch, setBotSearch] = useState('');
 
   // Custom (white-label) bots are best-effort: a failure here must never block the
@@ -97,6 +100,12 @@ export default function GuildizerServers() {
       try {
         // Bots load alongside the servers so the list is not empty while it arrives.
         const botsDone = loadBots();
+        // Back from "Connect Discord": link it to this Telegizer account so it never
+        // needs connecting again. Best-effort; the page works either way.
+        if (params.get('connected') === '1') {
+          try { await guildizerLinkAccount(); } catch { /* retried on the next connect */ }
+          navigate('/guildizer', { replace: true });
+        }
         const { data: me } = await guildizerApi.get('/auth/me');
         const { data } = await guildizerApi.get('/api/guilds');
         if (alive) {
@@ -198,6 +207,10 @@ export default function GuildizerServers() {
           <Button size="small" variant="outlined" startIcon={<Redeem />} onClick={() => setRedeemOpen(true)}>
             Redeem code
           </Button>
+          <Button size="small" variant="text" color="inherit" onClick={() => setDisconnectOpen(true)}
+            sx={{ color: 'text.secondary' }}>
+            Disconnect Discord
+          </Button>
           {SHOW_SERVER_EXTRAS && <NotificationsBell />}
         </Box>
       )}
@@ -234,6 +247,25 @@ export default function GuildizerServers() {
         onConnected={() => { setAddBotOpen(false); loadBots(); }}
       />
       <RedeemDialog open={redeemOpen} onClose={() => setRedeemOpen(false)} />
+      <Dialog open={disconnectOpen} onClose={() => setDisconnectOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Disconnect Discord?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary">
+            Your servers and their settings stay as they are, and the bot keeps running.
+            You'll just need to press Connect Discord to manage them again.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDisconnectOpen(false)}>Cancel</Button>
+          <Button color="error" onClick={async () => {
+            try { await guildizerUnlinkAccount(); } catch { /* still show signed-out state */ }
+            setDisconnectOpen(false);
+            setState({ loading: false, connected: false, guilds: [], inviteUrl: null });
+          }}>
+            Disconnect
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Container>
   );
 }

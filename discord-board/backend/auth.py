@@ -28,6 +28,7 @@ from flask import (
 )
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
+import account_link
 import discord_api
 from config import Config
 from database import SessionLocal
@@ -84,7 +85,7 @@ def _renew_session_cookie(resp):
     if age is None or age < SESSION_RENEW_AFTER:
         return resp
     try:
-        uid = current_user_id()          # re-checks signature + logout-everywhere epoch
+        uid = _session_user_id()         # the cookie's own user; re-checks signature + epoch
         if uid is not None:
             _set_session_cookie(resp, uid)
     except Exception:  # noqa: BLE001 - renewal is best-effort; never fail the request
@@ -132,6 +133,35 @@ def _bearer_token() -> str | None:
 
 
 def current_user_id() -> int | None:
+    """The Discord user behind this request.
+
+    A Telegizer login linked to a Discord account comes first (account_link): it
+    survives logout, cleared cookies and new browsers, and on a shared computer it
+    wins over someone else's leftover Discord cookie. Otherwise the Discord session
+    (cookie on the website, Bearer in the Activity).
+    """
+    linked = _linked_user_id()
+    if linked is not None:
+        return linked
+    return _session_user_id()
+
+
+def _linked_user_id() -> int | None:
+    if not request.headers.get(account_link.TOKEN_HEADER):
+        return None
+    db = SessionLocal()
+    try:
+        return account_link.linked_discord_id(db)
+    except Exception:  # noqa: BLE001 - fall back to the Discord session
+        current_app.logger.warning("Linked-account lookup failed", exc_info=True)
+        return None
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
+def _session_user_id() -> int | None:
+    """The Discord session only (cookie or Bearer), ignoring any Telegizer link."""
     token = request.cookies.get(Config.SESSION_COOKIE_NAME) or _bearer_token()
     if not token:
         return None
@@ -217,8 +247,10 @@ def discord_callback():
         current_app.logger.exception("Discord OAuth callback failed")
         return redirect(f"{return_to}?error=oauth_failed")
 
-    user_id = _record_login(profile, guilds)
-    resp = make_response(redirect(return_to))
+    user_id = _record_login(profile, guilds, token.get("refresh_token"))
+    # ?connected=1 tells the page this is a fresh Discord login, the one moment it may
+    # link the Discord account to the signed-in Telegizer account.
+    resp = make_response(redirect(f"{return_to}?connected=1"))
     _set_session_cookie(resp, user_id)
     # Match the attributes the cookie was set with, or some browsers keep it.
     resp.delete_cookie(_STATE_COOKIE, samesite=Config.SESSION_COOKIE_SAMESITE,
@@ -226,8 +258,10 @@ def discord_callback():
     return resp
 
 
-def _record_login(profile: dict, guilds: list[dict]) -> int:
-    """Upsert the user and their guild memberships after a Discord login. Returns the user id."""
+def _record_login(profile: dict, guilds: list[dict], refresh: str | None = None) -> int:
+    """Upsert the user and their guild memberships after a Discord login. Returns the user id.
+    `refresh` (Discord refresh token) is stored encrypted so the server list can be
+    re-read later without another login (account_link)."""
     db = SessionLocal()
     try:
         user_id = int(profile["id"])
@@ -235,12 +269,14 @@ def _record_login(profile: dict, guilds: list[dict]) -> int:
         user.username = profile.get("username")
         user.global_name = profile.get("global_name")
         user.avatar = profile.get("avatar")
-        # OAuth tokens are used in-hand and NOT persisted (nothing reads
-        # them back; storing them at rest was an unnecessary liability). Null
-        # out any value stored by earlier builds.
+        # The access token is used in-hand and never stored. The refresh token is
+        # stored ENCRYPTED: it lets the server list be re-read so a linked Telegizer
+        # account never has to reconnect, and so lost permissions are noticed.
         user.access_token = None
-        user.refresh_token = None
         user.token_expires_at = None
+        if refresh:
+            account_link.store_refresh_token(user, refresh)
+        user.guilds_synced_at = datetime.utcnow()
         user.last_login_at = datetime.utcnow()
         db.add(user)
 
@@ -278,7 +314,7 @@ def activity_token():
         current_app.logger.exception("Discord Activity token exchange failed")
         return jsonify(error="oauth_failed"), 502
 
-    user_id = _record_login(profile, guilds)
+    user_id = _record_login(profile, guilds, token.get("refresh_token"))
     return jsonify(
         session=_issue_session(user_id, _user_epoch(user_id) or 0),
         access_token=access_token,
@@ -365,6 +401,7 @@ def me():
         if user is None:
             return jsonify(error="unauthorized"), 401
         data = user.to_dict()
+        data["telegizer_linked"] = user.telegizer_user_id is not None
         from admin import is_admin as _is_admin, is_super as _is_super  # env super-admins + DB roles
         data["is_admin"] = _is_admin(uid)
         data["admin_role"] = "super" if _is_super(uid) else ("support" if _is_admin(uid) else None)
@@ -392,5 +429,54 @@ def logout():
             db.close()
             SessionLocal.remove()
     resp = make_response(jsonify(ok=True))
+    _clear_session_cookie(resp)
+    return resp
+
+
+# --- Telegizer account link (account_link.py) ----------------------------------
+@auth_bp.post("/auth/telegizer/link")
+def telegizer_link():
+    """Attach the signed-in Discord account to the signed-in Telegizer account.
+
+    Needs BOTH logins in this request: the Discord session (cookie, or Bearer) and
+    a valid X-Telegizer-Token. The page calls it right after a fresh "Connect
+    Discord". From then on the Telegizer login alone brings the servers back.
+    """
+    if not account_link.enabled():
+        return jsonify(error="not_found"), 404
+    discord_id = _session_user_id()
+    if discord_id is None:
+        return jsonify(error="unauthorized"), 401
+    tg_id = account_link.telegizer_user_id()
+    if tg_id is None:
+        return jsonify(error="telegizer_login_required"), 400
+    db = SessionLocal()
+    try:
+        account_link.link(db, discord_id, tg_id)
+        db.commit()
+    finally:
+        db.close()
+        SessionLocal.remove()
+    return jsonify(linked=True)
+
+
+@auth_bp.post("/auth/telegizer/unlink")
+def telegizer_unlink():
+    """Disconnect Discord from the Telegizer account (servers need "Connect Discord" again)."""
+    uid = current_user_id()
+    if uid is None:
+        return jsonify(error="unauthorized"), 401
+    db = SessionLocal()
+    try:
+        account_link.unlink(db, uid)
+        u = db.get(User, uid)
+        if u is not None:
+            account_link.store_refresh_token(u, None)
+            u.session_epoch = int(u.session_epoch or 0) + 1      # end Discord sessions too
+        db.commit()
+    finally:
+        db.close()
+        SessionLocal.remove()
+    resp = make_response(jsonify(linked=False))
     _clear_session_cookie(resp)
     return resp

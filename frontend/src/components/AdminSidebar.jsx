@@ -11,6 +11,7 @@ import TelegizerLogo from './TelegizerLogo';
 import { auth as authApi, admin as adminApi } from '../services/api';
 import { PALETTE } from '../theme';
 import { ADMIN_CATEGORIES } from '../config/adminNav';
+import { guildizerLogout } from '../services/guildizerApi';
 
 const SIDEBAR_WIDTH = 248;
 const SIDEBAR_COLLAPSED_WIDTH = 56;
@@ -138,6 +139,7 @@ export default function AdminSidebar({ collapsed, onToggle, onClose, user: userP
   }, [navigate, onClose]);
 
   const handleLogout = () => {
+    guildizerLogout();
     authApi.logout?.().catch(() => {});
     localStorage.removeItem('token');
     localStorage.removeItem('user');

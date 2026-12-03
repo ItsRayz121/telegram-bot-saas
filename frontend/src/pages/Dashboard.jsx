@@ -26,6 +26,7 @@ import PushNudge from '../components/PushNudge';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { bots, auth, billing, referrals as referralsApi, telegramAccount, telegramGroups as telegramGroupsApi } from '../services/api';
+import { guildizerLogout } from '../services/guildizerApi';
 
 const MAX_BOTS = { free: 1, pro: 3, enterprise: 50 };
 
@@ -665,6 +666,7 @@ export default function Dashboard() {
   };
 
   const handleLogout = async () => {
+    guildizerLogout();
     try { await auth.logout(); } catch {}
     localStorage.removeItem('token');
     localStorage.removeItem('user');

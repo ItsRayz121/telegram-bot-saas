@@ -1,0 +1,148 @@
+"""Keep a user's Discord servers on their Telegizer account.
+
+Telegram groups never "disappear" because they belong to the Telegizer account.
+Discord servers used to hang off a separate Discord-login cookie, so clearing
+cookies, logging out or a new browser meant "Connect Discord" again. Now:
+
+- Link (once, right after a fresh "Connect Discord"): the Discord user row records
+  the Telegizer user id. Linking needs both logins in the same request, so nobody
+  can attach someone else's Discord account.
+- Every later request on the website carries the Telegizer login
+  (X-Telegizer-Token). When it belongs to a linked account, that IS the Discord
+  identity, with or without a Discord cookie. It also wins over a leftover cookie
+  from someone else on a shared computer.
+- Honest list: without a fresh Discord login we'd never notice someone losing
+  Manage Server. So the Discord refresh token is kept (encrypted, scopes
+  identify+guilds only) and the server list is re-read from Discord when it is
+  older than REFRESH_AFTER. A failed Discord call keeps the current list; a
+  revoked authorization removes access.
+
+Kill switch: GUILDIZER_ACCOUNT_LINK_ENABLED=0 (Telegizer logins stop counting as
+Discord logins; cookies and the Activity keep working).
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import time
+from datetime import datetime, timedelta
+
+import requests
+from flask import has_request_context, request
+
+import crypto
+import discord_api
+from config import Config
+from models import User
+
+log = logging.getLogger("guildizer.account_link")
+
+TOKEN_HEADER = "X-Telegizer-Token"
+REFRESH_AFTER = timedelta(hours=12)
+_TTL, _FAIL_TTL = 60.0, 5.0
+_cache: dict[str, tuple[float, int | None]] = {}
+
+
+def enabled() -> bool:
+    return os.getenv("GUILDIZER_ACCOUNT_LINK_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def telegizer_user_id() -> int | None:
+    """The Telegizer user id behind this request's X-Telegizer-Token, verified with the
+    Telegizer API (cached briefly). None when absent, invalid, or unreachable."""
+    if not (enabled() and Config.TELEGIZER_API_URL and has_request_context()):
+        return None
+    token = (request.headers.get(TOKEN_HEADER) or "").strip()
+    if not token:
+        return None
+    key = hashlib.sha256(token.encode()).hexdigest()
+    now = time.time()
+    hit = _cache.get(key)
+    if hit and hit[0] > now:
+        return hit[1]
+    uid, ttl = None, _TTL
+    try:
+        resp = requests.get(f"{Config.TELEGIZER_API_URL}/api/auth/me",
+                            headers={"Authorization": f"Bearer {token}"}, timeout=6)
+        if resp.status_code == 200:
+            raw = ((resp.json() or {}).get("user") or {}).get("id")
+            uid = int(raw) if raw is not None else None
+        else:
+            ttl = _FAIL_TTL
+    except (requests.RequestException, ValueError, TypeError):
+        ttl = _FAIL_TTL
+    _cache[key] = (now + ttl, uid)
+    return uid
+
+
+def linked_discord_id(db) -> int | None:
+    tg = telegizer_user_id()
+    if tg is None:
+        return None
+    user = db.query(User).filter(User.telegizer_user_id == tg).first()
+    return user.id if user is not None else None
+
+
+def link(db, discord_id: int, tg_id: int) -> None:
+    """One Telegizer account ↔ one Discord account: re-linking moves it."""
+    for other in db.query(User).filter(User.telegizer_user_id == tg_id, User.id != discord_id):
+        other.telegizer_user_id = None
+    user = db.get(User, discord_id)
+    if user is not None:
+        user.telegizer_user_id = tg_id
+
+
+def unlink(db, discord_id: int) -> None:
+    user = db.get(User, discord_id)
+    if user is not None:
+        user.telegizer_user_id = None
+
+
+def store_refresh_token(user, refresh: str | None) -> None:
+    user.refresh_token = crypto.encrypt_token(refresh) if refresh else None
+
+
+def read_refresh_token(user) -> str | None:
+    return crypto.decrypt_token(user.refresh_token) if user.refresh_token else None
+
+
+def refresh_memberships_if_stale(db, discord_id: int, sync_memberships) -> None:
+    """Re-read the user's servers from Discord when the stored list is old.
+
+    `sync_memberships(db, user_id, guilds)` is auth._sync_memberships (passed in to
+    avoid a circular import). Never raises: the dashboard must load either way.
+    """
+    user = db.get(User, discord_id)
+    if user is None or not user.refresh_token:
+        return
+    if user.guilds_synced_at and datetime.utcnow() - user.guilds_synced_at < REFRESH_AFTER:
+        return
+    refresh = read_refresh_token(user)
+    if not refresh:
+        return
+    try:
+        token = discord_api.refresh_token(refresh)
+        guilds = discord_api.get_user_guilds(token["access_token"])
+    except requests.HTTPError as exc:
+        status = getattr(exc.response, "status_code", None)
+        if status in (400, 401):
+            # Authorization revoked in Discord (or token dead): we can no longer
+            # verify anything, so access ends until they connect Discord again.
+            log.info("Discord refresh refused for %s; removing stored access", discord_id)
+            store_refresh_token(user, None)
+            sync_memberships(db, discord_id, [])
+            user.guilds_synced_at = datetime.utcnow()
+            db.commit()
+        return
+    except Exception:  # noqa: BLE001 - Discord down/slow: keep the current list, retry later
+        log.warning("Server list refresh failed for %s", discord_id, exc_info=True)
+        return
+    try:
+        store_refresh_token(user, token.get("refresh_token") or refresh)   # Discord rotates it
+        sync_memberships(db, discord_id, guilds)
+        user.guilds_synced_at = datetime.utcnow()
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.warning("Saving refreshed server list failed for %s", discord_id, exc_info=True)

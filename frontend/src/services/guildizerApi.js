@@ -98,6 +98,20 @@ export const guildListCache = {
 // Full-page redirect into Discord OAuth (must be top-level navigation).
 export const guildizerLoginUrl = () => `${GUILDIZER_API_URL}/auth/discord/login`;
 
+// Tie the signed-in Discord account to the signed-in Telegizer account, so the
+// Telegizer login alone brings the Discord servers back (any browser, after logout
+// or clearing cookies). Called right after a fresh "Connect Discord".
+export const guildizerLinkAccount = () => guildizerApi.post('/auth/telegizer/link');
+
+// "Disconnect Discord": removes the link and ends Discord sessions.
+export async function guildizerUnlinkAccount() {
+  guildListCache.clear();
+  return guildizerApi.post('/auth/telegizer/unlink');
+}
+
+// Ends this browser's Discord cookie. The Telegizer link stays, so logging back in
+// to Telegizer brings the servers straight back. Called on every Telegizer logout,
+// so the next person on a shared computer never sees these servers.
 export async function guildizerLogout() {
   guildListCache.clear();
   try {

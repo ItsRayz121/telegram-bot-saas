@@ -15,6 +15,7 @@ from flask import Blueprint, g, jsonify
 
 import discord_api
 import access
+import account_link
 import guild_sync
 import sync_errors
 from auth import login_required
@@ -42,6 +43,10 @@ def _build_invite_url(guild_id: int | None = None) -> str:
 @login_required
 def list_guilds():
     """Servers the user can manage, each annotated with whether the bot is in it."""
+    # Re-read the list from Discord when it is older than 12 h (stored refresh token),
+    # so a linked account stays correct without ever reconnecting. Never raises.
+    from auth import _sync_memberships
+    account_link.refresh_memberships_if_stale(g.db, g.user_id, _sync_memberships)
     rows = (
         g.db.query(UserGuild, Guild)
         .join(Guild, UserGuild.guild_id == Guild.id)

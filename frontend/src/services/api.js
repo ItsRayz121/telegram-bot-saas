@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { reportRequest } from './connectionMonitor';
+import { guildizerLogout } from './guildizerApi';
 
 export const API_CONFIG_ERROR =
   !process.env.REACT_APP_API_URL && process.env.NODE_ENV === 'production'
@@ -50,6 +51,7 @@ const _processQueue = (error) => {
 };
 
 const _clearSession = () => {
+  guildizerLogout();
   // cookies are cleared by the server on logout; just purge any legacy localStorage state
   localStorage.removeItem('token');
   localStorage.removeItem('refresh_token');
