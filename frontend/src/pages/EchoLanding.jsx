@@ -245,7 +245,7 @@ export default function EchoLanding() {
         subShort="Watch one busy day, without and with Echo."
         primary={{ label: 'Start free forever', to: '/register' }}
         secondary={{ label: 'See pricing', to: '/pricing' }}
-        note="Free plan forever · Pro free for 14 days · no card needed"
+        note="Free plan · 14-day Pro trial · No card"
       />
 
       {/* ── Stats Strip ── */}

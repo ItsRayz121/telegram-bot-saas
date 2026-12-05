@@ -1,15 +1,14 @@
 // Story scripts for the landing-page heroes. One engine (StoryHero.jsx), three products.
 //
-// Telegizer and Guildizer tell the same arc, chapter for chapter:
-//   1. calm     the admin leaves for dinner
-//   2. flood    five minutes without a moderator          (act: without)
-//   3. back     the admin returns to the damage           (act: without)
-//   4. shield   the same five minutes, with us            (act: with)
-//   5. answers  real people verified, welcomed, answered  (act: with)
-//   6. rewards  tasks checked and paid out automatically  (act: with)
-//   7. ownbot   your own bot in under a minute            (act: with, the only white-label chapter)
-//   8. recap    the admin returns to a better group       (act: with)
+// Telegizer and Guildizer tell the same arc, chapter for chapter. Threat first, then the answer:
+//   1. calm     the admin goes offline (drawn complete on first paint, so keep it static)
+//   2. flood    a raid, and what it costs                  (act: without)
+//   3. shield   the same moment, with us on duty           (act: with)
+//   4. answers  real people verified, welcomed, answered   (act: with)
+//   5. rewards  campaign proof checked, rewards paid       (act: with)
+//   6. recap    the admin returns to a full report         (act: with)
 // Member-count changes carry forward only within the same act.
+// White-label (your own bot) is told in the hero copy, not in a chapter, to keep the story short.
 //
 // Event types (t = ms from the start of the chapter):
 //   msg      { id, name, text, role? }        a member's message
@@ -39,21 +38,21 @@ export const TELEGIZER_STORY = {
   members: 12847,
   scenes: [
     {
-      key: 'calm', time: '18:00', tone: 'calm', dur: 4600,
-      title: 'Your admin steps away',
-      body: 'Five minutes for dinner. The group is quiet.',
-      status: { text: 'admin online', tone: 'green' },
+      key: 'calm', time: '18:00', tone: 'calm', dur: 3600,
+      title: 'Admin offline',
+      body: 'The group is quiet. Nobody is watching it.',
+      status: { text: 'admin away', tone: 'green' },
       events: [
         { t: 0, type: 'msg', id: 'a', name: 'nik.eth', text: 'anyone know when the snapshot is?' },
-        { t: 0, type: 'msg', id: 'b', name: 'sara', role: 'admin', text: 'grabbing dinner, back in 5' },
+        { t: 0, type: 'msg', id: 'b', name: 'sara', role: 'admin', text: 'stepping out for dinner, back soon' },
         { t: 0, type: 'sticker', name: 'sara', role: 'admin', art: 'dinner' },
         { t: 0, type: 'service', text: 'sara is offline' },
       ],
     },
     {
-      key: 'flood', act: 'without', time: '18:01', tone: 'alarm', dur: 8800,
-      title: 'Five minutes without a moderator',
-      body: 'Bots pour in with scam links, nude links and fake support. Real members panic and start leaving.',
+      key: 'flood', act: 'without', time: '18:01', tone: 'alarm', dur: 11000,
+      title: 'A raid begins',
+      body: 'Bots flood in with scam links, adult content and fake support. Members start leaving.',
       status: { text: 'no admin online', tone: 'red' },
       events: [
         { t: 100, type: 'stamp', art: 'alert', text: 'Bot raid', dur: 1500 },
@@ -68,25 +67,13 @@ export const TELEGIZER_STORY = {
         { t: 6000, type: 'msg', id: 'r2', name: 'dan_ol', text: 'someone just got drained. I’m out' },
         { t: 6500, type: 'service', text: 'dan_ol and 56 others left the group' },
         { t: 6500, type: 'members', delta: -57 },
-      ],
-    },
-    {
-      key: 'back', act: 'without', time: '18:06', tone: 'alarm', dur: 5600,
-      title: 'The admin comes back to a mess',
-      body: 'Too late to clean up. The members who left are not coming back.',
-      status: { text: 'admin online', tone: 'red' },
-      events: [
-        { t: 0, type: 'msg', id: 'k1', name: 'claim_drop', text: SPAM_LINK },
-        { t: 0, type: 'msg', id: 'k2', name: 'lina_xo', text: NUDE_LINK },
-        { t: 300, type: 'msg', id: 'k3', name: 'sara', role: 'admin', text: 'back. what happened here??' },
-        { t: 900, type: 'stamp', art: 'late', text: 'Too late', dur: 1500 },
-        { t: 2500, type: 'card', card: 'cost', title: 'Five minutes away cost you', rows: [['214', 'spam messages'], ['57', 'members left'], ['3', 'members scammed']] },
+        { t: 7400, type: 'card', card: 'cost', title: 'The cost of one unattended break', rows: [['214', 'spam messages'], ['57', 'members left'], ['3', 'members scammed']] },
       ],
     },
     {
       key: 'shield', act: 'with', time: '18:01', tone: 'safe', dur: 8200,
-      title: 'Now the same five minutes, with Telegizer',
-      body: 'Raid mode holds the bots. Scam links, nude links, explicit media and fake forwards are gone in under a second.',
+      title: 'Same moment. Telegizer on duty.',
+      body: 'Raid mode holds the bots. Scams, adult links and fake forwards are gone in under a second.',
       status: { text: 'Telegizer on duty', tone: 'green' },
       events: [
         { t: 100, type: 'stamp', art: 'shield', text: 'Telegizer on duty', dur: 1400 },
@@ -106,7 +93,7 @@ export const TELEGIZER_STORY = {
     },
     {
       key: 'answers', act: 'with', time: '18:02', tone: 'safe', dur: 7600,
-      title: 'Questions answered while you eat',
+      title: 'Members verified, questions answered',
       body: 'Real people pass a one-tap check and get a welcome. The AI answers from your own docs.',
       status: { text: 'Telegizer on duty', tone: 'green' },
       events: [
@@ -121,8 +108,8 @@ export const TELEGIZER_STORY = {
     },
     {
       key: 'rewards', act: 'with', time: '18:03', tone: 'safe', dur: 8400,
-      title: 'Tasks checked, rewards paid',
-      body: 'Members join campaigns and send proof. Telegizer checks it, saves their wallet and pays out XP.',
+      title: 'Campaigns checked, rewards paid',
+      body: 'Members send proof for your tasks. Telegizer checks it, saves the wallet and pays out XP.',
       status: { text: 'Telegizer on duty', tone: 'green' },
       events: [
         { t: 200, type: 'card', card: 'campaign', title: 'Repost the launch on X', reward: '+50 XP', done: 38, total: 100, ends: 'ends in 2 days' },
@@ -134,28 +121,15 @@ export const TELEGIZER_STORY = {
       ],
     },
     {
-      key: 'ownbot', act: 'with', time: '18:04', tone: 'safe', dur: 7400,
-      title: 'Your own bot, in under a minute',
-      body: 'Paste a token from @BotFather and your group is run by a bot with your project’s name and picture. Pro and Enterprise.',
-      status: { text: 'Base Guard on duty', tone: 'green' },
-      events: [
-        { t: 200, type: 'card', card: 'setup', steps: ['Paste the token from @BotFather', 'Pick a name and a picture', 'Live in your group'], time: '48 s' },
-        { t: 2600, type: 'sticker', name: 'Base Guard', own: true, art: 'stopwatch' },
-        { t: 3600, type: 'service', text: 'tom joined via invite link “partner-ama”' },
-        { t: 4300, type: 'bot', own: true, text: 'Welcome to Base builders, Tom. I’m Base Guard. Rules are pinned.', tag: 'your bot' },
-        { t: 4300, type: 'members', delta: 1 },
-      ],
-    },
-    {
       key: 'recap', act: 'with', time: '18:06', tone: 'safe', dur: 7600,
-      title: 'You come back to a better group',
-      body: 'One dashboard shows what happened. Every action is in the audit log, shared with your other admins.',
+      title: 'A full report, waiting for you',
+      body: 'Every action is in the audit log, shared with your other admins.',
       status: { text: 'admin online', tone: 'green' },
       events: [
         { t: 200, type: 'msg', id: 'z1', name: 'sara', role: 'admin', text: 'back. did I miss anything?' },
         {
           t: 900, type: 'card', card: 'summary', title: 'While you were away',
-          rows: [['214', 'spam removed'], ['37', 'bot joins held'], ['9', 'questions answered'], ['12', 'tasks verified'], ['2', 'members welcomed'], ['0', 'members lost']],
+          rows: [['214', 'spam removed'], ['37', 'bot joins held'], ['9', 'questions answered'], ['12', 'tasks verified'], ['1', 'member welcomed'], ['0', 'members lost']],
           foot: 'saved to the audit log · visible to 3 admins',
         },
         { t: 3200, type: 'sticker', name: 'sara', role: 'admin', art: 'party' },
@@ -177,21 +151,21 @@ export const GUILDIZER_STORY = {
   members: 8540,
   scenes: [
     {
-      key: 'calm', time: '18:00', tone: 'calm', dur: 4600,
-      title: 'Your mods step away',
-      body: 'Five minutes for dinner. #general is quiet.',
-      status: { text: 'mods online', tone: 'green' },
+      key: 'calm', time: '18:00', tone: 'calm', dur: 3600,
+      title: 'Mods offline',
+      body: '#general is quiet. Nobody is watching it.',
+      status: { text: 'mods away', tone: 'green' },
       events: [
         { t: 0, type: 'msg', id: 'a', name: 'nik', text: 'anyone know when the snapshot is?' },
-        { t: 0, type: 'msg', id: 'b', name: 'sara', role: 'Mod', text: 'grabbing dinner, back in 5' },
+        { t: 0, type: 'msg', id: 'b', name: 'sara', role: 'Mod', text: 'stepping out for dinner, back soon' },
         { t: 0, type: 'sticker', name: 'sara', role: 'Mod', art: 'dinner' },
         { t: 0, type: 'service', text: 'sara is now idle' },
       ],
     },
     {
-      key: 'flood', act: 'without', time: '18:01', tone: 'alarm', dur: 8800,
-      title: 'Five minutes without a moderator',
-      body: 'A raid hits. Fake Nitro, nude links and phishing land faster than anyone can react. Members leave.',
+      key: 'flood', act: 'without', time: '18:01', tone: 'alarm', dur: 11000,
+      title: 'A raid begins',
+      body: 'Fake Nitro, adult links and phishing land faster than anyone can react. Members leave.',
       status: { text: 'no mods online', tone: 'red' },
       events: [
         { t: 100, type: 'stamp', art: 'alert', text: 'Raid', dur: 1500 },
@@ -206,25 +180,13 @@ export const GUILDIZER_STORY = {
         { t: 6000, type: 'msg', id: 'r2', name: 'dan', text: 'someone got phished. muting this server' },
         { t: 6500, type: 'service', text: 'dan and 62 others left the server' },
         { t: 6500, type: 'members', delta: -63 },
-      ],
-    },
-    {
-      key: 'back', act: 'without', time: '18:06', tone: 'alarm', dur: 5600,
-      title: 'The mods come back to a mess',
-      body: 'Too late to clean up. The members who left are not coming back.',
-      status: { text: 'mods online', tone: 'red' },
-      events: [
-        { t: 0, type: 'msg', id: 'k1', name: 'nitro_drop', text: NITRO },
-        { t: 0, type: 'msg', id: 'k2', name: 'lina_xo', text: D_NUDE },
-        { t: 300, type: 'msg', id: 'k3', name: 'sara', role: 'Mod', text: 'back. what happened here??' },
-        { t: 900, type: 'stamp', art: 'late', text: 'Too late', dur: 1500 },
-        { t: 2500, type: 'card', card: 'cost', title: 'Five minutes away cost you', rows: [['260', 'spam messages'], ['63', 'members left'], ['5', 'members phished']] },
+        { t: 7400, type: 'card', card: 'cost', title: 'The cost of one unattended break', rows: [['260', 'spam messages'], ['63', 'members left'], ['5', 'members phished']] },
       ],
     },
     {
       key: 'shield', act: 'with', time: '18:01', tone: 'safe', dur: 8200,
-      title: 'Now the same five minutes, with Guildizer',
-      body: 'Anti-raid pauses joins. Scam links, nude links, explicit images and phishing are gone in under a second.',
+      title: 'Same moment. Guildizer on duty.',
+      body: 'Anti-raid pauses joins. Scams, adult links and phishing are gone in under a second.',
       status: { text: 'Guildizer on duty', tone: 'green' },
       events: [
         { t: 100, type: 'stamp', art: 'shield', text: 'Guildizer on duty', dur: 1400 },
@@ -244,7 +206,7 @@ export const GUILDIZER_STORY = {
     },
     {
       key: 'answers', act: 'with', time: '18:02', tone: 'safe', dur: 7600,
-      title: 'Questions answered while you eat',
+      title: 'Members verified, questions answered',
       body: 'New members verify and pick their roles. The AI answers from your own docs.',
       status: { text: 'Guildizer on duty', tone: 'green' },
       events: [
@@ -259,8 +221,8 @@ export const GUILDIZER_STORY = {
     },
     {
       key: 'rewards', act: 'with', time: '18:03', tone: 'safe', dur: 8400,
-      title: 'Tasks checked, rewards paid',
-      body: 'Members join campaigns and send proof. Guildizer checks it, saves their wallet and hands out XP and roles.',
+      title: 'Campaigns checked, rewards paid',
+      body: 'Members send proof for your tasks. Guildizer checks it, saves the wallet and hands out XP and roles.',
       status: { text: 'Guildizer on duty', tone: 'green' },
       events: [
         { t: 200, type: 'card', card: 'campaign', title: 'Repost the launch on X', reward: '+50 XP · OG role', done: 38, total: 100, ends: 'ends in 2 days' },
@@ -272,28 +234,15 @@ export const GUILDIZER_STORY = {
       ],
     },
     {
-      key: 'ownbot', act: 'with', time: '18:04', tone: 'safe', dur: 7400,
-      title: 'Your own bot, in under a minute',
-      body: 'Paste a bot token from the Discord developer portal and your server is run by a bot with your name and picture. Pro and Enterprise.',
-      status: { text: 'Base Guard on duty', tone: 'green' },
-      events: [
-        { t: 200, type: 'card', card: 'setup', steps: ['Paste your bot token', 'Pick a name and a picture', 'Live in your server'], time: '52 s' },
-        { t: 2600, type: 'sticker', name: 'Base Guard', own: true, art: 'stopwatch' },
-        { t: 3600, type: 'service', text: 'tom joined from invite “partner-ama”' },
-        { t: 4300, type: 'bot', own: true, text: 'Welcome to Base builders, Tom. I’m Base Guard. Grab your roles in #start-here.', tag: 'your bot' },
-        { t: 4300, type: 'members', delta: 1 },
-      ],
-    },
-    {
       key: 'recap', act: 'with', time: '18:06', tone: 'safe', dur: 7600,
-      title: 'You come back to a better server',
-      body: 'One dashboard shows what happened. Every action is in the mod log, shared with your whole team.',
+      title: 'A full report, waiting for you',
+      body: 'Every action is in the mod log, shared with your whole team.',
       status: { text: 'mods online', tone: 'green' },
       events: [
         { t: 200, type: 'msg', id: 'z1', name: 'sara', role: 'Mod', text: 'back. did I miss anything?' },
         {
           t: 900, type: 'card', card: 'summary', title: 'While you were away',
-          rows: [['260', 'spam removed'], ['41', 'raid accounts held'], ['9', 'questions answered'], ['12', 'tasks verified'], ['2', 'members welcomed'], ['0', 'members lost']],
+          rows: [['260', 'spam removed'], ['41', 'raid accounts held'], ['9', 'questions answered'], ['12', 'tasks verified'], ['1', 'member welcomed'], ['0', 'members lost']],
           foot: 'saved to the mod log · visible to 4 mods',
         },
         { t: 3200, type: 'sticker', name: 'sara', role: 'Mod', art: 'party' },

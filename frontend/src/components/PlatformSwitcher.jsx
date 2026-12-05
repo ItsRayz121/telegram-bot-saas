@@ -41,8 +41,11 @@ function Tab({ selected, onGo, children, size = 'md' }) {
       sx={{
         cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap',
         display: 'flex', alignItems: 'center', gap: 0.75,
-        minHeight: size === 'md' ? 36 : 32, px: size === 'md' ? 1.5 : 1.25, borderRadius: '8px',
-        fontWeight: 500, fontSize: size === 'md' ? '0.875rem' : '0.8125rem',
+        // Phones: tighter tabs and no platform icons, so both rows fit on one line above the headline.
+        minHeight: size === 'md' ? { xs: 32, sm: 36 } : 32, px: size === 'md' ? { xs: 1.25, sm: 1.5 } : { xs: 1, sm: 1.25 }, borderRadius: '8px',
+        fontWeight: 500, fontSize: size === 'md' ? { xs: '0.8125rem', sm: '0.875rem' } : '0.8125rem',
+        '& .ps-icon': { display: { xs: 'none', sm: 'inline-flex' } },
+        '& .ps-product': { display: { xs: 'none', sm: 'inline' } },
         color: selected ? 'text.primary' : 'text.secondary',
         bgcolor: selected ? '#27282d' : 'transparent',
         boxShadow: selected ? 'inset 0 1px 0 rgba(255,255,255,0.06)' : 'none',
@@ -62,7 +65,7 @@ export default function PlatformSwitcher({ active = 'telegram:group', align = 'c
   const telegram = PLATFORMS[0];
 
   return (
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: align === 'left' ? 'flex-start' : 'center', mb: 4 }}>
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: align === 'left' ? 'flex-start' : 'center', mb: { xs: 3, md: 4 } }}>
       {/* Level 1 — platform */}
       <Box
         role="tablist"
@@ -71,7 +74,7 @@ export default function PlatformSwitcher({ active = 'telegram:group', align = 'c
       >
         {PLATFORMS.map((p) => (
           <Tab key={p.key} selected={activePlatform === p.key} onGo={() => navigate(p.to)}>
-            {p.icon}{p.label}
+            <Box component="span" className="ps-icon">{p.icon}</Box>{p.label}
           </Tab>
         ))}
       </Box>
@@ -82,7 +85,7 @@ export default function PlatformSwitcher({ active = 'telegram:group', align = 'c
           {telegram.modes.map((m) => (
             <Tab key={m.key} size="sm" selected={activeMode === m.key} onGo={() => navigate(m.to)}>
               {m.label}
-              <Box component="span" sx={{ color: 'text.disabled', fontWeight: 400 }}>{m.product}</Box>
+              <Box component="span" className="ps-product" sx={{ color: 'text.disabled', fontWeight: 400 }}>{m.product}</Box>
             </Tab>
           ))}
         </Box>

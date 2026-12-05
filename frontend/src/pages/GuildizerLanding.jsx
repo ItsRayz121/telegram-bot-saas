@@ -11,7 +11,7 @@ import {
   AutoAwesome, Bolt, Warning, TrendingDown, AccessTime,
   ArrowForward, CurrencyBitcoin, Lock, Telegram, Forum, SmartToy, Close,
 } from '@mui/icons-material';
-import StoryHero from '../components/story/StoryHero';
+import StoryHero, { Em } from '../components/story/StoryHero';
 import { GUILDIZER_STORY } from '../components/story/stories';
 import { useNavigate } from 'react-router-dom';
 import usePageMeta from '../hooks/usePageMeta';
@@ -254,12 +254,12 @@ export default function GuildizerLanding() {
       <StoryHero
         story={GUILDIZER_STORY}
         active="discord:server"
-        title="What happens to your Discord server when you look away?"
-        sub="Five minutes is enough for a raid. Guildizer stops the joins, deletes scams and explicit media, verifies and welcomes real people, and runs campaigns, under your own bot’s name."
-        subShort="Watch five minutes in a server, without and with Guildizer."
-        primary={{ label: 'Start free forever', to: '/register' }}
+        eyebrow="Discord server protection and growth"
+        title={<>Raids, scams and spam. <Em>Gone</Em> in under a second.</>}
+        sub="Guildizer verifies new members, hands out roles, answers questions with AI and runs quest campaigns with wallet checks, all under your own bot’s name."
+        primary={{ label: 'Protect my server, free', to: '/register' }}
         secondary={{ label: 'See pricing', to: '/pricing' }}
-        note="Free plan forever · Pro free for 14 days · no card needed"
+        note="Free plan · 14-day Pro trial · No card"
       />
 
       {/* ── Stats Strip ── */}

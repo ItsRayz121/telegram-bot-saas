@@ -11,7 +11,7 @@ import {
   AutoAwesome, Bolt, Campaign, Link as LinkIcon, Telegram, Forum, ArrowForward,
 } from '@mui/icons-material';
 import TelegizerLogo from '../components/TelegizerLogo';
-import StoryHero from '../components/story/StoryHero';
+import StoryHero, { Em } from '../components/story/StoryHero';
 import { TELEGIZER_STORY } from '../components/story/stories';
 import { useNavigate } from 'react-router-dom';
 import usePageMeta from '../hooks/usePageMeta';
@@ -284,7 +284,7 @@ function LivePlatformStats({ proofRef, proofVisible, stats, statsLoading, proofK
               {shown.map((c, i) => (
                 <Grid item xs={6} md={shown.length >= 4 ? 3 : 12 / shown.length} key={c.key}
                   sx={{ borderLeft: { md: i > 0 ? `1px solid ${PALETTE.border1}` : 'none' }, borderTop: { xs: `1px solid ${PALETTE.border1}`, md: 'none' }, '& > div': { px: { md: i === 0 ? 0 : 3 } } }}>
-                  <Stat {...c} visible={proofVisible} loading={statsLoading} />
+                  <Stat target={c.target} label={c.label} sub={c.sub} visible={proofVisible} loading={statsLoading} />
                 </Grid>
               ))}
             </Grid>
@@ -429,18 +429,22 @@ export default function Landing() {
       <StoryHero
         story={TELEGIZER_STORY}
         active="telegram:group"
-        title="What happens to your Telegram group when you look away?"
-        sub="Five minutes is enough for a bot raid. Telegizer removes spam and explicit media, verifies and welcomes real people, answers questions and runs campaigns, under your own bot’s name."
-        subShort="Watch five minutes in a group, without and with Telegizer."
-        primary={{ label: 'Start free forever', to: '/register' }}
+        eyebrow="Telegram group protection and growth"
+        title={<>Raids, scams and spam. <Em>Gone</Em> in under a second.</>}
+        sub="Telegizer verifies new members, answers questions with AI and runs quest campaigns with wallet checks, all under your own bot’s name."
+        primary={{ label: 'Protect my group, free', to: '/register' }}
         secondary={{ label: 'See pricing', to: '/pricing' }}
-        note="Free plan forever · Pro free for 14 days · no card needed"
+        note="Free plan · 14-day Pro trial · No card"
         extra={showLiveLine && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: { xs: 2, sm: 1.5 }, justifyContent: { xs: 'center', sm: 'flex-start' } }}>
             <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: PALETTE.green, flexShrink: 0 }} />
-            <Typography sx={{ ...mono, fontSize: '0.8125rem', color: 'text.secondary' }}>
-              running in {liveGroups.toLocaleString()} groups
-              {showProof('members_protected') && platformStats.total_members ? ` · ${platformStats.total_members.toLocaleString()} members` : ''}
+            {/* Members first: a big member count persuades more than a small group count. */}
+            <Typography sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
+              {showProof('members_protected') && platformStats.total_members ? (
+                <><Box component="span" sx={{ color: 'text.primary', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>Protecting {platformStats.total_members.toLocaleString()} members</Box> across {liveGroups.toLocaleString()} groups</>
+              ) : (
+                <>Running in <Box component="span" sx={{ color: 'text.primary', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>{liveGroups.toLocaleString()} groups</Box></>
+              )}
             </Typography>
           </Box>
         )}

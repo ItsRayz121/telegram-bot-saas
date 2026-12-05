@@ -39,7 +39,7 @@ function useFrame(story, sceneIdx, elapsed) {
   return useMemo(() => {
     let members = story.members;
     // Earlier chapters' member changes carry forward only inside the same act
-    // ("without" and "with" are two versions of the same five minutes).
+    // ("without" and "with" are two versions of the same moment).
     const scene = story.scenes[sceneIdx];
     story.scenes.slice(0, sceneIdx).forEach((s) => {
       if (s.act && s.act !== scene.act) return;
@@ -321,7 +321,7 @@ function StoryCard({ row, skin, story }) {
     case 'cost':
       return (
         <CardShell tone="red" skin={skin}>
-          <Typography sx={{ fontSize: 13, fontWeight: 500, color: '#f3b4b6', mb: 1.25 }}>{row.title || 'Five minutes later'}</Typography>
+          <Typography sx={{ fontSize: 13, fontWeight: 500, color: '#f3b4b6', mb: 1.25 }}>{row.title}</Typography>
           <FigureGrid rows={row.rows} cols={3} color={PALETTE.red} />
         </CardShell>
       );
@@ -560,63 +560,8 @@ export function StoryPlayer({ story }) {
         {story.scenes.map((sc) => <li key={sc.key}>{sc.time}, {sc.title}. {sc.body}</li>)}
       </Box>
 
-      {/* Caption: the chapter's line of narration */}
-      <Box key={scene.key} className={animate ? 'st-cap' : undefined} aria-hidden="true" sx={{
-        minHeight: { xs: 76, sm: 72 }, mb: 1.5,
-        '&.st-cap': { animation: reduced ? 'none' : 'stCap 0.4s ease-out both' },
-        '@keyframes stCap': { from: { opacity: 0, transform: 'translateY(4px)' }, to: { opacity: 1, transform: 'none' } },
-      }}>
-        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.25 }}>
-          <Typography sx={{ ...mono, fontSize: 13, color: scene.tone === 'alarm' ? PALETTE.red : s.accentLt }}>{scene.time}</Typography>
-          <Typography sx={{ fontSize: { xs: 16, sm: 17 }, fontWeight: 500, letterSpacing: '-0.01em' }}>{scene.title}</Typography>
-        </Box>
-        <Typography sx={{ fontSize: { xs: 13.5, sm: 14 }, color: 'text.secondary', lineHeight: 1.5, mt: 0.5, maxWidth: 480 }}>{scene.body}</Typography>
-      </Box>
-
-      {/* The chat window */}
-      <Box
-        aria-hidden="true"
-        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHoverPaused(true); }}
-        onPointerLeave={() => setHoverPaused(false)}
-        sx={{
-          bgcolor: PALETTE.bg2, borderRadius: '16px', overflow: 'hidden',
-          border: `1px solid ${tone.frame}`,
-          boxShadow: `0 24px 64px rgba(0,0,0,0.45), 0 0 0 6px ${tone.glow}`,
-          transition: 'border-color 0.5s ease, box-shadow 0.5s ease',
-        }}
-      >
-        <Header story={story} scene={scene} members={frame.members} startMembers={story.members} />
-        <Box sx={{ position: 'relative' }}>
-        {frame.stamp && !reduced && <Stamp key={frame.stamp.key} stamp={frame.stamp} playing={playing} />}
-        <Box sx={{
-          height: { xs: 340, sm: 440 }, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', gap: 1.5,
-          px: { xs: 1.5, sm: 2.5 }, py: 2, overflow: 'hidden',
-          maskImage: 'linear-gradient(to bottom, transparent 0, #000 56px)',
-          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0, #000 56px)',
-          '& > *': { flexShrink: 0 },
-          ...(animate && !reduced ? {
-            '& > .st-row': { animation: 'stIn 0.32s cubic-bezier(0.22,1,0.36,1) both' },
-            '& .st-strike': { animation: 'stStrike 0.3s ease-out both' },
-            '& .st-removed': { animation: 'stFade 0.3s ease-out both' },
-            '& .st-bar': { animation: 'stBar 0.9s cubic-bezier(0.22,1,0.36,1) 0.2s both' },
-            '& .st-step': { animation: 'stIn 0.3s cubic-bezier(0.22,1,0.36,1) both', animationDelay: 'var(--st-delay)' },
-          } : {}),
-          '@keyframes stIn': { from: { opacity: 0, transform: 'translateY(8px)' }, to: { opacity: 1, transform: 'none' } },
-          '@keyframes stStrike': { from: { transform: 'scaleX(0)' }, to: { transform: 'scaleX(1)' } },
-          '@keyframes stFade': { from: { opacity: 0 }, to: { opacity: 1 } },
-          '@keyframes stBar': { from: { transform: 'scaleX(0)' }, to: { transform: 'scaleX(1)' } },
-        }}>
-          {frame.rows.map((row) => (
-            <Box className="st-row" key={row.key}>
-              <Row row={row} removed={row.id ? frame.removed[row.id] : undefined} story={story} />
-            </Box>
-          ))}
-        </Box>
-        </Box>
-      </Box>
-
       {/* Chapter controls */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
         <Box role="group" aria-label="Story chapters" sx={{ display: 'flex', gap: 0.5, flex: 1 }}>
           {story.scenes.map((sc, i) => {
             const fill = i < sceneIdx ? 1 : i === sceneIdx ? progress : 0;
@@ -673,30 +618,106 @@ export function StoryPlayer({ story }) {
           {reduced ? <ArrowForward sx={{ fontSize: 16 }} /> : userPaused ? <PlayArrow sx={{ fontSize: 18 }} /> : <Pause sx={{ fontSize: 18 }} />}
         </Box>
       </Box>
-      <Typography sx={{ ...mono, fontSize: 12, color: 'text.disabled', mt: 1, textAlign: { xs: 'center', md: 'right' } }}>
+      {/* Caption: the chapter's line of narration. Every chapter's caption sits in the same grid cell and
+          only the current one is visible, so the box is always as tall as the longest caption and the chat
+          below never jumps when a caption wraps to one more line. */}
+      <Box aria-hidden="true" sx={{ display: 'grid', mb: 1.5 }}>
+        {story.scenes.map((sc) => {
+          const current = sc.key === scene.key;
+          return (
+            <Box key={current ? `${sc.key}-cur` : sc.key} className={current && animate ? 'st-cap' : undefined} sx={{
+              gridArea: '1 / 1', visibility: current ? 'visible' : 'hidden',
+              '&.st-cap': { animation: reduced ? 'none' : 'stCap 0.4s ease-out both' },
+              '@keyframes stCap': { from: { opacity: 0, transform: 'translateY(4px)' }, to: { opacity: 1, transform: 'none' } },
+            }}>
+              <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.25 }}>
+                <Typography sx={{ ...mono, fontSize: 13, color: sc.tone === 'alarm' ? PALETTE.red : s.accentLt }}>{sc.time}</Typography>
+                <Typography sx={{ fontSize: { xs: 16, sm: 17 }, fontWeight: 500, letterSpacing: '-0.01em' }}>{sc.title}</Typography>
+              </Box>
+              <Typography sx={{ fontSize: { xs: 13.5, sm: 14 }, color: 'text.secondary', lineHeight: 1.5, mt: 0.5, maxWidth: 480 }}>{sc.body}</Typography>
+            </Box>
+          );
+        })}
+      </Box>
+
+      {/* The chat window */}
+      <Box
+        aria-hidden="true"
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHoverPaused(true); }}
+        onPointerLeave={() => setHoverPaused(false)}
+        sx={{
+          bgcolor: PALETTE.bg2, borderRadius: '16px', overflow: 'hidden',
+          border: `1px solid ${tone.frame}`,
+          boxShadow: `0 24px 64px rgba(0,0,0,0.45), 0 0 0 6px ${tone.glow}`,
+          transition: 'border-color 0.5s ease, box-shadow 0.5s ease',
+        }}
+      >
+        <Header story={story} scene={scene} members={frame.members} startMembers={story.members} />
+        <Box sx={{ position: 'relative' }}>
+        {frame.stamp && !reduced && <Stamp key={frame.stamp.key} stamp={frame.stamp} playing={playing} />}
+        <Box sx={{
+          height: { xs: 320, sm: 440 }, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', gap: 1.5,
+          px: { xs: 1.5, sm: 2.5 }, py: 2, overflow: 'hidden',
+          maskImage: 'linear-gradient(to bottom, transparent 0, #000 56px)',
+          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0, #000 56px)',
+          '& > *': { flexShrink: 0 },
+          ...(animate && !reduced ? {
+            '& > .st-row': { animation: 'stIn 0.32s cubic-bezier(0.22,1,0.36,1) both' },
+            '& .st-strike': { animation: 'stStrike 0.3s ease-out both' },
+            '& .st-removed': { animation: 'stFade 0.3s ease-out both' },
+            '& .st-bar': { animation: 'stBar 0.9s cubic-bezier(0.22,1,0.36,1) 0.2s both' },
+            '& .st-step': { animation: 'stIn 0.3s cubic-bezier(0.22,1,0.36,1) both', animationDelay: 'var(--st-delay)' },
+          } : {}),
+          '@keyframes stIn': { from: { opacity: 0, transform: 'translateY(8px)' }, to: { opacity: 1, transform: 'none' } },
+          '@keyframes stStrike': { from: { transform: 'scaleX(0)' }, to: { transform: 'scaleX(1)' } },
+          '@keyframes stFade': { from: { opacity: 0 }, to: { opacity: 1 } },
+          '@keyframes stBar': { from: { transform: 'scaleX(0)' }, to: { transform: 'scaleX(1)' } },
+        }}>
+          {frame.rows.map((row) => (
+            <Box className="st-row" key={row.key}>
+              <Row row={row} removed={row.id ? frame.removed[row.id] : undefined} story={story} />
+            </Box>
+          ))}
+        </Box>
+        </Box>
+      </Box>
+
+      <Typography sx={{ ...mono, fontSize: 11, color: 'text.disabled', mt: 1.25, textAlign: { xs: 'center', md: 'right' } }}>
         Illustrative story, example names and numbers
       </Typography>
     </Box>
   );
 }
 
-// Full hero: switcher, headline, CTAs on the left; the story on the right (stacked on phones).
-export default function StoryHero({ story, active, title, sub, subShort, primary, secondary, note, extra }) {
+// The accented words inside a headline: <Em>gone</Em>.
+// Takes the hero's accent colour (set as --hero-accent on the section), so it always matches the product.
+export function Em({ children }) {
+  return <Box component="span" sx={{ color: 'var(--hero-accent)' }}>{children}</Box>;
+}
+
+// Full hero: switcher, label, headline, CTAs on the left; the story on the right (stacked on phones).
+export default function StoryHero({ story, active, eyebrow, title, sub, subShort, primary, secondary, note, extra }) {
   const navigate = useNavigate();
+  const accent = SKIN[story.skin].accentLt;
   return (
-    <Box component="section" sx={{ overflow: 'hidden' }}>
-      <Container maxWidth="lg" sx={{ px: { xs: 2.5, sm: 4 }, pt: { xs: 4, md: 8 }, pb: { xs: 10, md: 12 }, minHeight: { md: 'calc(100vh - 64px)' }, display: 'flex', alignItems: 'center' }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: { xs: 4, md: 8 }, alignItems: 'center', width: '100%' }}>
+    <Box component="section" sx={{ overflow: 'hidden', '--hero-accent': accent }}>
+      <Container maxWidth="lg" sx={{ px: { xs: 2.5, sm: 4 }, pt: { xs: 3, md: 8 }, pb: { xs: 10, md: 12 }, minHeight: { md: 'calc(100vh - 64px)' }, display: 'flex', alignItems: 'center' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: { xs: 5, md: 8 }, alignItems: 'center', width: '100%' }}>
           <Box>
             <PlatformSwitcher active={active} align="left" />
+            {eyebrow && (
+              <Typography sx={{ fontSize: { xs: '0.8125rem', md: '0.875rem' }, fontWeight: 500, color: 'var(--hero-accent)', mb: { xs: 1.25, md: 2 } }}>
+                {eyebrow}
+              </Typography>
+            )}
             <Typography
               variant="h1"
-              sx={{ fontSize: { xs: '2rem', sm: '3rem', md: '3.5rem' }, fontWeight: 500, lineHeight: 1.05, letterSpacing: '-0.03em', maxWidth: 580, textWrap: 'balance' }}
+              sx={{ fontSize: { xs: '2.25rem', sm: '3rem', md: '3.5rem' }, fontWeight: 500, lineHeight: 1.05, letterSpacing: '-0.03em', maxWidth: 580, textWrap: 'balance' }}
             >
               {title}
             </Typography>
-            {/* Phones get a one-line intro so the story itself starts on the first screen. */}
-            <Typography color="text.secondary" sx={{ display: { xs: subShort ? 'none' : 'block', sm: 'block' }, mt: { xs: 2, md: 3 }, fontSize: { xs: '1rem', md: '1.1875rem' }, lineHeight: 1.6, maxWidth: 520 }}>
+            {/* subShort, when given, replaces the full intro on phones. */}
+            <Typography color="text.secondary" sx={{ display: { xs: subShort ? 'none' : 'block', sm: 'block' }, mt: { xs: 2, md: 3 }, fontSize: { xs: '1rem', md: '1.1875rem' }, lineHeight: 1.6, maxWidth: 520, textWrap: 'pretty' }}>
               {sub}
             </Typography>
             {subShort && (
@@ -704,15 +725,19 @@ export default function StoryHero({ story, active, title, sub, subShort, primary
                 {subShort}
               </Typography>
             )}
-            <Stack direction="row" spacing={1.5} sx={{ mt: { xs: 3, md: 5 }, '& > *': { flex: { xs: 1, sm: 'none' }, whiteSpace: 'nowrap', px: { xs: '12px !important', sm: '24px !important' } }, '& > :first-of-type': { flex: { xs: 1.5, sm: 'none' } } }}>
-              <Button variant="contained" size="large" onClick={() => navigate(primary.to)} endIcon={<ArrowForward />} sx={{ px: { xs: 2, sm: 3 } }}>
+            {/* Phones: one full-width action, pricing as a quiet link. Wider screens: two buttons side by side. */}
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0.5, sm: 1.5 }} alignItems={{ xs: 'stretch', sm: 'center' }} sx={{ mt: { xs: 3, md: 5 } }}>
+              <Button variant="contained" size="large" onClick={() => navigate(primary.to)} endIcon={<ArrowForward />} sx={{ px: 3, whiteSpace: 'nowrap' }}>
                 {primary.label}
               </Button>
-              <Button variant="outlined" size="large" onClick={() => navigate(secondary.to)} sx={{ px: { xs: 2, sm: 3 } }}>
+              <Button variant="outlined" size="large" onClick={() => navigate(secondary.to)} sx={{ display: { xs: 'none', sm: 'inline-flex' }, px: 3, whiteSpace: 'nowrap' }}>
+                {secondary.label}
+              </Button>
+              <Button variant="text" onClick={() => navigate(secondary.to)} sx={{ display: { xs: 'inline-flex', sm: 'none' }, color: 'text.secondary', minHeight: 44 }}>
                 {secondary.label}
               </Button>
             </Stack>
-            <Typography sx={{ ...mono, fontSize: '0.8125rem', color: 'text.disabled', mt: { xs: 2, md: 3 } }}>{note}</Typography>
+            <Typography sx={{ ...mono, fontSize: '0.8125rem', color: 'text.disabled', mt: { xs: 1, sm: 2, md: 3 }, textAlign: { xs: 'center', sm: 'left' }, textWrap: 'balance' }}>{note}</Typography>
             {extra}
           </Box>
           <StoryPlayer story={story} />
