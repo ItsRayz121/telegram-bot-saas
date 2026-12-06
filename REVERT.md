@@ -4164,7 +4164,7 @@ git push origin main
 
 ---
 
-## `(this commit)` — "Group is quiet" DMs capped at 3; digest DMs each person once; "Open Dashboard" → working "Open App"
+## `01e589a` — "Group is quiet" DMs capped at 3; digest DMs each person once; "Open Dashboard" → working "Open App"
 **Date:** 2026-12-06 · **Risk:** low · **Touches:** outgoing DMs (no money, no deletion, no hot path)
 
 ### What changed
@@ -4176,7 +4176,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 01e589a
 git push origin main
 ```
 
