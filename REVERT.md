@@ -4144,7 +4144,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 915ce83
 git push origin main
 ```
 
