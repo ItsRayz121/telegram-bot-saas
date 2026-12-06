@@ -1,7 +1,6 @@
 // Command Management card for Guildizer (Discord). Same table as Telegizer, one card per section:
 // pass `only` (commands this card owns) or `except` (everything the other cards own).
 import React, { useCallback } from 'react';
-import { Typography } from '@mui/material';
 import { toast } from 'react-toastify';
 import guildizerApi from '../../services/guildizerApi';
 import GuildizerCollapsibleCard from './GuildizerCollapsibleCard';
@@ -12,7 +11,7 @@ export const GZ_MOD_COMMANDS = ['/warn', '/warnings', '/removewarning', '/mute',
   '/tempban', '/purge', '/auditlog', '/report'];
 
 export default function GuildizerCommandCard({ id, guildId, only, except = [], accessLabel, sx,
-  description = 'One row per command. Status off turns the command off on this server. The timer starts when the bot\'s reply is sent, and the reply is then deleted by the server (also after a restart). Private replies are never touched.' }) {
+  description = 'Each row is one command. Status off turns the command off on this server. The timer starts when the bot replies; then the reply is deleted (also after a restart). Private replies are never touched.' }) {
   const load = useCallback(() => guildizerApi.get(`/api/guilds/${guildId}/command-table`), [guildId]);
   const save = useCallback((commands) => guildizerApi.put(`/api/guilds/${guildId}/command-table`, { commands }), [guildId]);
   const table = useCommandTable({
@@ -23,8 +22,7 @@ export default function GuildizerCommandCard({ id, guildId, only, except = [], a
   const rows = table.rows.filter((r) => (only ? only.includes(r.command) : !except.includes(r.command)));
   const names = rows.map((r) => r.command);
   return (
-    <GuildizerCollapsibleCard id={id} title="Command management" sx={sx}>
-      <Typography variant="body2" color="text.secondary" mb={2}>{description}</Typography>
+    <GuildizerCollapsibleCard id={id} title="Command management" help={description} sx={sx}>
       <CommandManagementTable
         rows={rows}
         limits={table.limits}

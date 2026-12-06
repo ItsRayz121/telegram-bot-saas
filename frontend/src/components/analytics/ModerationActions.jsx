@@ -31,7 +31,7 @@ export default function ModerationActions({ botId, groupId, userId, username, on
     try {
       await settings.moderateMember(botId, groupId, userId, { action, ...opts });
       toast.success(`${LABELS[action]} applied to ${who}`);
-      onDone?.();
+      onDone?.(action);
     } catch (e) {
       toast.error(e.response?.data?.error || `Failed to ${action}`);
     } finally {

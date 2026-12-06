@@ -30,6 +30,23 @@ _ALLOWED_SETTING_KEYS = {
     "assistant", "command_routing", "warning_escalation",
 }
 
+# Sections that have their own endpoint (PUT .../command-table). The page loads
+# the whole settings object and sends it all back on Save, so these come along
+# as a stale copy. Drop them: a stale copy must never undo the dedicated save,
+# and on the official board it used to fail the whole save as an unknown key.
+_SERVER_MANAGED_KEYS = {"command_table"}
+
+
+def clean_settings_payload(data, current):
+    """Remove server-managed sections and unknown sections the client is only
+    echoing back unchanged. Returns (cleaned, unknown_changed_keys)."""
+    cleaned = {k: v for k, v in (data or {}).items() if k not in _SERVER_MANAGED_KEYS}
+    unknown = set(cleaned) - _ALLOWED_SETTING_KEYS
+    echoed = {k for k in unknown if (current or {}).get(k) == cleaned[k]}
+    for k in echoed:
+        cleaned.pop(k)
+    return cleaned, unknown - echoed
+
 
 def _require_paid(user, feature="This feature"):
     """Return a 403 response tuple if user lacks a valid paid subscription, else None."""
@@ -417,6 +434,7 @@ def update_group_settings(bot_id, group_id):
         data = request.get_json()
         if not data:
             return jsonify({"error": "No data provided"}), 400
+        data = {k: v for k, v in data.items() if k not in _SERVER_MANAGED_KEYS}
         from ..group_access import plan_user
         gated_err = _check_gated_settings(plan_user(user, bot.user_id), data)
         if gated_err:
@@ -803,14 +821,12 @@ def get_custom_bot_forum_topics(bot_id, group_id):
         bot, group, err = _get_bot_and_group(user, bot_id, group_id)
         if err:
             return err
-        from ..models import GroupForumTopic
-        topics = (
-            GroupForumTopic.query
-            .filter_by(telegram_group_id=str(group.telegram_group_id))
-            .order_by(GroupForumTopic.name)
-            .all()
-        )
-        return jsonify({"topics": [t.to_dict() for t in topics]})
+        from ..forum_topics import topics_for
+        try:
+            token = (bot.get_token() or "").strip()
+        except Exception:
+            token = ""
+        return jsonify({"topics": topics_for(db, group, group.telegram_group_id, token)})
     except Exception as e:
         logger.error(f"get_custom_bot_forum_topics error: {e}", exc_info=True)
         return jsonify({"error": str(e)}), 500

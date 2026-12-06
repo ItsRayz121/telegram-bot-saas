@@ -5,7 +5,7 @@ import {
   Grid, CircularProgress, Chip, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Paper, Select, MenuItem,
   FormControl, InputLabel, Pagination, Divider, Dialog, DialogTitle,
-  DialogContent, DialogActions, Tooltip, Alert, Stack,
+  DialogContent, DialogActions, Tooltip, Alert, Stack, FormHelperText,
   useTheme, useMediaQuery,
 } from '@mui/material';
 import {
@@ -56,6 +56,8 @@ import PlanGate from '../components/PlanGate';
 import { UiPrefsProvider, useUiPrefs } from '../context/UiPrefsContext';
 import CollapsibleCard from '../components/CollapsibleCard';
 import CommandManagementTable, { useCommandTable } from '../components/CommandManagementTable';
+import HelpTip from '../components/HelpTip';
+import DurationPicker, { formatDuration } from '../components/DurationPicker';
 import BlockedWordPresets from '../components/BlockedWordPresets';
 import SettingsTransfer from '../components/SettingsTransfer';
 import { TELEGRAM_PACKS } from '../data/blockedWordPacks';
@@ -210,8 +212,7 @@ function CmdTableCard({ id, title, description, table, only, except, sx }) {
   const rows = table.rows.filter((r) => (only ? only.includes(r.command) : !except.includes(r.command)));
   const names = rows.map((r) => r.command);
   return (
-    <CollapsibleCard id={id} title={title} sx={sx}>
-      <Typography variant="body2" color="text.secondary" mb={2}>{description}</Typography>
+    <CollapsibleCard id={id} title={title} help={description} sx={sx}>
       <CommandManagementTable
         rows={rows}
         topics={table.topics}
@@ -231,7 +232,7 @@ function CmdTableCard({ id, title, description, table, only, except, sx }) {
   );
 }
 
-const CMD_HELP = "One row per command. The timer starts when the bot's reply is sent; the command and the reply are then removed together. Status off disables the command in this group. The bot needs the \"Delete messages\" admin right. Who-can-access topic rules only apply to groups with forum topics.";
+const CMD_HELP = "Each row is one command. The timer starts when the bot replies; then the command and the reply are deleted together. Status off turns the command off in this group. The bot needs the \"Delete messages\" admin right. Topic rules only apply to groups with forum topics.";
 
 export default function GroupSettings() {
   return (
@@ -729,6 +730,8 @@ function GroupSettingsInner() {
   useEffect(() => { if (cat === 'analytics' && subTab === warningsSubTabIdx && warningsMode === 'records') fetchWarnings(); }, [cat, subTab, warningsSubTabIdx, fetchWarnings, warningsMode]);
   useEffect(() => { if (cat === 'analytics' && subTab === digestSubTabIdx) fetchDigest(); }, [cat, subTab, digestSubTabIdx, fetchDigest]);
   useEffect(() => { if (cat === 'analytics' && subTab === aiActivitySubTabIdx) fetchAIActivity(); }, [cat, subTab, aiActivitySubTabIdx, fetchAIActivity]);
+  // Also once on load: the AI toggles across the page use it to show "AI connected" or "Add AI key".
+  useEffect(() => { fetchAIActivity(); }, [fetchAIActivity]);
   useEffect(() => {
     if ((cat === 'moderation' && subTab === 2) || (cat === 'analytics' && subTab === digestSubTabIdx) || (cat === 'ai' && subTab === escalationSubTabIdx)) {
       fetchAdmins();
@@ -941,6 +944,24 @@ function GroupSettingsInner() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
+
+  // AI features show one small mark instead of a "requires an API key"
+  // paragraph: a green check when AI works for this group (platform AI on the
+  // plan, or a connected key), otherwise a short "Add AI key" link.
+  const aiReady = aiStatus?.openai_provider === 'connected' || userTier === 'pro' || userTier === 'enterprise';
+  const aiKeyMark = () => (aiReady ? (
+    <Tooltip title={aiStatus?.openai_provider === 'connected' ? 'AI connected' : 'Platform AI is included in your plan'}>
+      <CheckCircle aria-label="AI connected" sx={{ fontSize: 18, color: 'success.main', ml: 0.75 }} />
+    </Tooltip>
+  ) : (
+    <Button
+      size="small"
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); goToTarget(aiStatusTargets['OpenAI Provider']); }}
+      sx={{ ml: 0.5, minWidth: 0, py: 0, textTransform: 'none', whiteSpace: 'nowrap' }}
+    >
+      Add AI key
+    </Button>
+  ));
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
@@ -1191,12 +1212,13 @@ function GroupSettingsInner() {
                   </Grid>
                 </Grid>
 
-                <TextField
-                  fullWidth size="small" type="number" sx={{ mt: 2 }}
-                  label="Approval timeout (minutes)"
+                <DurationPicker
+                  size="small" sx={{ mt: 2 }} unit="minutes"
+                  label="Approval timeout"
+                  zeroLabel="No limit (stays muted until you act)"
                   value={bp.approval_timeout_minutes ?? 60}
-                  onChange={(e) => updateSetting('bot_policy.approval_timeout_minutes', Math.max(0, parseInt(e.target.value || '0', 10)))}
-                  helperText="The bot stays muted the whole time. 0 disables the timer (stays muted until you act)."
+                  onChange={(v) => updateSetting('bot_policy.approval_timeout_minutes', v)}
+                  helperText="The bot stays muted the whole time."
                 />
 
                 <FormControlLabel sx={{ mt: 1 }}
@@ -1268,11 +1290,11 @@ function GroupSettingsInner() {
                     />
                   </Grid>
                   <Grid item xs={12} sm={6}>
-                    <TextField
-                      fullWidth size="small" type="number"
-                      label="Detection window (seconds)"
+                    <DurationPicker
+                      size="small" label="Detection window" min={5}
+                      presets={[5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]}
                       value={rg.window_seconds ?? 60}
-                      onChange={(e) => updateSetting('raid_guard.window_seconds', Math.max(5, parseInt(e.target.value || '0', 10)))}
+                      onChange={(v) => updateSetting('raid_guard.window_seconds', v)}
                     />
                   </Grid>
                   <Grid item xs={12} sm={6}>
@@ -1320,13 +1342,12 @@ function GroupSettingsInner() {
                 />
 
                 {rg.notify !== false && (
-                  <TextField
-                    sx={{ mt: 1, maxWidth: 360 }}
-                    fullWidth size="small" type="number"
-                    label="Auto-delete the alert after (seconds)"
+                  <DurationPicker
+                    sx={{ mt: 1, maxWidth: 360 }} size="small"
+                    label="Delete the alert after"
+                    zeroLabel="Never (keep it in the chat)"
                     value={rg.notice_auto_delete_seconds ?? 0}
-                    onChange={(e) => updateSetting('raid_guard.notice_auto_delete_seconds', Math.max(0, parseInt(e.target.value || '0', 10)))}
-                    helperText="0 = keep the alert in the chat. e.g. 30 or 60 removes it after that many seconds."
+                    onChange={(v) => updateSetting('raid_guard.notice_auto_delete_seconds', v)}
                   />
                 )}
 
@@ -1840,9 +1861,9 @@ function GroupSettingsInner() {
                   <Grid item xs={12} sm={4}>
                     {/* #2 — duration only applies to Mute. Ban is permanent; Kick has no duration. */}
                     {(mod.warning_action || 'ban') === 'mute' ? (
-                      <TextField fullWidth type="number" label="Mute Duration (minutes)"
+                      <DurationPicker unit="minutes" label="Mute duration"
                         value={mod.mute_duration_minutes || 60}
-                        onChange={(e) => updateSetting('moderation.mute_duration_minutes', parseInt(e.target.value))} />
+                        onChange={(v) => updateSetting('moderation.mute_duration_minutes', v)} />
                     ) : (
                       <TextField fullWidth disabled
                         label={(mod.warning_action || 'ban') === 'ban' ? 'Ban' : 'Kick'}
@@ -1884,13 +1905,20 @@ function GroupSettingsInner() {
                       onChange={(e) => updateSetting('warning_escalation.warning_threshold', parseInt(e.target.value))} />
                   </Grid>
                   <Grid item xs={12} sm={3}>
-                    <TextField fullWidth type="number" label="Time window (hours)"
-                      value={we.time_window_hours ?? 24}
-                      helperText="Blank = all-time"
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        updateSetting('warning_escalation.time_window_hours', v === '' ? null : parseInt(v));
-                      }} />
+                    <FormControl fullWidth>
+                      <InputLabel>Time window</InputLabel>
+                      <Select
+                        label="Time window"
+                        value={we.time_window_hours === undefined ? 24 : (we.time_window_hours ? Number(we.time_window_hours) : 'all')}
+                        onChange={(e) => updateSetting('warning_escalation.time_window_hours', e.target.value === 'all' ? null : Number(e.target.value))}
+                      >
+                        {[...new Set([1, 6, 12, 24, 48, 72, 168, 720, ...(we.time_window_hours ? [Number(we.time_window_hours)] : [])])]
+                          .sort((a, b) => a - b)
+                          .map((h) => <MenuItem key={h} value={h}>{formatDuration(h * 3600)}</MenuItem>)}
+                        <MenuItem value="all">All time</MenuItem>
+                      </Select>
+                      <FormHelperText>Warnings counted in this window</FormHelperText>
+                    </FormControl>
                   </Grid>
                   <Grid item xs={12} sm={3}>
                     <FormControl fullWidth>
@@ -1905,11 +1933,11 @@ function GroupSettingsInner() {
                     </FormControl>
                   </Grid>
                   <Grid item xs={12} sm={3}>
-                    <TextField fullWidth type="number" label="Mute duration (minutes)"
+                    <DurationPicker unit="minutes" label="Mute duration"
                       disabled={(we.action_type || 'mute') !== 'mute'}
                       value={we.mute_duration_minutes ?? 60}
                       helperText={(we.action_type || 'mute') === 'mute' ? 'Used for Mute' : 'Mute only'}
-                      onChange={(e) => updateSetting('warning_escalation.mute_duration_minutes', parseInt(e.target.value))} />
+                      onChange={(v) => updateSetting('warning_escalation.mute_duration_minutes', v)} />
                   </Grid>
                 </Grid>
             </CollapsibleCard>
@@ -2058,11 +2086,13 @@ function GroupSettingsInner() {
                   ))}
                 </Grid>
                 <Divider sx={{ my: 2 }} />
-                <Typography variant="subtitle2" mb={0.5}>Command messages &amp; replies</Typography>
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  Per command: delete the member's command, the bot's reply, or both, after the time you set.
-                  XP/roles, verification, moderation, AI and invite commands are managed in their own sections.
-                </Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+                  <Typography variant="subtitle2">Command messages &amp; replies</Typography>
+                  <HelpTip title="Command messages & replies">
+                    Per command: delete the member's command, the bot's reply, or both, after the time you set.
+                    XP/roles, verification, moderation, AI and invite commands are managed in their own sections.
+                  </HelpTip>
+                </Box>
                 <CommandManagementTable
                   rows={cmdTable.rows.filter((r) => !SECTIONED_COMMANDS.includes(r.command))}
                   topics={cmdTable.topics}
@@ -2086,16 +2116,14 @@ function GroupSettingsInner() {
                 </Typography>
                 <Grid container spacing={2}>
                   <Grid item xs={12} sm={6}>
-                    <TextField fullWidth type="number" label="Delete Warn Messages After (seconds, 0=never)"
-                      inputProps={{ min: 0 }}
+                    <DurationPicker label="Delete warn messages after" zeroLabel="Never"
                       value={mod.auto_delete_warn_seconds ?? 0}
-                      onChange={(e) => updateSetting('moderation.auto_delete_warn_seconds', parseInt(e.target.value) || 0)} />
+                      onChange={(v) => updateSetting('moderation.auto_delete_warn_seconds', v)} />
                   </Grid>
                   <Grid item xs={12} sm={6}>
-                    <TextField fullWidth type="number" label="Delete Action Messages After (seconds, 0=never)"
-                      inputProps={{ min: 0 }}
+                    <DurationPicker label="Delete action messages after" zeroLabel="Never"
                       value={mod.auto_delete_action_seconds ?? 0}
-                      onChange={(e) => updateSetting('moderation.auto_delete_action_seconds', parseInt(e.target.value) || 0)} />
+                      onChange={(v) => updateSetting('moderation.auto_delete_action_seconds', v)} />
                   </Grid>
                 </Grid>
             </CollapsibleCard>
@@ -2250,9 +2278,10 @@ function GroupSettingsInner() {
                   </FormControl>
                 </Grid>
                 <Grid item xs={12} sm={6}>
-                  <TextField fullWidth type="number" label="Timeout (seconds)"
+                  <DurationPicker label="Time to verify"
+                    presets={[30, 60, 90, 120, 180, 300, 600, 900, 1800, 3600]}
                     value={v.timeout_seconds || 60}
-                    onChange={(e) => updateSetting('verification.timeout_seconds', parseInt(e.target.value))} />
+                    onChange={(val) => updateSetting('verification.timeout_seconds', val)} />
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <FormControl fullWidth>
@@ -2381,11 +2410,19 @@ function GroupSettingsInner() {
                   label="Send welcome message to new members"
                 />
                 <Divider sx={{ my: 2 }} />
-                <FormControlLabel
-                  control={<Switch checked={!!w.ai_welcome_enabled}
-                    onChange={(e) => updateSetting('welcome.ai_welcome_enabled', e.target.checked)} />}
-                  label={<Box sx={{ display: 'flex', alignItems: 'center' }}>AI-generated welcome messages (requires OpenAI API key)<ProBadge /></Box>}
-                />
+                <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 0.5 }}>
+                  <FormControlLabel
+                    control={<Switch checked={!!w.ai_welcome_enabled}
+                      onChange={(e) => updateSetting('welcome.ai_welcome_enabled', e.target.checked)} />}
+                    label={<Box component="span" sx={{ display: 'inline-flex', alignItems: 'center' }}>AI-written welcome messages<ProBadge /></Box>}
+                    sx={{ mr: 0 }}
+                  />
+                  <HelpTip title="AI welcome messages">
+                    The bot writes a fresh welcome for each new member, so there is no fixed text to preview.
+                    It uses the platform AI on Pro and Enterprise, or your own key from AI &amp; Integrations → Knowledge Base.
+                  </HelpTip>
+                  {aiKeyMark()}
+                </Box>
                 {!w.ai_welcome_enabled && (
                   <TextField fullWidth multiline rows={4} label="Welcome message" sx={{ mt: 2, mb: 2 }}
                     value={w.message || ''}
@@ -2402,25 +2439,13 @@ function GroupSettingsInner() {
                       destination={`${groupDisplayName || 'Your group'} · when a new member joins${w.delete_after_seconds ? ` · deleted after ${w.delete_after_seconds}s` : ''}`} />
                   </PreviewPanel>
                 )}
-                {w.ai_welcome_enabled && (
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    AI welcome text is written when each member joins, so there is no fixed text to preview.
-                  </Typography>
-                )}
-                {w.ai_welcome_enabled && (
-                  <Alert severity="info" sx={{ mt: 2, mb: 2 }}>
-                    {settingsData?.workspace_ai_key_set
-                      ? 'AI welcome messages are active using the Telegizer platform AI. You can add your own OpenAI key in AI & Integrations if preferred.'
-                      : 'AI welcome messages require an OpenAI API key. Add your key in AI & Integrations → Knowledge Base.'}
-                  </Alert>
-                )}
                 {/* mt:1 + the item's 16px padding = 24px clear of the Preview button,
                     so the floating labels never touch it (also at 200% zoom). */}
                 <Grid container spacing={2} sx={{ mt: 1 }}>
                   <Grid item xs={12} sm={6}>
-                    <TextField fullWidth type="number" label="Auto-delete after (seconds, 0 = never)"
+                    <DurationPicker label="Delete welcome after" zeroLabel="Never"
                       value={w.delete_after_seconds || 0}
-                      onChange={(e) => updateSetting('welcome.delete_after_seconds', parseInt(e.target.value))} />
+                      onChange={(v) => updateSetting('welcome.delete_after_seconds', v)} />
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <ForumTopicSelector
@@ -2493,9 +2518,10 @@ function GroupSettingsInner() {
                       onChange={(e) => updateSetting('levels.xp_per_message', parseInt(e.target.value))} />
                   </Grid>
                   <Grid item xs={12} sm={4}>
-                    <TextField fullWidth type="number" label="XP Cooldown (seconds)"
+                    <DurationPicker label="XP cooldown"
+                      presets={[5, 10, 15, 30, 45, 60, 90, 120, 180, 300, 600]}
                       value={l.xp_cooldown_seconds || 60}
-                      onChange={(e) => updateSetting('levels.xp_cooldown_seconds', parseInt(e.target.value))} />
+                      onChange={(v) => updateSetting('levels.xp_cooldown_seconds', v)} />
                   </Grid>
                   <Grid item xs={12} sm={4}>
                     <TextField
@@ -2525,11 +2551,19 @@ function GroupSettingsInner() {
                     />
                   </Grid>
                   <Grid item xs={12}>
-                    <FormControlLabel
-                      control={<Switch checked={!!l.ai_levelup_enabled}
-                        onChange={(e) => updateSetting('levels.ai_levelup_enabled', e.target.checked)} />}
-                      label={<Box sx={{ display: 'flex', alignItems: 'center' }}>AI-generated level-up messages (requires OpenAI API key)<ProBadge /></Box>}
-                    />
+                    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 0.5 }}>
+                      <FormControlLabel
+                        control={<Switch checked={!!l.ai_levelup_enabled}
+                          onChange={(e) => updateSetting('levels.ai_levelup_enabled', e.target.checked)} />}
+                        label={<Box component="span" sx={{ display: 'inline-flex', alignItems: 'center' }}>AI-written level-up messages<ProBadge /></Box>}
+                        sx={{ mr: 0 }}
+                      />
+                      <HelpTip title="AI level-up messages">
+                        The bot writes a short congratulation for each level-up instead of your fixed text.
+                        It uses the platform AI on Pro and Enterprise, or your own key from AI &amp; Integrations → Knowledge Base.
+                      </HelpTip>
+                      {aiKeyMark()}
+                    </Box>
                   </Grid>
                   <Grid item xs={12} sm={4}>
                     <TextField fullWidth type="number" label="XP per Reaction"
@@ -2537,14 +2571,15 @@ function GroupSettingsInner() {
                       onChange={(e) => updateSetting('levels.xp_per_reaction', parseInt(e.target.value))} />
                   </Grid>
                   <Grid item xs={12} sm={4}>
-                    <TextField fullWidth type="number" label="Reaction XP Cooldown (s)"
+                    <DurationPicker label="Reaction XP cooldown" zeroLabel="No cooldown"
+                      presets={[5, 10, 15, 30, 45, 60, 90, 120, 180, 300, 600]}
                       value={l.xp_reaction_cooldown_seconds ?? 30}
-                      onChange={(e) => updateSetting('levels.xp_reaction_cooldown_seconds', parseInt(e.target.value))} />
+                      onChange={(v) => updateSetting('levels.xp_reaction_cooldown_seconds', v)} />
                   </Grid>
                   <Grid item xs={12} sm={4}>
-                    <TextField fullWidth type="number" label="Delete Level-Up Message After (s, 0=never)"
+                    <DurationPicker label="Delete level-up message after" zeroLabel="Never"
                       value={l.delete_levelup_after_seconds ?? 0}
-                      onChange={(e) => updateSetting('levels.delete_levelup_after_seconds', parseInt(e.target.value))} />
+                      onChange={(v) => updateSetting('levels.delete_levelup_after_seconds', v)} />
                   </Grid>
                 </Grid>
             </CollapsibleCard>
@@ -2575,37 +2610,21 @@ function GroupSettingsInner() {
                 </Grid>
             </CollapsibleCard>
 
-            <CollapsibleCard id="tg.members.rank_card_style" title="Rank card style" sx={{ mb: 2 }}>
-                <Grid container spacing={2} alignItems="center">
-                  <Grid item xs={12} sm={4}>
-                    <Typography variant="body2" color="text.secondary" mb={0.5}>Background start</Typography>
-                    <input type="color"
-                      value={(l.rank_card || {}).bg_color_start || '#1a1a2e'}
-                      onChange={(e) => updateSetting('levels.rank_card.bg_color_start', e.target.value)}
-                      style={{ width: '100%', height: 40, borderRadius: 8, border: '1px solid #323338', cursor: 'pointer' }} />
-                  </Grid>
-                  <Grid item xs={12} sm={4}>
-                    <Typography variant="body2" color="text.secondary" mb={0.5}>Background end</Typography>
-                    <input type="color"
-                      value={(l.rank_card || {}).bg_color_end || '#16213e'}
-                      onChange={(e) => updateSetting('levels.rank_card.bg_color_end', e.target.value)}
-                      style={{ width: '100%', height: 40, borderRadius: 8, border: '1px solid #323338', cursor: 'pointer' }} />
-                  </Grid>
-                  <Grid item xs={12} sm={4}>
-                    <Typography variant="body2" color="text.secondary" mb={0.5}>Accent color</Typography>
-                    <input type="color"
-                      value={(l.rank_card || {}).accent_color || '#2196f3'}
-                      onChange={(e) => updateSetting('levels.rank_card.accent_color', e.target.value)}
-                      style={{ width: '100%', height: 40, borderRadius: 8, border: '1px solid #323338', cursor: 'pointer' }} />
-                  </Grid>
-                </Grid>
+            <CollapsibleCard id="tg.members.rank_card_style" title="Rank card style" sx={{ mb: 2 }}
+              help="/rank replies with an image card showing the member's photo, level, rank and XP progress. The accent color is used for the progress bar and highlights.">
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, maxWidth: 360 }}>
+                  <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>Accent color</Typography>
+                  <input type="color" aria-label="Rank card accent color"
+                    value={(l.rank_card || {}).accent_color || '#2563eb'}
+                    onChange={(e) => updateSetting('levels.rank_card.accent_color', e.target.value)}
+                    style={{ width: '100%', height: 40, borderRadius: 8, border: '1px solid #323338', cursor: 'pointer' }} />
+                </Box>
             </CollapsibleCard>
 
             <CollapsibleCard id="tg.members.roles" title="Roles">
                 <Typography variant="body2" color="text.secondary" mb={2}>
-                  Members are automatically assigned a role when they reach the specified level. Use <code>/roles</code> in Telegram to display the list.
+                  Members get a role when they reach its level. /roles shows the list in Telegram.
                 </Typography>
-                <Divider sx={{ mb: 2 }} />
                 {(l.roles || []).map((role, idx) => (
                   <Box key={idx} sx={{ display: 'flex', gap: 2, mb: 1.5, alignItems: 'center' }}>
                     <TextField size="small" type="number" label="From level" sx={{ width: 110 }}
@@ -2640,12 +2659,7 @@ function GroupSettingsInner() {
                 </Button>
             </CollapsibleCard>
 
-            <CollapsibleCard id="tg.members.command_management" title="Command management" sx={{ mt: 2 }}>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                One row per command. The timer starts when the bot's reply is sent; the command and the reply are then
-                removed together. The bot needs the &quot;Delete messages&quot; admin right. Who-can-access topic rules only
-                apply to groups with forum topics.
-              </Typography>
+            <CollapsibleCard id="tg.members.command_management" title="Command management" help={CMD_HELP} sx={{ mt: 2 }}>
               <CommandManagementTable
                 rows={cmdTable.rows.filter((r) => XP_ROLE_COMMANDS.includes(r.command))}
                 topics={cmdTable.topics}
@@ -3138,9 +3152,9 @@ function GroupSettingsInner() {
             period={auditPeriod} onPeriod={(p) => { setAuditPeriod(p); setAuditPage(1); }}
             search={auditSearch} onSearch={(v) => { setAuditSearch(v); setAuditPage(1); }}
             actionType={auditAction} onActionType={(v) => { setAuditAction(v); setAuditPage(1); }}
-            renderActions={(uid, uname) => (
+            renderActions={(uid, uname, onActed) => (
               <ModerationActions botId={botId} groupId={groupId} userId={uid} username={uname}
-                onDone={() => { bumpInsights(); fetchAuditLogs(auditPage); }} />
+                onDone={(action) => { onActed?.(action); fetchAuditLogs(auditPage); }} />
             )}
           >
           <>
@@ -3719,28 +3733,26 @@ function GroupSettingsInner() {
               {isOfficial && (
                 <Card sx={{ mb: 2, border: '1px solid', borderColor: settingsData?.assistant?.ai_digest_enabled ? 'secondary.main' : 'divider', bgcolor: settingsData?.assistant?.ai_digest_enabled ? 'rgba(79,179,165,0.06)' : 'transparent' }}>
                   <CardContent>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                      <Box>
-                        <Typography variant="subtitle1" fontWeight={600}>AI Summary (Beta)</Typography>
-                        <Typography variant="body2" color="text.secondary" mt={0.5}>
-                          Append an AI-generated plain-English summary to your digest.
-                          Uses your group's AI API key — <strong>zero cost to you</strong>.
-                        </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <Typography variant="subtitle1" fontWeight={600}>AI summary</Typography>
+                          <Chip size="small" label="Beta" variant="outlined" sx={{ ml: 1, height: 20, fontSize: '0.7rem' }} />
+                          <HelpTip title="AI summary">
+                            Adds a short plain-English summary to each digest. To write it, messages from the last
+                            48 hours are kept and sent to the AI provider in use: the platform AI on your plan, or
+                            your own key from AI &amp; Integrations → Knowledge Base.
+                          </HelpTip>
+                          {aiKeyMark()}
+                        </Box>
+                        <Typography variant="body2" color="text.secondary">A short summary at the end of each digest.</Typography>
                       </Box>
                       <Switch
                         checked={!!(settingsData?.assistant?.ai_digest_enabled)}
                         onChange={(e) => updateSetting('assistant.ai_digest_enabled', e.target.checked)}
+                        inputProps={{ 'aria-label': 'AI summary' }}
                       />
                     </Box>
-
-                    {settingsData?.assistant?.ai_digest_enabled && (
-                      <Alert severity="info" sx={{ mt: 1.5, fontSize: '0.82rem' }}>
-                        <strong>Requirements:</strong> You must have an AI API key configured under{' '}
-                        <strong>AI &amp; Integrations → Knowledge Base</strong>. Messages in this group will be
-                        buffered for up to 48 hours for summarization. No message content is sent to our servers —
-                        only to your own API provider.
-                      </Alert>
-                    )}
 
                     {settingsData?.assistant?.ai_digest_enabled && (
                       <Box sx={{ mt: 2 }}>

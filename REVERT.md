@@ -44,6 +44,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `GUILDIZER_FULL_ACCESS_INVITE_ENABLED` | `0` | **Guildizer (Discord API service).** The "Full access (Administrator)" add link asks for the normal limited permissions again, and the dashboard shows a plain "Add" button. Servers that already granted Administrator keep it until their owner removes it. |
 | `GUILDIZER_PRIVACY_DELETE_ENABLED` | `0` | **Guildizer (Discord Bot worker).** Hides the "Delete my data" button on `/privacy`, and a confirm button already on screen answers "paused". `/privacy` still shows the data and links to the contact page. Data already deleted does not come back. |
 | `GUILDIZER_AI_OPTOUT_ENABLED` | `0` | **Guildizer (Discord Bot worker).** Stops checking `/privacy` AI opt-outs: opted-out members get AI replies again. Their choice stays saved and applies again when the switch is back on. |
+| `REPORT_ADMIN_DMS` | `off` | **Telegizer (official and custom bots).** `/report` stops DMing admins. The group notice and the dashboard report still happen. |
+| `OFFICIAL_WEBHOOKS` | `off` | **Telegizer.** Webhook URLs of official-bot groups answer 503 and post nothing. Custom-bot webhooks are not affected. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4127,6 +4129,36 @@ git push origin main
 - Any error reading the opt-out counts as "not opted out", so a database blip can't break message handling.
 - Tests: `tests/test_privacy.py` 7 (summary, AI button label follows the saved choice, delete keeps safety records and other users' data, opt-out toggle and kill switch, opt-out survives a delete, message under 2000 characters, delete button follows the kill switch). Full Guildizer suite: 430 passed.
 - Browser (Chromium) at 375 and 1440 px: `/privacy#guildizer` and `/terms#guildizer` open on the new section, no page errors.
+
+---
+
+## fix: report DMs, settings save, fake forum topics, official webhooks + compact settings UI — 2026-12-06
+**Date:** 2026-12-06 · **Risk:** medium · **Touches:** bot hot path (/report, topic capture), data deletion (fake topic rows)
+
+### What changed
+- `/report` now DMs admins on the official bot (it never did) and honours "Selected admins only" on both bots (custom bots ignored it). Shared code: `backend/report_notify.py`.
+- Main settings Save no longer fails with `Unknown settings keys: ['command_table']`: server-managed sections and unchanged echoes are dropped before saving (`clean_settings_payload` in `routes/settings.py`). A stale `command_table` can no longer overwrite the Command management save on custom bots either.
+- Bots only record forum topics from real forum messages. Before, every reply in a normal group was saved as "Topic 12345". When a topic picker loads for a group that Telegram says is not a forum, its stored fake topics are **deleted** (`group_forum_topics` rows, and auto-named "Topic N" entries in `settings.command_routing.topics`). `backend/forum_topics.py`.
+- Webhook URLs of official-bot groups now post through @telegizer_bot (they always answered 404).
+- Official `/rank` card uses the group's accent color. Frontend: "?" help tips instead of paragraphs, time pickers instead of typed seconds/minutes, command table as cards on phones, audit log status chips, scheduler as cards.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Old report, save, topic, webhook and UI behaviour.
+- ⚠️ Deleted fake topic rows do **not** come back (they were reply threads, not topics; the bot would start re-adding them after a revert).
+- ⚠️ Report DMs and webhook messages already sent stay sent.
+
+### Kill switch (if any)
+`REPORT_ADMIN_DMS=off` (report DMs), `OFFICIAL_WEBHOOKS=off` (official webhooks). The topic cleanup has no switch: it only runs when Telegram's getChat says `is_forum: false`, and does nothing if Telegram can't be reached.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_dec_fixes.py`: echo dropping, unknown keys still rejected, all/selected/kill-switch DMs, one DM batch per reporter per minute, forum vs non-forum vs Telegram-unreachable topic handling, only a "forum" answer is cached (a "not a forum" answer is always re-checked before deleting), a second bot's leftover "Topic N" entries are cleaned, webhook template rendering.
+- Command table and scheduler frontend tests updated and passing.
 
 ---
 

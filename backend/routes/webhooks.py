@@ -23,7 +23,7 @@ def _get_group(user, bot_id, group_id):
     return get_legacy_bot_group(user.id, bot_id, group_id)
 
 
-def _verify_webhook_signature(hook: WebhookIntegration, raw_body: bytes) -> bool:
+def _verify_webhook_signature(hook, raw_body: bytes) -> bool:
     """Return True if the request carries a valid HMAC-SHA256 signature.
 
     Signature header: X-Telegizer-Signature: sha256=<hex>
@@ -32,7 +32,8 @@ def _verify_webhook_signature(hook: WebhookIntegration, raw_body: bytes) -> bool
     the signature check is skipped and the URL token alone is accepted.
     Callers should be prompted to rotate and enable signing.
     """
-    if not hook.signing_secret:
+    secret = getattr(hook, "signing_secret", None)
+    if not secret:
         return True  # legacy hook — no signing configured yet
 
     provided = request.headers.get("X-Telegizer-Signature", "")
@@ -40,7 +41,7 @@ def _verify_webhook_signature(hook: WebhookIntegration, raw_body: bytes) -> bool
         return False
 
     expected = "sha256=" + hmac.new(
-        hook.signing_secret.encode("utf-8"),
+        secret.encode("utf-8"),
         raw_body,
         hashlib.sha256,
     ).hexdigest()
@@ -182,12 +183,80 @@ def delete_webhook(bot_id, group_id, hook_id):
 
 
 # Public trigger endpoint — authenticated by URL token + optional HMAC signature
+def _parse_payload(raw_body):
+    import json
+    try:
+        data = json.loads(raw_body) if raw_body else {}
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _render(hook, payload_data):
+    """Fill the template: {name}, {payload} (every key as a line) and {any_key}."""
+    payload_str = "\n".join(f"*{k}:* {v}" for k, v in payload_data.items()) if payload_data else ""
+    message = hook.message_template.replace("{name}", hook.name).replace("{payload}", payload_str)
+    for k, v in payload_data.items():
+        message = message.replace(f"{{{k}}}", str(v))
+    return message
+
+
+def _trigger_official_webhook(token):
+    """Webhook of an official-bot (@telegizer_bot) group: post through the official bot.
+
+    Kill switch: OFFICIAL_WEBHOOKS=off makes these URLs answer 503 and send nothing.
+    """
+    import os
+    import requests as _rq
+    from ..config import Config
+    from ..models import OfficialWebhookIntegration
+
+    hook = OfficialWebhookIntegration.query.filter_by(webhook_token=token, is_active=True).first()
+    if not hook:
+        return jsonify({"error": "Webhook not found"}), 404
+    if os.getenv("OFFICIAL_WEBHOOKS", "on").strip().lower() in ("off", "0", "false", "no"):
+        return jsonify({"error": "Webhooks are paused"}), 503
+    bot_token = (Config.TELEGRAM_BOT_TOKEN or "").strip()
+    if not bot_token:
+        return jsonify({"error": "Bot not active"}), 400
+
+    # Same check as custom-bot hooks. Official hooks have no signing secret
+    # column yet, so today this passes and the URL token is the credential.
+    raw_body = request.get_data()
+    if not _verify_webhook_signature(hook, raw_body):
+        logger.warning("Official webhook %s rejected: invalid X-Telegizer-Signature", hook.id)
+        return jsonify({"error": "Invalid signature"}), 403
+
+    message = _render(hook, _parse_payload(raw_body))[:4096]
+    if not message.strip():
+        return jsonify({"error": "Nothing to send: the message is empty"}), 400
+
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    body = {"chat_id": hook.telegram_group_id, "text": message, "parse_mode": "Markdown",
+            "disable_web_page_preview": True}
+    try:
+        r = _rq.post(url, json=body, timeout=10).json()
+        if not r.get("ok") and "parse" in (r.get("description") or "").lower():
+            # Text that is not valid Markdown (e.g. a lone underscore): send it plain.
+            body.pop("parse_mode")
+            r = _rq.post(url, json=body, timeout=10).json()
+    except Exception as e:
+        logger.error("Official webhook %s send error: %s", hook.id, e)
+        return jsonify({"error": "Could not reach Telegram"}), 502
+    if not r.get("ok"):
+        logger.warning("Official webhook %s rejected by Telegram: %s", hook.id, r.get("description"))
+        return jsonify({"error": r.get("description") or "Telegram refused the message"}), 502
+    return jsonify({"success": True, "message": "Webhook triggered"})
+
+
 @webhooks_bp.route("/webhooks/<string:token>/trigger", methods=["POST"])
 @rate_limit(requests_per_minute=60)
 def trigger_webhook(token):
     hook = WebhookIntegration.query.filter_by(webhook_token=token, is_active=True).first()
     if not hook:
-        return jsonify({"error": "Webhook not found"}), 404
+        # Official-bot groups keep their webhooks in a separate table. This used
+        # to return 404 for them, so no official webhook could ever fire.
+        return _trigger_official_webhook(token)
 
     # Verify HMAC signature before reading body content
     raw_body = request.get_data()
@@ -203,19 +272,7 @@ def trigger_webhook(token):
     if not bot or not bot.is_active:
         return jsonify({"error": "Bot not active"}), 400
 
-    try:
-        import json
-        payload_data = json.loads(raw_body) if raw_body else {}
-        if not isinstance(payload_data, dict):
-            payload_data = {}
-    except Exception:
-        payload_data = {}
-
-    payload_str = "\n".join(f"*{k}:* {v}" for k, v in payload_data.items()) if payload_data else ""
-
-    message = hook.message_template.replace("{name}", hook.name).replace("{payload}", payload_str)
-    for k, v in payload_data.items():
-        message = message.replace(f"{{{k}}}", str(v))
+    message = _render(hook, _parse_payload(raw_body))
 
     from ..app import bot_manager
     instance = bot_manager.active_bots.get(bot.id)

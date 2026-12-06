@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import {
   Box, Card, CardContent, Typography, Button, TextField, Grid,
   Switch, Dialog, DialogTitle, DialogContent,
-  DialogActions, IconButton, Chip, Alert, Tooltip, Collapse,
+  DialogActions, IconButton, Chip, Tooltip, Collapse,
   Divider,
 } from '@mui/material';
 import { Add, Delete, Edit, ContentCopy, ExpandMore, ExpandLess, Webhook } from '@mui/icons-material';
 import { toast } from 'react-toastify';
+import HelpTip from './HelpTip';
 import { webhooks } from '../services/api';
 
 const API_BASE = process.env.REACT_APP_API_URL || '';
@@ -66,6 +67,13 @@ export default function WebhookManager({ botId, groupId }) {
     setOpen(true);
   };
 
+  // A ready-to-run example. {price} and {change} show how single JSON keys fill the template.
+  const testCommand = (hook) => [
+    `curl -X POST "${API_BASE || window.location.origin}/api/webhooks/${hook.webhook_token}/trigger" \\`,
+    '  -H "Content-Type: application/json" \\',
+    `  -d '{"coin":"BTC","price":"97,250","change":"+2.4%"}'`,
+  ].join('\n');
+
   const copyUrl = (token) => {
     navigator.clipboard.writeText(`${API_BASE}/api/webhooks/${token}/trigger`);
     toast.success('Webhook URL copied!');
@@ -73,17 +81,19 @@ export default function WebhookManager({ botId, groupId }) {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-        <Typography variant="h6" fontWeight={600}>Webhook integrations</Typography>
-        <Button variant="contained" startIcon={<Add />} onClick={() => { setEditHook(null); setForm({ name: '', description: '', message_template: '📡 *{name}*\n\n{payload}' }); setOpen(true); }}>
-          Add Webhook
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+        <Typography variant="subtitle1" fontWeight={600} noWrap>Your webhooks</Typography>
+        <HelpTip title="Webhooks">
+          Another app (GitHub, a price feed, your own script) sends a POST with a JSON body to the
+          webhook URL, and the bot posts a message in this group. In the template, {'{name}'} is the
+          webhook's name, {'{payload}'} lists every JSON field, and {'{any_key}'} inserts one field.
+        </HelpTip>
+        <Box sx={{ flex: 1 }} />
+        <Button variant="contained" sx={{ whiteSpace: 'nowrap', flexShrink: 0 }} startIcon={<Add />} onClick={() => { setEditHook(null); setForm({ name: '', description: '', message_template: '📡 *{name}*\n\n{payload}' }); setOpen(true); }}>
+          Add webhook
         </Button>
       </Box>
 
-      <Alert severity="info" sx={{ mb: 2 }}>
-        Webhooks let external services (GitHub, price feeds, custom scripts) send messages to your group. Send a POST request with JSON body to the webhook URL.
-        Template variables: <strong>{'{name}'}</strong>, <strong>{'{payload}'}</strong>, or any JSON key from the POST body.
-      </Alert>
 
       {hookList.length === 0 ? (
         <Card><CardContent><Typography color="text.secondary" align="center">No webhooks created yet.</Typography></CardContent></Card>
@@ -116,6 +126,23 @@ export default function WebhookManager({ botId, groupId }) {
                   <Typography variant="body2" sx={{ fontFamily: 'monospace', wordBreak: 'break-all', fontSize: 12 }}>
                     {`${API_BASE}/api/webhooks/${hook.webhook_token}/trigger`}
                   </Typography>
+                  <Divider sx={{ my: 1 }} />
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Typography variant="caption" color="text.secondary">Test it (paste in a terminal):</Typography>
+                    <Tooltip title="Copy test command">
+                      <IconButton size="small" aria-label="Copy test command" onClick={() => { navigator.clipboard.writeText(testCommand(hook)); toast.success('Test command copied'); }}>
+                        <ContentCopy fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
+                  <Typography variant="body2" sx={{ fontFamily: 'monospace', wordBreak: 'break-all', fontSize: 12, whiteSpace: 'pre-wrap' }}>
+                    {testCommand(hook)}
+                  </Typography>
+                  {hook.signing_secret !== undefined && hook.signing_secret !== null && (
+                    <Typography variant="caption" color="text.secondary" display="block" mt={0.5}>
+                      This webhook is signed: add an X-Telegizer-Signature header (sha256= + HMAC-SHA256 of the body with the signing secret).
+                    </Typography>
+                  )}
                   <Divider sx={{ my: 1 }} />
                   <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>Message template:</Typography>
                   <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: 12 }}>{hook.message_template}</Typography>

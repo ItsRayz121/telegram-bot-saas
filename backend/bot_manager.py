@@ -1893,7 +1893,6 @@ class BotInstance:
 
         await update.message.reply_text("✅ Report submitted. Admins have been notified.")
 
-        notify_mode = rep_settings.get("notify_admins", "all")
         notification = (
             f"🚨 *New Report*\n"
             f"Reporter: @{reporter.username or reporter.first_name}\n"
@@ -1901,18 +1900,11 @@ class BotInstance:
             f"Reason: {reason}"
         )
         try:
-            if notify_mode == "all":
-                admins = await context.bot.get_chat_administrators(update.effective_chat.id)
-                for admin in admins:
-                    if not admin.user.is_bot:
-                        try:
-                            await context.bot.send_message(
-                                chat_id=admin.user.id,
-                                text=notification,
-                                parse_mode="Markdown",
-                            )
-                        except Exception:
-                            pass
+            # Honours "all" and "selected" (the selected list used to be ignored).
+            from .report_notify import dm_report_admins
+            await dm_report_admins(context.bot, update.effective_chat.id, rep_settings,
+                                   notification, parse_mode="Markdown",
+                                   reporter_id=getattr(update.effective_user, "id", None))
         except Exception as e:
             logger.error(f"Report notification error: {e}")
 
@@ -2615,8 +2607,12 @@ class BotInstance:
 
         # Passively capture forum topics from any message so the dashboard has
         # routing options even if the bot was added after topic creation.
+        # Only real forum topics: in a normal group every reply carries a
+        # message_thread_id too, and those must not show up as "topics".
         thread_id = getattr(update.message, "message_thread_id", None)
-        if thread_id:
+        is_topic = bool(getattr(update.message, "is_topic_message", False)) and bool(
+            getattr(update.effective_chat, "is_forum", False))
+        if thread_id and is_topic:
             changed = _capture_topic(group, thread_id, None)
             if changed:
                 with self.app_context.app_context():

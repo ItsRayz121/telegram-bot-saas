@@ -1152,14 +1152,11 @@ def get_forum_topics(group_id):
     if not tg:
         return jsonify({"error": "Group not found"}), 404
 
-    from ..models import GroupForumTopic
-    topics = (
-        GroupForumTopic.query
-        .filter_by(telegram_group_id=group_id)
-        .order_by(GroupForumTopic.name)
-        .all()
-    )
-    return jsonify({"topics": [t.to_dict() for t in topics]}), 200
+    from ..models import db
+    from ..config import Config
+    from ..forum_topics import topics_for
+    topics = topics_for(db, tg, tg.telegram_group_id, (Config.TELEGRAM_BOT_TOKEN or "").strip())
+    return jsonify({"topics": topics}), 200
 
 
 # ── Official-group Digest ──────────────────────────────────────────────────────

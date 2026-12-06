@@ -23,6 +23,35 @@ const ACTION_COLOR = {
 };
 const actionColor = (a) => ACTION_COLOR[a] || (String(a).includes('ban') ? 'error' : String(a).includes('warn') ? 'warning' : 'default');
 
+// Where a member stands now, from the newest action taken on them.
+const STATUS = {
+  ban: { label: 'Banned', color: 'error' },
+  tempban: { label: 'Temp-banned', color: 'error' },
+  kick: { label: 'Kicked', color: 'error' },
+  mute: { label: 'Muted', color: 'warning' },
+  tempmute: { label: 'Muted', color: 'warning' },
+  warn: { label: 'Warned', color: 'warning' },
+  unban: { label: 'Unbanned', color: 'success' },
+  unmute: { label: 'Unmuted', color: 'success' },
+};
+
+// Newest status-changing action per member across the loaded groups.
+export function memberStatuses(groups) {
+  const out = {};
+  (groups || []).forEach((g) => {
+    if (!g.user_id || !STATUS[g.action]) return;
+    const cur = out[g.user_id];
+    if (!cur || String(g.latest_at) > String(cur.at)) out[g.user_id] = { action: g.action, at: g.latest_at };
+  });
+  return out;
+}
+
+function StatusChip({ action }) {
+  const st = STATUS[action];
+  if (!st) return null;
+  return <Chip size="small" color={st.color} label={st.label} sx={{ fontWeight: 600 }} data-testid="member-status" />;
+}
+
 function actorText(e) {
   if (e.automatic) return `Automatic${e.moderator && !/^automod$/i.test(e.moderator) ? ` (${e.moderator})` : ' (AutoMod)'}`;
   return e.moderator ? `Manual · ${e.moderator}` : 'Manual · moderator not recorded';
@@ -48,7 +77,7 @@ function EventRow({ e, fmt }) {
 }
 
 function GroupCard({ g, ctx }) {
-  const { botId, groupId, isOfficial, days, search, fmt, renderActions } = ctx;
+  const { botId, groupId, isOfficial, days, search, fmt, renderActions, status, onActed } = ctx;
   const [open, setOpen] = useState(false);
   const [extra, setExtra] = useState(null);   // all events once "show all" was used
   const [loadingAll, setLoadingAll] = useState(false);
@@ -78,10 +107,11 @@ function GroupCard({ g, ctx }) {
   return (
     <Paper variant="outlined" sx={{ p: 1.5 }}>
       <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <Box sx={{ minWidth: 0, flex: '1 1 220px' }}>
+        <Box sx={{ minWidth: 0, flex: '1 1 220px', display: 'flex', alignItems: 'center', gap: 1 }}>
           {g.user_id || g.username
             ? <MemberLink member={g} profile={profile} secondary={g.user_id ? `ID ${g.user_id}` : undefined} />
             : <Typography variant="body2" color="text.secondary">No member recorded</Typography>}
+          {status && <StatusChip action={status} />}
         </Box>
         <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center">
           <Chip size="small" color={actionColor(g.action)} label={g.action} />
@@ -105,7 +135,7 @@ function GroupCard({ g, ctx }) {
           {open ? 'Hide events' : `Show ${g.count} event${g.count === 1 ? '' : 's'}`}
         </Button>
         <ProfileButton to={profile} />
-        {g.user_id && renderActions && renderActions(g.user_id, g.username)}
+        {g.user_id && renderActions && renderActions(g.user_id, g.username, (action) => onActed(g.user_id, action))}
       </Box>
       <Collapse in={open} unmountOnExit>
         <Box sx={{ mt: 1 }}>
@@ -138,6 +168,12 @@ export default function AuditLogPanel({
   }, mode === 'grouped');
   const s = summary.data;
   const reset = (fn) => (v) => { setPage(1); fn(v); };
+  // Actions taken from this page show on the member's cards at once. The list is
+  // not reloaded, so cards stay where they are instead of jumping around.
+  const [acted, setActed] = useState({});
+  const onActed = (uid, action) => setActed((m) => ({ ...m, [uid]: action }));
+  const derived = memberStatuses(grouped.data?.groups);
+  const statusOf = (uid) => (uid ? acted[uid] || derived[uid]?.action : null);
 
   return (
     <>
@@ -217,7 +253,10 @@ export default function AuditLogPanel({
             </Typography>
             <Stack spacing={1.25} aria-busy={grouped.loading}>
               {grouped.data.groups.map((g) => (
-                <GroupCard key={g.key} g={g} ctx={{ botId, groupId, isOfficial, days, search: search.trim(), fmt, renderActions }} />
+                <GroupCard key={g.key} g={g} ctx={{
+                  botId, groupId, isOfficial, days, search: search.trim(), fmt, renderActions,
+                  status: statusOf(g.user_id), onActed,
+                }} />
               ))}
             </Stack>
             {grouped.data.pages > 1 && (

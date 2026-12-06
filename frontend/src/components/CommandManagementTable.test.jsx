@@ -24,23 +24,26 @@ afterEach(() => { mounted.splice(0).forEach(([r, el]) => { act(() => r.unmount()
 
 const q = (el, label) => el.querySelector(`[aria-label="${label}"]`);
 // React tracks input values itself; set through the native setter so onChange fires.
-function type(input, value) {
-  const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-  act(() => { set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
+function pick(select, value) {
+  const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+  act(() => { set.call(select, value); select.dispatchEvent(new Event('change', { bubbles: true })); });
 }
+const times = (el) => [...el.querySelectorAll('select')].filter((s) => (s.getAttribute('aria-label') || '').endsWith(' after'));
 const click = (node) => act(() => { node.click(); });
 
 test('shows the approved columns and one independent row per command', () => {
   const { el } = render(<CommandManagementTable rows={rows} limits={limits} onChange={() => {}} onSave={() => {}} />);
   const heads = [...el.querySelectorAll('th')].map((h) => h.textContent.trim());
-  expect(heads).toEqual(['Command', 'Who can access', 'Where', 'Delete command', 'Delete reply', 'Time (seconds)', 'Status']);
-  expect([...el.querySelectorAll('input[type=number]')].map((i) => i.value)).toEqual(['30', '45']);
+  expect(heads).toEqual(['Command', 'Who can access', 'Where', 'Delete command', 'Delete reply', 'Time', 'Status']);
+  expect(times(el).map((i) => i.value)).toEqual(['30', '45']);
+  // A picker, not a typed number: it offers readable presets.
+  expect([...times(el)[0].options].map((o) => o.textContent)).toContain('1m');
 });
 
 test('editing one row reports only that command', () => {
   const onChange = vi.fn();
   const { el } = render(<CommandManagementTable rows={rows} limits={limits} onChange={onChange} onSave={() => {}} />);
-  type(el.querySelectorAll('input[type=number]')[0], '10');
+  pick(times(el)[0], '10');
   expect(onChange).toHaveBeenLastCalledWith('/xp', { seconds: 10, _invalid: false });
   click(q(el, '/rank enabled'));
   expect(onChange).toHaveBeenLastCalledWith('/rank', { enabled: false });
@@ -53,26 +56,49 @@ test('unsaved changes show a sticky save bar, an edited dot, and Discard', () =>
   const onDiscard = vi.fn();
   const edited = [{ ...rows[0], _dirty: true }, rows[1]];
   const { el, rerender } = render(<CommandManagementTable rows={edited} limits={limits} dirty onChange={() => {}} onSave={onSave} onDiscard={onDiscard} />);
-  expect(el.textContent).toContain('You have unsaved command changes');
+  expect(el.textContent).toContain('Unsaved changes');
   expect(el.querySelectorAll('[data-testid="row-dirty"]').length).toBe(1);
   click([...el.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Save'));
   expect(onSave).toHaveBeenCalledTimes(1);
   click([...el.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Discard'));
   expect(onDiscard).toHaveBeenCalledTimes(1);
   rerender(<CommandManagementTable rows={rows} limits={limits} dirty={false} onChange={() => {}} onSave={onSave} onDiscard={onDiscard} />);
-  expect(el.textContent).not.toContain('unsaved command changes');
+  expect(el.textContent).not.toContain('Unsaved changes');
 });
 
-test('invalid seconds are flagged and block saving', () => {
+test('the time picker only offers values inside the limits, and invalid state blocks saving', () => {
   const onChange = vi.fn();
-  const { el, rerender } = render(<CommandManagementTable rows={rows} limits={limits} onChange={onChange} onSave={() => {}} />);
-  type(el.querySelectorAll('input[type=number]')[0], '0');
-  expect(onChange).toHaveBeenLastCalledWith('/xp', { _invalid: true });
+  const tight = { ...limits, min_seconds: 5, max_seconds: 60 };
+  const { el, rerender } = render(<CommandManagementTable rows={rows} limits={tight} onChange={onChange} onSave={() => {}} />);
+  const values = [...times(el)[0].options].map((o) => Number(o.value));
+  expect(Math.min(...values)).toBeGreaterThanOrEqual(5);
+  expect(values.filter((v) => v !== 30 && v !== 45).every((v) => v <= 60)).toBe(true);
   rerender(<CommandManagementTable rows={rows} limits={limits} invalid onChange={onChange} onSave={() => {}} />);
   expect([...el.querySelectorAll('button')].find((b) => b.textContent.includes('Save commands')).disabled).toBe(true);
   expect(validSeconds('0', limits)).toBe(false);
   expect(validSeconds('1.5', limits)).toBe(false);
   expect(validSeconds('86400', limits)).toBe(true);
+});
+
+test('on a phone each command is one card with no table', () => {
+  const orig = window.matchMedia;
+  window.matchMedia = (query) => ({
+    matches: true, media: query, onchange: null,
+    addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; },
+  });
+  try {
+    const onChange = vi.fn();
+    const { el } = render(<CommandManagementTable rows={rows} limits={limits} onChange={onChange} onSave={() => {}} />);
+    expect(el.querySelector('table')).toBeNull();
+    expect(el.textContent).toContain('/xp');
+    expect(el.textContent).toContain('Who can use it');
+    click(q(el, '/rank enabled'));
+    expect(onChange).toHaveBeenLastCalledWith('/rank', { enabled: false });
+    pick(times(el)[1], '60');
+    expect(onChange).toHaveBeenLastCalledWith('/rank', { seconds: 60, _invalid: false });
+  } finally {
+    window.matchMedia = orig;
+  }
 });
 
 test('Discord mode: delete-command is disabled with an explanation, access is read-only', () => {

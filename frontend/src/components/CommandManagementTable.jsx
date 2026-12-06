@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Checkbox, Chip, CircularProgress, FormControlLabel, ListItemText, MenuItem, Select, Stack, Paper, Switch, Table,
-  TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
+  TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import CheckRounded from '@mui/icons-material/CheckRounded';
+import CloseRounded from '@mui/icons-material/CloseRounded';
+import { formatDuration } from './DurationPicker';
 
 // One shared command-management table for Telegizer (Telegram) and Guildizer (Discord):
 //   Command | Who Can Access | Where | Delete Command | Delete Reply | Time (Seconds) | Status
@@ -24,21 +28,30 @@ export function validSeconds(value, limits) {
   return Number.isInteger(n) && n >= (limits?.min_seconds ?? 1) && n <= (limits?.max_seconds ?? 86400);
 }
 
-function SecondsField({ value, limits, onCommit, disabled }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => { setText(String(value)); }, [value]);
-  const ok = validSeconds(text, limits);
+// Common cleanup delays. A saved value outside the list is added so it still shows.
+const TIME_PRESETS = [3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1800, 3600, 7200, 21600, 43200, 86400];
+
+// A native <select>: on a phone it opens the system picker (a scroll wheel on iPhone),
+// so nobody has to type seconds.
+function TimeSelect({ value, limits, onCommit, disabled, command }) {
+  const min = limits?.min_seconds ?? 1;
+  const max = limits?.max_seconds ?? 86400;
+  const opts = [...new Set([...TIME_PRESETS.filter((v) => v >= min && v <= max), Number(value)])]
+    .filter((v) => Number.isFinite(v))
+    .sort((a, b) => a - b);
   return (
     <TextField
-      size="small" type="number" value={text} disabled={disabled} error={!ok}
+      select size="small" value={Number(value)} disabled={disabled}
+      SelectProps={{ native: true }}
       onChange={(e) => {
-        setText(e.target.value);
-        if (validSeconds(e.target.value, limits)) onCommit(Number(e.target.value));
-        else onCommit(null); // invalid: parent blocks Save until fixed
+        const n = Number(e.target.value);
+        onCommit(validSeconds(n, limits) ? n : null);
       }}
-      inputProps={{ min: limits?.min_seconds ?? 1, max: limits?.max_seconds ?? 86400, 'aria-label': 'Time in seconds' }}
-      sx={{ width: '100%', maxWidth: 72, '& input': { py: 0.5, px: 1, fontSize: '0.8rem' } }}
-    />
+      inputProps={{ 'aria-label': `Delete ${command} after` }}
+      sx={{ minWidth: 88, '& select': { py: 0.6, pl: 1, fontSize: '0.8rem' } }}
+    >
+      {opts.map((v) => <option key={v} value={v}>{formatDuration(v, { short: true })}</option>)}
+    </TextField>
   );
 }
 
@@ -60,7 +73,7 @@ function RolesSelect({ row, onChange }) {
       value={roles.length ? roles : ['everyone']}
       onChange={(e) => onChange({ roles: nextRoles(typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value) })}
       renderValue={() => (roles.length
-        ? <Stack direction="row" gap={0.5} flexWrap="wrap">{roles.map((r) => <Chip key={r} size="small" label={ROLE_LABEL[r]} sx={{ height: 20, fontSize: '0.72rem' }} />)}</Stack>
+        ? <Stack direction="row" gap={0.5} flexWrap="wrap">{roles.map((r) => <Chip key={r} size="small" label={ROLE_LABEL[r] || r} sx={{ height: 20, fontSize: '0.72rem' }} />)}</Stack>
         : 'Everyone')}
       inputProps={{ 'aria-label': `Who can use ${row.command}` }}
     >
@@ -109,12 +122,132 @@ function TopicPicker({ row, topics, onChange }) {
   );
 }
 
+function DirtyDot() {
+  return (
+    <Tooltip title="Edited, not saved yet">
+      <Box
+        component="span" aria-label="unsaved change" data-testid="row-dirty"
+        sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: 'warning.main', ml: 0.75, flexShrink: 0 }}
+      />
+    </Tooltip>
+  );
+}
+
+function WhereSelect({ row, onChange, sx }) {
+  return (
+    <Select
+      size="small" value={row.scope} fullWidth sx={{ ...sxSelect, ...sx }}
+      onChange={(e) => onChange({ scope: e.target.value })}
+      inputProps={{ 'aria-label': `Where ${row.command} works` }}
+    >
+      <MenuItem value="all_group">Everywhere</MenuItem>
+      <MenuItem value="specific_topics">Selected topics</MenuItem>
+    </Select>
+  );
+}
+
+// A pill-shaped on/off toggle. A real checkbox sits underneath, so it keeps keyboard,
+// screen-reader and form behaviour; the pill is only how it looks.
+function TogglePill({ checked, disabled, onChange, label, ariaLabel }) {
+  return (
+    <Box
+      component="label"
+      sx={{
+        display: 'inline-flex', alignItems: 'center', gap: 0.5, height: 32, px: 1.25, borderRadius: 999,
+        border: 1, fontSize: '0.8rem', fontWeight: 500, userSelect: 'none', whiteSpace: 'nowrap',
+        cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.45 : 1,
+        borderColor: checked ? 'primary.main' : 'divider',
+        bgcolor: checked ? (t) => `${t.palette.primary.main}1f` : 'transparent',
+        color: checked ? 'primary.main' : 'text.secondary',
+        transition: 'background-color .15s, border-color .15s, color .15s',
+        '&:has(input:focus-visible)': { outline: 2, outlineColor: 'primary.main', outlineOffset: 2 },
+      }}
+    >
+      <input
+        type="checkbox" checked={checked} disabled={disabled} aria-label={ariaLabel}
+        onChange={(e) => onChange(e.target.checked)}
+        style={{ position: 'absolute', opacity: 0, width: 1, height: 1, margin: 0 }}
+      />
+      <Box component="span" aria-hidden sx={{ display: 'flex', '& svg': { fontSize: 16 } }}>
+        {checked ? <CheckRounded /> : <CloseRounded />}
+      </Box>
+      {label}
+    </Box>
+  );
+}
+
+// Phone layout: one compact card per command, nothing cut off, no sideways scroll.
+//   /verify ·                                   [on/off]
+//   [Who: Everyone ▾]        [Where: Everywhere ▾]
+//   Auto-delete after the bot replies
+//   (✓ Command) (✓ Reply)              [10s ▾]
+function CommandCard({ row, accessMode, accessLabel, topics, limits, canDeleteCommand, set }) {
+  const label = { fontSize: '0.72rem', color: 'text.secondary', mb: 0.25, display: 'block' };
+  return (
+    <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, opacity: row.enabled ? 1 : 0.7 }}>
+      <Stack direction="row" alignItems="center" spacing={1}>
+        <Typography sx={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.9rem', whiteSpace: 'nowrap' }}>
+          {row.command}
+        </Typography>
+        {row._dirty && <DirtyDot />}
+        <Box sx={{ flex: 1 }} />
+        <Typography variant="caption" color="text.secondary">{row.enabled ? 'On' : 'Off'}</Typography>
+        <Switch
+          size="small" checked={row.enabled}
+          onChange={(e) => set(row.command, { enabled: e.target.checked })}
+          inputProps={{ 'aria-label': `${row.command} enabled` }}
+        />
+      </Stack>
+      {accessMode === 'topics' ? (
+        <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography component="span" sx={label}>Who can use it</Typography>
+            <RolesSelect row={row} onChange={(patch) => set(row.command, patch)} />
+          </Box>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography component="span" sx={label}>Where</Typography>
+            <WhereSelect row={row} onChange={(patch) => set(row.command, patch)} />
+          </Box>
+        </Stack>
+      ) : (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          Who: {accessLabel ? accessLabel(row) : 'Everyone'}
+        </Typography>
+      )}
+      {accessMode === 'topics' && row.scope === 'specific_topics' && (
+        <Box sx={{ mt: 1 }}><TopicPicker row={row} topics={topics} onChange={(patch) => set(row.command, patch)} /></Box>
+      )}
+      <Typography component="span" sx={{ ...label, mt: 1 }}>Auto-delete after the bot replies</Typography>
+      <Stack direction="row" alignItems="center" flexWrap="wrap" useFlexGap gap={0.75}>
+        <TogglePill
+          label="Command" ariaLabel={`Delete ${row.command} message`}
+          checked={canDeleteCommand && row.delete_command} disabled={!canDeleteCommand}
+          onChange={(v) => set(row.command, { delete_command: v })}
+        />
+        <TogglePill
+          label="Reply" ariaLabel={`Delete ${row.command} reply`}
+          checked={row.delete_reply}
+          onChange={(v) => set(row.command, { delete_reply: v })}
+        />
+        <Box sx={{ flex: 1 }} />
+        <TimeSelect
+          value={row.seconds} limits={limits} command={row.command}
+          disabled={!(row.delete_reply || (canDeleteCommand && row.delete_command))}
+          onCommit={(n) => set(row.command, n === null ? { _invalid: true } : { seconds: n, _invalid: false })}
+        />
+      </Stack>
+    </Paper>
+  );
+}
+
 export default function CommandManagementTable({
   rows, topics = [], limits = {}, accessMode = 'topics', accessLabel, failures = 0,
   onChange, onSave, onDiscard, saving = false, dirty = true, invalid = false, loading = false, error = false, onRetry,
 }) {
   const canDeleteCommand = limits.can_delete_command !== false;
   const set = (command, patch) => onChange(command, patch);
+  const theme = useTheme();
+  const compact = useMediaQuery(theme.breakpoints.down('md'));
 
   if (loading) return <Box sx={{ py: 3, textAlign: 'center' }}><CircularProgress size={22} /></Box>;
 
@@ -125,6 +258,11 @@ export default function CommandManagementTable({
       </Alert>
     );
   }
+
+  const head = { ...HEAD_CELL, whiteSpace: 'nowrap' };
+  const tip = (title) => (
+    <Tooltip title={title}><InfoOutlined sx={{ fontSize: 12, ml: 0.25, verticalAlign: 'middle' }} /></Tooltip>
+  );
 
   return (
     <Box>
@@ -137,146 +275,120 @@ export default function CommandManagementTable({
       {!canDeleteCommand && limits.note && (
         <Alert severity="info" icon={<InfoOutlined fontSize="small" />} sx={{ mb: 1.5 }}>{limits.note}</Alert>
       )}
-      <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
-        <Button variant="contained" size="small" disabled={saving || invalid || !dirty} onClick={onSave}>
-          {saving ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
-          Save commands
-        </Button>
-      </Stack>
-      <TableContainer sx={{ border: 1, borderColor: 'divider', borderRadius: 2, overflowX: 'hidden' }}>
-        <Table size="small" sx={{ width: '100%', tableLayout: 'fixed', '& td': { px: 0.75, py: 0.75, fontSize: '0.8rem' } }}>
-          <colgroup>
-            {accessMode === 'topics' ? (
-              <>
-                <col style={{ width: '13%' }} /><col style={{ width: '19%' }} /><col style={{ width: '17%' }} />
-                <col style={{ width: '12%' }} /><col style={{ width: '11%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} />
-              </>
-            ) : (
-              <>
-                <col style={{ width: '17%' }} /><col style={{ width: '25%' }} /><col style={{ width: '15%' }} />
-                <col style={{ width: '14%' }} /><col style={{ width: '16%' }} /><col style={{ width: '13%' }} />
-              </>
-            )}
-          </colgroup>
-          <TableHead>
-            <TableRow>
-              <TableCell sx={HEAD_CELL}>Command</TableCell>
-              <TableCell sx={HEAD_CELL}>Who can access</TableCell>
-              {accessMode === 'topics' && <TableCell sx={HEAD_CELL}>Where</TableCell>}
-              <TableCell sx={HEAD_CELL} align="center">
-                Delete command
-                <Tooltip title={canDeleteCommand ? "Deletes the member's command message" : 'Not possible on Discord: a slash command is not a message the bot can delete'}>
-                  <InfoOutlined sx={{ fontSize: 12, ml: 0.25, verticalAlign: 'middle' }} />
-                </Tooltip>
-              </TableCell>
-              <TableCell sx={HEAD_CELL} align="center">
-                Delete reply
-                <Tooltip title="Deletes the bot's answer to the command">
-                  <InfoOutlined sx={{ fontSize: 12, ml: 0.25, verticalAlign: 'middle' }} />
-                </Tooltip>
-              </TableCell>
-              <TableCell sx={HEAD_CELL} align="center">
-                Time (seconds)
-                <Tooltip title="Counted from the moment the bot's reply is sent. Both messages are removed together.">
-                  <InfoOutlined sx={{ fontSize: 12, ml: 0.25, verticalAlign: 'middle' }} />
-                </Tooltip>
-              </TableCell>
-              <TableCell sx={HEAD_CELL} align="center">Status</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.map((row) => (
-              <React.Fragment key={row.command}>
-                <TableRow hover sx={{ '& td': { borderBottom: row.scope === 'specific_topics' && accessMode === 'topics' ? 0 : undefined } }}>
-                  <TableCell>
-                    <Typography component="span" sx={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.75rem', wordBreak: 'break-all' }}>
-                      {row.command}
-                    </Typography>
-                    {row._dirty && (
-                      <Tooltip title="Edited, not saved yet">
-                        <Box
-                          component="span" aria-label="unsaved change" data-testid="row-dirty"
-                          sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: 'warning.main', ml: 0.75, verticalAlign: 'middle' }}
-                        />
-                      </Tooltip>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {accessMode === 'topics' ? (
-                      <RolesSelect row={row} onChange={(patch) => set(row.command, patch)} />
-                    ) : (
-                      <Typography variant="body2" color="text.secondary">{accessLabel ? accessLabel(row) : 'Everyone'}</Typography>
-                    )}
-                  </TableCell>
-                  {accessMode === 'topics' && (
-                    <TableCell>
-                      <Select
-                        size="small" value={row.scope} fullWidth sx={sxSelect}
-                        onChange={(e) => set(row.command, { scope: e.target.value })}
-                        inputProps={{ 'aria-label': `Where ${row.command} works` }}
-                      >
-                        <MenuItem value="all_group">Everywhere</MenuItem>
-                        <MenuItem value="specific_topics">Selected topics</MenuItem>
-                      </Select>
+      {!compact && (
+        <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+          <Button variant="contained" size="small" disabled={saving || invalid || !dirty} onClick={onSave}>
+            {saving ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
+            Save commands
+          </Button>
+        </Stack>
+      )}
+      {compact ? (
+        <Stack spacing={1}>
+          {rows.map((row) => (
+            <CommandCard
+              key={row.command} row={row} accessMode={accessMode} accessLabel={accessLabel} topics={topics}
+              limits={limits} canDeleteCommand={canDeleteCommand} set={set}
+            />
+          ))}
+        </Stack>
+      ) : (
+        <TableContainer sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}>
+          <Table size="small" sx={{ width: '100%', '& td': { px: 1, py: 0.75, fontSize: '0.8rem' } }}>
+            <TableHead>
+              <TableRow>
+                <TableCell sx={head}>Command</TableCell>
+                <TableCell sx={{ ...head, minWidth: 140 }}>Who can access</TableCell>
+                {accessMode === 'topics' && <TableCell sx={{ ...head, minWidth: 140 }}>Where</TableCell>}
+                <TableCell sx={head} align="center">
+                  Delete command
+                  {tip(canDeleteCommand ? "Deletes the member's command message" : 'Not possible on Discord: a slash command is not a message the bot can delete')}
+                </TableCell>
+                <TableCell sx={head} align="center">Delete reply{tip("Deletes the bot's answer to the command")}</TableCell>
+                <TableCell sx={head} align="center">
+                  Time{tip("Counted from the moment the bot's reply is sent. Both messages are removed together.")}
+                </TableCell>
+                <TableCell sx={head} align="center">Status</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((row) => (
+                <React.Fragment key={row.command}>
+                  <TableRow hover sx={{ '& td': { borderBottom: row.scope === 'specific_topics' && accessMode === 'topics' ? 0 : undefined } }}>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      <Typography component="span" sx={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.8rem' }}>
+                        {row.command}
+                      </Typography>
+                      {row._dirty && <DirtyDot />}
                     </TableCell>
-                  )}
-                  <TableCell align="center">
-                    <Switch
-                      size="small" checked={canDeleteCommand && row.delete_command}
-                      disabled={!canDeleteCommand}
-                      onChange={(e) => set(row.command, { delete_command: e.target.checked })}
-                      inputProps={{ 'aria-label': `Delete ${row.command} message` }}
-                    />
-                  </TableCell>
-                  <TableCell align="center">
-                    <Switch
-                      size="small" checked={row.delete_reply}
-                      onChange={(e) => set(row.command, { delete_reply: e.target.checked })}
-                      inputProps={{ 'aria-label': `Delete ${row.command} reply` }}
-                    />
-                  </TableCell>
-                  <TableCell align="center">
-                    <SecondsField
-                      value={row.seconds} limits={limits}
-                      disabled={!(row.delete_reply || (canDeleteCommand && row.delete_command))}
-                      onCommit={(n) => set(row.command, n === null ? { _invalid: true } : { seconds: n, _invalid: false })}
-                    />
-                  </TableCell>
-                  <TableCell align="center">
-                    <Switch
-                      size="small" checked={row.enabled}
-                      onChange={(e) => set(row.command, { enabled: e.target.checked })}
-                      inputProps={{ 'aria-label': `${row.command} enabled` }}
-                    />
-                  </TableCell>
-                </TableRow>
-                {accessMode === 'topics' && row.scope === 'specific_topics' && (
-                  <TableRow>
-                    <TableCell colSpan={7} sx={{ pt: 0 }}>
-                      <TopicPicker row={row} topics={topics} onChange={(patch) => set(row.command, patch)} />
+                    <TableCell>
+                      {accessMode === 'topics' ? (
+                        <RolesSelect row={row} onChange={(patch) => set(row.command, patch)} />
+                      ) : (
+                        <Typography variant="body2" color="text.secondary">{accessLabel ? accessLabel(row) : 'Everyone'}</Typography>
+                      )}
+                    </TableCell>
+                    {accessMode === 'topics' && (
+                      <TableCell><WhereSelect row={row} onChange={(patch) => set(row.command, patch)} /></TableCell>
+                    )}
+                    <TableCell align="center">
+                      <Switch
+                        size="small" checked={canDeleteCommand && row.delete_command}
+                        disabled={!canDeleteCommand}
+                        onChange={(e) => set(row.command, { delete_command: e.target.checked })}
+                        inputProps={{ 'aria-label': `Delete ${row.command} message` }}
+                      />
+                    </TableCell>
+                    <TableCell align="center">
+                      <Switch
+                        size="small" checked={row.delete_reply}
+                        onChange={(e) => set(row.command, { delete_reply: e.target.checked })}
+                        inputProps={{ 'aria-label': `Delete ${row.command} reply` }}
+                      />
+                    </TableCell>
+                    <TableCell align="center">
+                      <TimeSelect
+                        value={row.seconds} limits={limits} command={row.command}
+                        disabled={!(row.delete_reply || (canDeleteCommand && row.delete_command))}
+                        onCommit={(n) => set(row.command, n === null ? { _invalid: true } : { seconds: n, _invalid: false })}
+                      />
+                    </TableCell>
+                    <TableCell align="center">
+                      <Switch
+                        size="small" checked={row.enabled}
+                        onChange={(e) => set(row.command, { enabled: e.target.checked })}
+                        inputProps={{ 'aria-label': `${row.command} enabled` }}
+                      />
                     </TableCell>
                   </TableRow>
-                )}
-              </React.Fragment>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+                  {accessMode === 'topics' && row.scope === 'specific_topics' && (
+                    <TableRow>
+                      <TableCell colSpan={7} sx={{ pt: 0 }}>
+                        <TopicPicker row={row} topics={topics} onChange={(patch) => set(row.command, patch)} />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </React.Fragment>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
       {(dirty || saving) && (
         <Paper
           elevation={6}
           sx={{
-            position: 'sticky', bottom: 12, zIndex: 5, mt: 1.5, px: 2, py: 1, borderRadius: 2,
+            position: 'sticky', bottom: 12, zIndex: 5, mt: 1.5, px: 1.5, py: 0.75, borderRadius: 2,
             border: 1, borderColor: 'primary.main',
           }}
         >
-          <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap" useFlexGap>
-            <Typography variant="body2" sx={{ flex: 1, minWidth: 140 }}>
+          <Stack direction="row" alignItems="center" spacing={1}>
+            <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }}>
               {invalid
                 ? <Typography component="span" variant="body2" color="error">
-                    Time must be a whole number between {limits.min_seconds ?? 1} and {limits.max_seconds ?? 86400}.
+                    Pick a time between {formatDuration(limits.min_seconds ?? 1)} and {formatDuration(limits.max_seconds ?? 86400)}.
                   </Typography>
-                : 'You have unsaved command changes'}
+                : 'Unsaved changes'}
             </Typography>
             {onDiscard && (
               <Button size="small" color="inherit" disabled={saving} onClick={onDiscard}>Discard</Button>

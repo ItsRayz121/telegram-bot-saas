@@ -2641,8 +2641,11 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             tg = TelegramGroup.query.filter_by(telegram_group_id=group_id).first()
             if tg:
                 tg.last_activity = datetime.utcnow()
-                # Passively discover forum topics from any message.
-                if thread_id and _capture_topic_official(tg, thread_id, None):
+                # Passively discover forum topics. Only real topic messages: in a
+                # normal group every reply has a message_thread_id as well.
+                is_topic = bool(getattr(message, "is_topic_message", False)) and bool(
+                    getattr(chat, "is_forum", False))
+                if thread_id and is_topic and _capture_topic_official(tg, thread_id, None):
                     flag_modified(tg, "settings")
                 db.session.commit()
     except Exception:
@@ -5640,6 +5643,7 @@ async def _show_rank(update: Update, context: ContextTypes.DEFAULT_TYPE, target_
         target_name = " ".join(x for x in ((_eu.first_name or "").strip(), (_eu.last_name or "").strip()) if x) or target_name
     xp, level, rank, total_members = 0, 1, None, 0
     role_name = ""
+    group_settings = {}
     if flask_app:
         try:
             with flask_app.app_context():
@@ -5660,6 +5664,7 @@ async def _show_rank(update: Update, context: ContextTypes.DEFAULT_TYPE, target_
                     ).filter(OfficialMember.xp > xp).count() + 1
                 tg = TelegramGroup.query.filter_by(telegram_group_id=group_id).first()
                 if tg:
+                    group_settings = dict(tg.settings or {})
                     for r in sorted(
                         (tg.settings or {}).get("levels", {}).get("roles", []),
                         key=lambda x: x.get("level", 0),
@@ -5680,6 +5685,7 @@ async def _show_rank(update: Update, context: ContextTypes.DEFAULT_TYPE, target_
             av_key, av_bytes = await _rc.fetch_avatar(context.bot, target_id)
             snap = _rc.build_snapshot(
                 SimpleNamespace(xp=xp, level=level), rank, total_members, target_name,
+                accent=_rc.accent_from_settings(group_settings),  # "Rank card style" accent, as on custom bots
                 avatar_key=av_key if av_bytes else "", username=target_username,
                 threshold=_xp_for_level, level_fn=_level_from_xp,
             )
@@ -5924,6 +5930,45 @@ async def cmd_report(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     pass
         except Exception as exc:
             _log.debug("[OfficialBot] OfficialReportedMessage save failed: %s", exc)
+
+    # DM the admins chosen under Moderation > Reports (all, or the selected ones).
+    # This step was missing on the official bot, so nobody got a report DM.
+    rep_settings = {}
+    if flask_app:
+        try:
+            with flask_app.app_context():
+                from .models import TelegramGroup
+                tg = TelegramGroup.query.filter_by(telegram_group_id=group_id).first()
+                rep_settings = dict(((tg.settings or {}).get("reports") or {}) if tg else {})
+        except Exception as exc:
+            _log.debug("[OfficialBot] report settings load failed: %s", exc)
+    if rep_settings.get("enabled", True) is False:
+        return
+    try:
+        from html import escape as _esc
+        from .report_notify import dm_report_admins
+        chat = update.effective_chat
+        replied = update.message.reply_to_message
+        link = ""
+        if replied:
+            if chat.username:
+                link = f"https://t.me/{chat.username}/{replied.message_id}"
+            elif str(chat_id).startswith("-100"):
+                link = f"https://t.me/c/{str(chat_id)[4:]}/{replied.message_id}"
+        dm = (
+            f"🚨 <b>New report in {_esc(chat.title or 'your group')}</b>\n"
+            f"Reported: {_esc(str(target_name))} (<code>{target_id}</code>)\n"
+            f"By: {_esc(reporter.first_name or '')} (<code>{reporter.id}</code>)\n"
+            f"Reason: {_esc(reason)}"
+        )
+        if replied and (replied.text or replied.caption):
+            dm += f"\n\n<i>{_esc((replied.text or replied.caption)[:400])}</i>"
+        if link:
+            dm += f'\n\n<a href="{link}">Open the message</a>'
+        await dm_report_admins(context.bot, chat_id, rep_settings, dm, parse_mode=ParseMode.HTML,
+                               reporter_id=getattr(update.effective_user, "id", None))
+    except Exception as exc:
+        _log.warning("[OfficialBot] report admin DMs failed: %s", exc)
 
 
 async def cmd_removewarning(update: Update, context: ContextTypes.DEFAULT_TYPE):

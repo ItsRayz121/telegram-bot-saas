@@ -9,18 +9,22 @@ import {
 import { ExpandMore } from '@mui/icons-material';
 import { useSearchParams } from 'react-router-dom';
 import { useGuildizerUiPrefs } from '../../context/GuildizerUiPrefsContext';
+import HelpTip from '../HelpTip';
 
 /**
  * Guildizer settings card that collapses/expands like the existing accordions,
  * with per-user persisted open/closed state. Isolated copy of Telegizer's
  * CollapsibleCard (same API, Guildizer context).
  *
- * Props: id (required), title, badge, defaultOpen (default false), sx, children.
+ * Props: id (required), title, badge, icon, help (text behind a "?" next to the
+ * title), defaultOpen (default false), sx, children.
  */
 export default function GuildizerCollapsibleCard({
   id,
   title,
   badge = null,
+  icon = null,
+  help = null,
   action = null,
   defaultOpen = false,
   sx,
@@ -53,6 +57,7 @@ export default function GuildizerCollapsibleCard({
         borderColor: focused ? 'primary.main' : 'divider',
         borderRadius: 2,
         overflow: 'hidden',
+        '@supports (overflow: clip)': { overflow: 'clip' },
         // Kill the default MUI accordion divider line + sibling-merge so an
         // expanded card never overlaps or fuses with the card above/below it.
         '&:before': { display: 'none' },
@@ -69,11 +74,13 @@ export default function GuildizerCollapsibleCard({
     >
       <AccordionSummary expandIcon={<ExpandMore />}>
         <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.75, width: '100%', pr: 1 }}>
+          {icon && <Box sx={{ display: 'flex', color: 'primary.main', '& svg': { fontSize: 22 } }}>{icon}</Box>}
           {typeof title === 'string' ? (
             <Typography fontWeight={600}>{title}</Typography>
           ) : (
             title
           )}
+          {help && <HelpTip title={typeof title === 'string' ? title : undefined}>{help}</HelpTip>}
           {badge}
           {action && (
             <Box

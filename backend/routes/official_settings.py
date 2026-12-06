@@ -9,7 +9,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from ..models import db, User, TelegramGroup, TelegramBotStarted, BotEvent, OfficialMember, OfficialWarning, OfficialScheduledMessage, OfficialPoll
 from ..middleware.rate_limit import rate_limit
-from .settings import _check_gated_settings, _deep_merge, _ALLOWED_SETTING_KEYS, plan_import
+from .settings import _check_gated_settings, _deep_merge, plan_import, clean_settings_payload
 from .. import settings_transfer as st
 from ..config import Config
 
@@ -114,7 +114,7 @@ def update_official_settings(group_id):
         data = request.get_json()
         if not data:
             return jsonify({"error": "No data provided"}), 400
-        unknown = set(data.keys()) - _ALLOWED_SETTING_KEYS
+        data, unknown = clean_settings_payload(data, tg.settings or {})
         if unknown:
             return jsonify({"error": f"Unknown settings keys: {sorted(unknown)}"}), 400
         from ..group_access import plan_user

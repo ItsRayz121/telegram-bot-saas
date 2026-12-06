@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Box, Card, CardContent, Typography, Button, TextField, Grid,
   Dialog, DialogTitle, DialogContent, DialogActions, IconButton,
-  Chip, Alert, Tooltip, Table, TableBody, TableCell, TableContainer,
+  Chip, Tooltip, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, Paper, Menu, MenuItem, ListItemIcon, ListItemText,
   ToggleButton, ToggleButtonGroup, Collapse, useMediaQuery,
 } from '@mui/material';
@@ -12,6 +12,7 @@ import {
 } from '@mui/icons-material';
 import { Kpi, DashPanel, ShareRow } from './charts/DashCards';
 import { toast } from 'react-toastify';
+import HelpTip from './HelpTip';
 import { invites } from '../services/api';
 
 const TIME_FILTERS = [
@@ -120,27 +121,30 @@ export default function InviteLinks({ botId, groupId }) {
   return (
     <Box sx={{ width: '100%' }}>
       {/* Header */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
+      {/* Two rows: title + action, then the period filter. Nothing squeezes on a phone. */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
         <Typography variant="h6" fontWeight={600}>Invite links</Typography>
-        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-          <ToggleButtonGroup size="small" exclusive value={timeFilter} aria-label="Joins period"
-            onChange={(_, v) => v && setTimeFilter(v)}>
-            {TIME_FILTERS.map(f => (
-              <ToggleButton key={f.value} value={f.value} aria-label={f.label} sx={{ textTransform: 'none', px: 1.5 }}>
-                {f.short}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-          <Button variant="contained" startIcon={<Add />} onClick={() => setOpen(true)}>
-            Create link
-          </Button>
-        </Box>
+        <HelpTip title="Invite links">
+          Make a named link for each place you share the group, and see how many people joined through it.
+          Members can also make one with /invitelink [name] in the group. Join counts need the bot to be an
+          admin with the "Invite users" right.
+        </HelpTip>
+        <Box sx={{ flex: 1 }} />
+        <Button variant="contained" startIcon={<Add />} onClick={() => setOpen(true)}>
+          Create link
+        </Button>
       </Box>
-
-      <Alert severity="info" sx={{ mb: 2 }}>
-        Create named invite links to track where new members come from. Join events are tracked automatically when the bot is online.
-        Also use <strong>/invitelink [name]</strong> in the group.
-      </Alert>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+        <Typography variant="body2" color="text.secondary">Joins in</Typography>
+        <ToggleButtonGroup size="small" exclusive value={timeFilter} aria-label="Joins period"
+          onChange={(_, v) => v && setTimeFilter(v)}>
+          {TIME_FILTERS.map(f => (
+            <ToggleButton key={f.value} value={f.value} aria-label={f.label} sx={{ textTransform: 'none', px: 1.5 }}>
+              {f.short}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </Box>
 
       {/* Summary stats + top links (same look as the Discord invite dashboard) */}
       {links.length > 0 && (
@@ -287,10 +291,6 @@ export default function InviteLinks({ botId, groupId }) {
         </Typography>
       )}
 
-      {/* Platform limitation note */}
-      <Alert severity="warning" sx={{ mt: 2 }}>
-        <strong>Platform note:</strong> Join tracking requires the bot to have <strong>administrator rights</strong> with "Add Members" permission to receive ChatMember events. If the bot lacks this permission, join counts will not update automatically.
-      </Alert>
 
       {/* Create dialog */}
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>

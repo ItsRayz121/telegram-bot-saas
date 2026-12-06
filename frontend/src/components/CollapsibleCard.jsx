@@ -8,6 +8,7 @@ import {
 } from '@mui/material';
 import { ExpandMore } from '@mui/icons-material';
 import { useUiPrefs } from '../context/UiPrefsContext';
+import HelpTip from './HelpTip';
 
 /**
  * A settings card that collapses/expands like the existing "Extended Rules" and
@@ -18,6 +19,9 @@ import { useUiPrefs } from '../context/UiPrefsContext';
  *   id          unique, stable key for this card (required)
  *   title       string or node shown in the header
  *   badge       optional node rendered after the title (e.g. a Pro badge)
+ *   icon        optional icon node shown before the title
+ *   help        optional explanation behind a "?" next to the title. Use it
+ *               instead of a paragraph of instructions inside the card.
  *   defaultOpen start expanded the very first time (default: false = closed)
  *   sx          forwarded to the Accordion
  *   children    the card body (shown when expanded)
@@ -26,6 +30,8 @@ export default function CollapsibleCard({
   id,
   title,
   badge = null,
+  icon = null,
+  help = null,
   action = null,
   defaultOpen = false,
   sx,
@@ -47,6 +53,8 @@ export default function CollapsibleCard({
         borderColor: highlighted ? 'primary.main' : 'divider',
         borderRadius: 2,
         overflow: 'hidden',
+        // clip, not hidden: keeps the rounded corners but lets a sticky save bar inside stick.
+        '@supports (overflow: clip)': { overflow: 'clip' },
         transition: 'box-shadow .3s, border-color .3s',
         boxShadow: highlighted ? (theme) => `0 0 0 2px ${theme.palette.primary.main}` : 'none',
         // Kill the default MUI accordion divider line + sibling-merge so an
@@ -59,11 +67,13 @@ export default function CollapsibleCard({
       <AccordionSummary expandIcon={<ExpandMore />}>
         {/* Wraps on narrow screens: badges drop below the title instead of squeezing it onto two lines. */}
         <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.75, width: '100%', pr: 1 }}>
+          {icon && <Box sx={{ display: 'flex', color: 'primary.main', '& svg': { fontSize: 22 } }}>{icon}</Box>}
           {typeof title === 'string' ? (
             <Typography fontWeight={600} sx={{ whiteSpace: { xs: 'normal', sm: 'nowrap' } }}>{title}</Typography>
           ) : (
             title
           )}
+          {help && <HelpTip title={typeof title === 'string' ? title : undefined}>{help}</HelpTip>}
           {badge}
           {action && (
             <Box

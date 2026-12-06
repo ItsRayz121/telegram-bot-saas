@@ -6,7 +6,7 @@ import {
   MenuItem, Select, FormControl, InputLabel, Slider, CircularProgress,
   Collapse, Paper, Tooltip, Checkbox, InputAdornment,
 } from '@mui/material';
-import { Upload, Delete, Description, Psychology, Key, ExpandMore, ExpandLess, CheckCircle, SmartToy, Tune, EmojiPeople, ImageSearch, Search, Person, Language, Sync, Add } from '@mui/icons-material';
+import { Upload, Delete, Description, Psychology, Key, ExpandMore, ExpandLess, CheckCircle, SmartToy, Tune, EmojiPeople, ImageSearch, Search, Person, Language, Sync, Add, QuestionAnswer, AutoAwesome, CloudUpload } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import CollapsibleCard from './CollapsibleCard';
 import { knowledge, apiKeys, settings as settingsApi } from '../services/api';
@@ -153,6 +153,7 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
 
   // API Key state
   const [apiKeyOpen, setApiKeyOpen] = useState(false);
+  const [showCustomKey, setShowCustomKey] = useState(false);
   const [savedApiKey, setSavedApiKey] = useState(null);
   const [keyForm, setKeyForm] = useState({
     provider: 'openai',
@@ -340,16 +341,10 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
       {/* Basic enable toggle */}
       <CollapsibleCard
         id="tg.ai.knowledge_base"
-        title={(
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Psychology color="primary" />
-            <Typography variant="h6" fontWeight={600}>AI knowledge base</Typography>
-          </Box>
-        )}
+        icon={<Psychology />}
+        title="AI knowledge base"
+        help="Upload documents and the bot answers questions from them. Members use /ask in the group, or turn on automatic replies below."
       >
-          <Typography variant="body2" color="text.secondary" mb={2}>
-            Upload documents and let the bot answer questions from your files. Use <strong>/ask your question</strong> in the group, or enable automatic replies below.
-          </Typography>
           <FormControlLabel
             control={<Switch checked={!!kb.enabled} onChange={e => updateSetting('knowledge_base.enabled', e.target.checked)} />}
             label="Enable AI Q&A from knowledge base"
@@ -371,7 +366,7 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
               {platformAiIncluded && !savedApiKey && (
                 <Chip
                   icon={<CheckCircle />}
-                  label="Platform AI active"
+                  label="Platform AI on"
                   color="success"
                   size="small"
                 />
@@ -390,18 +385,22 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
 
           <Collapse in={apiKeyOpen}>
             <Box sx={{ mt: 2 }}>
-              {platformAiIncluded ? (
-                <Alert severity="success" sx={{ mb: 2 }}>
-                  <strong>Platform AI (OpenRouter) is active</strong> for this group via your {userTier.charAt(0).toUpperCase() + userTier.slice(1)} plan — no API key needed.
-                  Add a custom key below only if you want to use a specific provider or model instead.
-                </Alert>
-              ) : (
-                <Alert severity="info" sx={{ mb: 2 }}>
-                  Add your own AI provider key to enable AI Q&A for this group.
-                  Keys are encrypted before storage and never returned in full.
-                </Alert>
-              )}
+              {platformAiIncluded && !savedApiKey ? (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: showCustomKey ? 2 : 0 }}>
+                  <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 200 }}>
+                    Included in your {userTier.charAt(0).toUpperCase() + userTier.slice(1)} plan. No key needed.
+                  </Typography>
+                  <Button size="small" variant="outlined" onClick={() => setShowCustomKey(v => !v)}>
+                    {showCustomKey ? 'Keep platform AI' : 'Use my own key'}
+                  </Button>
+                </Box>
+              ) : !platformAiIncluded && !savedApiKey ? (
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  Add an AI provider key to turn on AI answers. Keys are encrypted and never shown in full.
+                </Typography>
+              ) : null}
 
+              {(!platformAiIncluded || savedApiKey || showCustomKey) && (<>
               {savedApiKey && (
                 <Alert severity="success" sx={{ mb: 2 }}>
                   Saved key: <strong>{savedApiKey.provider?.toUpperCase()}</strong> — {savedApiKey.api_key_masked}
@@ -485,17 +484,16 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
                   </Box>
                 </Grid>
               </Grid>
+              </>)}
             </Box>
           </Collapse>
         </CardContent>
       </Card>
 
       {/* Automatic Reply Settings */}
-      <CollapsibleCard id="tg.ai.auto_replies" title="Automatic knowledge replies"
+      <CollapsibleCard id="tg.ai.auto_replies" title="Automatic knowledge replies" icon={<QuestionAnswer />}
+        help="The bot answers knowledge-base questions on its own, without members typing /ask."
         badge={<Chip label="AI" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.6875rem' }} />}>
-          <Typography variant="body2" color="text.secondary" mb={2}>
-            Let the bot automatically answer knowledge-base questions without needing the /ask command.
-          </Typography>
 
           <Grid container spacing={2}>
             <Grid item xs={12}>
@@ -582,17 +580,10 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
       {/* AI Personality & Reply Behavior */}
       <CollapsibleCard
         id="tg.ai.reply_personality"
-        title={(
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <SmartToy color="primary" fontSize="small" />
-            <Typography variant="subtitle1" fontWeight={600}>AI reply personality</Typography>
-          </Box>
-        )}
+        icon={<SmartToy />}
+        title="AI reply personality"
+        help="Choose how the AI talks to your community: tone, length and emoji use."
       >
-          <Typography variant="body2" color="text.secondary" mb={2}>
-            Choose how the AI communicates with your community. Each personality uses professionally
-            engineered prompts designed to feel natural and human — not robotic.
-          </Typography>
 
           <Grid container spacing={1.5} mb={2}>
             {AI_PERSONALITIES.map((p) => {
@@ -752,17 +743,10 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
       {/* Auto Replies as AI Knowledge */}
       <CollapsibleCard
         id="tg.ai.auto_replies_knowledge"
-        title={(
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <SmartToy color="primary" fontSize="small" />
-            <Typography variant="subtitle1" fontWeight={600}>Auto Replies as AI Knowledge</Typography>
-          </Box>
-        )}
+        icon={<AutoAwesome />}
+        title="Auto replies as AI knowledge"
+        help="The AI also learns from your saved auto replies, so it can answer even when members word a question differently from the trigger."
       >
-          <Typography variant="body2" color="text.secondary" mb={1.5}>
-            When enabled, the AI can use your saved auto-reply triggers as extra knowledge for smarter,
-            context-aware answers — even when users phrase questions differently than the trigger keyword.
-          </Typography>
           <FormControlLabel
             control={
               <Switch
@@ -787,17 +771,10 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
           <CollapsibleCard
             id="tg.ai.social_replies"
             badge={<Chip label="AI" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.6875rem' }} />}
-            title={(
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <EmojiPeople color="primary" fontSize="small" />
-                <Typography variant="subtitle1" fontWeight={600}>Human-Like Community Interaction</Typography>
-              </Box>
-            )}
+            icon={<EmojiPeople />}
+            title="Human-like community interaction"
+            help={'The bot reacts to thank-you messages ("thanks", "helpful", "solved") in its personality. No AI cost, with spam protection.'}
           >
-              <Typography variant="body2" color="text.secondary" mb={1.5}>
-                Bot reacts and responds naturally to appreciation messages ("thanks", "helpful", "solved", etc.)
-                — no AI cost, personality-aware, with spam protection.
-              </Typography>
               <FormControlLabel
                 control={
                   <Switch
@@ -899,17 +876,10 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
           <CollapsibleCard
             id="tg.ai.image_ai"
             badge={<Chip label="AI" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.6875rem' }} />}
-            title={(
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <ImageSearch color="primary" fontSize="small" />
-                <Typography variant="subtitle1" fontWeight={600}>Image Understanding (Multimodal AI)</Typography>
-              </Box>
-            )}
+            icon={<ImageSearch />}
+            title="Image understanding"
+            help="The AI reads screenshots, error messages and images sent with a caption. Uses GPT-4o mini (about $0.0003 per image). Most images are filtered out and never sent to the AI."
           >
-              <Typography variant="body2" color="text.secondary" mb={1.5}>
-                AI analyzes screenshots, error messages, and images sent with captions. Uses GPT-4o mini
-                (~$0.0003/image). Smart gating ensures most images are never sent to the API.
-              </Typography>
               <FormControlLabel
                 control={
                   <Switch
@@ -1136,13 +1106,13 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
       })()}
 
       {/* Upload */}
-      <CollapsibleCard id="tg.ai.kb_upload" title="Upload documents">
-          <Alert severity="info" sx={{ mb: 2 }}>
-            Supported: PDF, DOCX, TXT, MD — Max 5MB per file. Text is extracted and indexed for semantic search.
-            {savedApiKey
-              ? ` Using ${savedApiKey.provider?.toUpperCase()} for embeddings.`
-              : ' Requires OPENAI_API_KEY in server environment or a custom key above.'}
-          </Alert>
+      <CollapsibleCard id="tg.ai.kb_upload" title="Upload documents" icon={<CloudUpload />}
+        help={`PDF, DOCX, TXT or MD, up to 5 MB each. The text is indexed so the bot can search it.${savedApiKey ? ` Uses your ${savedApiKey.provider?.toUpperCase()} key.` : ''}`}>
+          {!platformAiIncluded && !savedApiKey && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              Needs an AI key: add one under AI provider &amp; API key above.
+            </Typography>
+          )}
           {uploading && (
             <Box sx={{ mb: 2 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
@@ -1161,12 +1131,8 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
       {/* External Sources */}
       <CollapsibleCard
           id="tg.ai.kb_sources"
-          title={(
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Language color="primary" fontSize="small" />
-              <Typography variant="subtitle1" fontWeight={600}>External knowledge sources</Typography>
-            </Box>
-          )}
+          icon={<Language />}
+          title="External knowledge sources"
           badge={<Chip label="Pro" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.6875rem' }} />}
         >
           <Typography variant="body2" color="text.secondary" mb={2}>
@@ -1309,7 +1275,7 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
       </CollapsibleCard>
 
       {/* Document list */}
-      <CollapsibleCard id="tg.ai.kb_documents" title={`Indexed Documents (${docs.length})`}>
+      <CollapsibleCard id="tg.ai.kb_documents" title={`Indexed documents (${docs.length})`} icon={<Description />}>
           {docs.length === 0 ? (
             <Typography variant="body2" color="text.secondary">No documents uploaded yet.</Typography>
           ) : (
