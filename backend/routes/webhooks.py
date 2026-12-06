@@ -241,7 +241,8 @@ def _trigger_official_webhook(token):
             body.pop("parse_mode")
             r = _rq.post(url, json=body, timeout=10).json()
     except Exception as e:
-        logger.error("Official webhook %s send error: %s", hook.id, e)
+        # Never log the exception text: it can contain the request URL, which holds the bot token.
+        logger.error("Official webhook %s send error: %s", hook.id, type(e).__name__)
         return jsonify({"error": "Could not reach Telegram"}), 502
     if not r.get("ok"):
         logger.warning("Official webhook %s rejected by Telegram: %s", hook.id, r.get("description"))

@@ -37,7 +37,7 @@ def chat_is_forum(token: str, chat_id) -> bool | None:
             return None
         is_forum = bool((r.get("result") or {}).get("is_forum"))
     except Exception as exc:
-        _log.debug("forum_topics: getChat failed for %s: %s", key, exc)
+        _log.debug("forum_topics: getChat failed for %s: %s", key, type(exc).__name__)  # text may hold the token
         return None
     if is_forum:
         _cache[key] = time.time()
