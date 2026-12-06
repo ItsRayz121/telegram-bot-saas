@@ -101,6 +101,18 @@ class Config:
         return os.getenv("GUILDIZER_WELCOME_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 
     @staticmethod
+    def privacy_delete_enabled() -> bool:
+        """The "Delete my data" button on /privacy. Set GUILDIZER_PRIVACY_DELETE_ENABLED=0 to
+        hide it; /privacy then shows the data and points to the contact page instead."""
+        return os.getenv("GUILDIZER_PRIVACY_DELETE_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
+    @staticmethod
+    def ai_optout_enabled() -> bool:
+        """Honour /privacy AI opt-outs on the message path. Set GUILDIZER_AI_OPTOUT_ENABLED=0 to
+        stop checking them (opted-out members get AI replies again; their choice stays saved)."""
+        return os.getenv("GUILDIZER_AI_OPTOUT_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
+    @staticmethod
     def live_pulse_enabled() -> bool:
         """Live bits on a server's dashboard: bot online dot, live member count, latest
         moderation actions. Set GUILDIZER_LIVE_PULSE_ENABLED=0 to hide them."""

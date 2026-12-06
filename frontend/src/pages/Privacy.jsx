@@ -1,19 +1,19 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Box, Typography, Container, Divider, Link,
 } from '@mui/material';
 import PageHeader from '../components/PageHeader';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import usePageMeta from '../hooks/usePageMeta';
 import { SUPPORT_EMAIL } from '../config/support';
 
-const LAST_UPDATED = 'May 9, 2026';
+const LAST_UPDATED = 'December 3, 2026';
 const PRIVACY_EMAIL = SUPPORT_EMAIL;
 
 
-function Section({ title, children }) {
+function Section({ id, title, children }) {
   return (
-    <Box sx={{ mb: { xs: 2.5, sm: 4 } }}>
+    <Box id={id} sx={{ mb: { xs: 2.5, sm: 4 }, scrollMarginTop: 80 }}>
       <Typography variant="h6" fontWeight={600} mb={1.5}>{title}</Typography>
       {children}
     </Box>
@@ -67,7 +67,19 @@ function PageFooter() {
   );
 }
 
+// Links like /privacy#guildizer (from the bot's /privacy command and the Discord
+// app profile) land on that section, not the top of the page.
+function useScrollToHash() {
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!hash) return;
+    const el = document.getElementById(hash.slice(1));
+    if (el) el.scrollIntoView();
+  }, [hash]);
+}
+
 export default function Privacy() {
+  useScrollToHash();
   usePageMeta(
     'Privacy Policy',
     'How Telegizer collects, uses, and protects your data. GDPR & CCPA rights, encrypted bot tokens, no data selling.'
@@ -248,7 +260,60 @@ export default function Privacy() {
           </P>
         </Section>
 
-        <Section title="12. Contact">
+        <Section id="guildizer" title="12. Guildizer (our Discord bot)">
+          <P>
+            Guildizer is our Discord bot and dashboard. This section covers what it does with the
+            data of everyone it meets: server owners, moderators and members of servers that
+            added it. Where it differs from the rest of this policy, this section wins.
+          </P>
+          <Typography variant="subtitle2" fontWeight={600} mb={1}>What Guildizer reads</Typography>
+          <P>
+            Guildizer uses two data permissions that Discord shows on the bot's profile.
+            &quot;Read Messages&quot; (message content) lets it moderate spam and scams, count XP,
+            answer questions and run keyword replies. &quot;Members&quot; lets it welcome people,
+            protect servers from raids, give level roles and run verification. It reads messages
+            as they arrive. It does not keep a copy of your chat history.
+          </P>
+          <Typography variant="subtitle2" fontWeight={600} mb={1}>What Guildizer stores</Typography>
+          <UL items={[
+            'Your Discord user ID and username, per server you are active in',
+            'XP, level, message and voice-minute counts. Each XP grant is kept for 180 days, then folded into a monthly total',
+            'Things you give it: notes, reminders, tasks, wallet addresses, your X (Twitter) handle, campaign submissions and screenshots, role applications',
+            'Moderation records: warnings, bans and timeouts, reports, and moderation log entries. These can include a short excerpt of the message involved (up to 500 characters). Log entries are deleted after 180 days',
+            'Invite tracking: who invited whom to a server',
+            'If you sign in to the dashboard with Discord: your Discord ID, username, avatar and the list of servers you are in (the "identify" and "guilds" permissions). We never see your Discord password',
+            'How many AI tokens each request used, for cost tracking. Not the text',
+          ]} />
+          <Typography variant="subtitle2" fontWeight={600} mb={1}>AI providers</Typography>
+          <P>
+            When a server turns on AI features (AI moderation, knowledge-base answers, image
+            questions, /ask or the DM assistant), the relevant message or image is sent to an AI
+            provider to get an answer: OpenRouter (which may route to DeepSeek), OpenAI or
+            Anthropic. We send only what the request needs, and we don&apos;t use your messages
+            to train models. Each provider handles the data under its own policy.
+          </P>
+          <Typography variant="subtitle2" fontWeight={600} mb={1}>Your controls: the /privacy command</Typography>
+          <UL items={[
+            'See what Guildizer stores about you, in the server you are in and everywhere else',
+            "Turn the AI assistant off for yourself. It then won't read or answer your messages in any server or in DMs. AI moderation still runs, so the switch can't be used to slip spam past a server",
+            "Delete your data. This removes, in every server: XP and levels, XP history, wallets, notes, reminders, tasks and your saved X handle, and it unlinks your ID from usage logs. It happens at once and can't be undone",
+          ]} />
+          <P>
+            Some records stay after a deletion because the servers need them for safety and
+            payouts: warnings, reports, bans and campaign submissions. Each server&apos;s admins
+            control those. To ask for them to be removed, or for a copy of your data, email{' '}
+            <Link href={`mailto:${PRIVACY_EMAIL}`} color="primary.main" underline="hover">{PRIVACY_EMAIL}</Link>{' '}
+            with your Discord user ID.
+          </P>
+          <Typography variant="subtitle2" fontWeight={600} mb={1}>When a server removes Guildizer</Typography>
+          <P>
+            The bot stops reading that server at once. The server&apos;s settings and records stay
+            so the owner can add the bot back without losing anything. The owner can ask us to
+            delete them.
+          </P>
+        </Section>
+
+        <Section title="13. Contact">
           <P>
             For privacy-related questions or data requests, contact us at{' '}
             <Link href={`mailto:${PRIVACY_EMAIL}`} color="primary.main" underline="hover">{PRIVACY_EMAIL}</Link>.

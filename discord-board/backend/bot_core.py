@@ -61,6 +61,8 @@ import boosts
 import mod_commands
 import moderation
 import moderation_runtime
+import privacy
+import privacy_command
 import protection
 import raid_guard
 import rank_card
@@ -335,6 +337,13 @@ def _note_activity(guild_id: int, user_id: int, username: str, counted_by_leveli
     if not counted_by_leveling:
         entry[0] += 1
     entry[1] = username
+
+
+def _forget_activity(user_id: int) -> None:
+    """/privacy delete: drop this member's unwritten activity so the next flush
+    can't recreate the rows we are about to delete."""
+    for key in [k for k in _activity_buffer if k[1] == user_id]:
+        _activity_buffer.pop(key, None)
 
 
 # ── Data retention (append-only tables would otherwise grow forever) ───────────
@@ -677,6 +686,13 @@ class CoreMixin:
         key = (self.custom_bot_id or 0, message.author.id)
         if time.monotonic() - _dm_last.get(key, 0.0) < 5:
             return
+        if await asyncio.to_thread(privacy.is_opted_out, message.author.id):
+            _dm_last[key] = time.monotonic()
+            await governor.safe(message.channel.send(
+                "You turned the AI assistant off with /privacy, so I won't read or answer "
+                "DMs. Run /privacy in a server to turn it back on."
+            ), what="dm opted out")
+            return
         _dm_last[key] = time.monotonic()
         context = await asyncio.to_thread(self._personal_context, message.author.id)
         name = self.user.name if self.user else "Assistant"
@@ -885,6 +901,8 @@ class CoreMixin:
         cost gating keeps most images off the API. Returns True when replied."""
         iu = cfg.get("image_understanding") or {}
         if not iu.get("enabled") or not ai.is_configured() or not message.attachments:
+            return False
+        if await asyncio.to_thread(privacy.is_opted_out, message.author.id):
             return False
         image = next((a for a in message.attachments
                       if (a.content_type or "").startswith("image/")), None)
@@ -1103,6 +1121,8 @@ class CoreMixin:
         knowledge base with the configured tone. Returns True when replied."""
         kb = cfg.get("kb_replies") or {}
         if not kb.get("enabled") or not ai.is_configured():
+            return False
+        if await asyncio.to_thread(privacy.is_opted_out, message.author.id):
             return False
         text = (message.content or "").strip()
         mentioned = bool(self.user and self.user in message.mentions)
@@ -2966,6 +2986,7 @@ def attach_builtin_commands(client) -> None:
     role_apps.attach_role_app_commands(client)
     invite_tracking.attach_invite_command(client)
     stats_runtime.attach_wallet_commands(client)
+    privacy_command.attach_privacy_command(client, after_delete=_forget_activity)
 
     async def _xp_channel_ok(interaction: discord.Interaction) -> bool:
         """Gate /rank & /leaderboard to the configured channels (empty = anywhere).

@@ -42,6 +42,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `KNOWLEDGE_SOURCES_ENABLED` / `KNOWLEDGE_SCHEDULED_SYNC_ENABLED` / `KNOWLEDGE_X_SYNC_ENABLED` | `0` | Guildizer (set on both Discord services) as well as Telegizer: stops all source syncing / only scheduled syncs / only X syncs. See the Guildizer phase 2 entry. |
 | `GUILDIZER_PRIVATE_LOG_CHANNEL_ENABLED` | `0` | **Guildizer (Discord API service).** Hides "Create a private channel for me" and refuses the request. Channels already created stay in their servers and keep working. |
 | `GUILDIZER_FULL_ACCESS_INVITE_ENABLED` | `0` | **Guildizer (Discord API service).** The "Full access (Administrator)" add link asks for the normal limited permissions again, and the dashboard shows a plain "Add" button. Servers that already granted Administrator keep it until their owner removes it. |
+| `GUILDIZER_PRIVACY_DELETE_ENABLED` | `0` | **Guildizer (Discord Bot worker).** Hides the "Delete my data" button on `/privacy`, and a confirm button already on screen answers "paused". `/privacy` still shows the data and links to the contact page. Data already deleted does not come back. |
+| `GUILDIZER_AI_OPTOUT_ENABLED` | `0` | **Guildizer (Discord Bot worker).** Stops checking `/privacy` AI opt-outs: opted-out members get AI replies again. Their choice stays saved and applies again when the switch is back on. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4090,6 +4092,41 @@ git push origin main
 - The log channel check works out "visible to @everyone" from the live roles when Discord answers.
 - Dashboard: a failed "Check again" keeps the last answer (warnings no longer vanish), an older answer can't overwrite a newer one, and switching servers never shows the previous server's data.
 - Tests: `test_bot_access.py` 19, full Guildizer suite 424 passed; frontend 188 passed; browser re-run at 1440/375, no page errors. Revert and kill switches as above.
+
+---
+
+## feat(guildizer): /privacy command, AI opt-out, Guildizer sections in the privacy policy and terms — 2026-12-03
+**Risk:** medium · **Touches:** data deletion, bot hot path (one cached check on AI replies)
+
+### What changed
+- New `/privacy` slash command (all bot identities). It shows the member what Guildizer stores about them, has a "Stop the AI assistant reading my messages" on/off button, and has "Delete my data" with a confirm step. Every reply is private (ephemeral).
+- Delete removes, for that user in **every** server: notes, reminders, tasks, saved X handle, `members` rows (XP, level, wallet, admin notes, verified flag), `xp_events`, `xp_monthly`. It sets `user_id` to NULL on `ai_token_usage` and `feature_usage_events`. It keeps warnings, reports, scheduled bans, campaign submissions and role applications. Code: `discord-board/backend/privacy.py`, `privacy_command.py`.
+- New table `ai_opt_outs` (created on boot by `create_all`). Knowledge-base auto-replies, image questions and the DM assistant skip opted-out members. AI moderation still runs for them. The opt-out is cached for 60 s per user.
+- Website: a "Guildizer (our Discord bot)" section on `/privacy` and `/terms`, linkable as `#guildizer` (the pages scroll to it). "Last updated" is now December 3, 2026.
+
+### To revert
+```bash
+git revert <this commit>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ `/privacy` disappears at the next command sync. The AI checks and the policy sections go back to before.
+- ⚠️ **Data a member deleted is gone.** A revert does not bring back their XP, levels, wallets, notes, reminders, tasks or X handle. The bot can't restore it; only a database backup from before the delete can.
+- ⚠️ The `ai_opt_outs` table stays (harmless, unused after a revert). Drop it by hand if wanted.
+- ⚠️ A member who deleted their data will be asked to verify again in servers that use first-message verification (the verified flag lived on their `members` row). Level roles they already had stay on their Discord account.
+
+### Kill switch
+`GUILDIZER_PRIVACY_DELETE_ENABLED=0` (no more deletes) and `GUILDIZER_AI_OPTOUT_ENABLED=0` (opt-outs ignored), both on the **Discord Bot (worker)** service. See the table at the top.
+
+### Safety properties (verified, not assumed)
+- The delete is one transaction: everything goes or nothing does. On error the member is told nothing was deleted.
+- Only the member who ran `/privacy` can press its buttons.
+- Pressing "Yes, delete it" removes the buttons before the delete starts, so it can't be pressed twice; the same message then says deleted or failed.
+- Activity the bot hasn't written to the database yet is dropped before the delete, so the next flush can't recreate the rows straight away.
+- Any error reading the opt-out counts as "not opted out", so a database blip can't break message handling.
+- Tests: `tests/test_privacy.py` 7 (summary, AI button label follows the saved choice, delete keeps safety records and other users' data, opt-out toggle and kill switch, opt-out survives a delete, message under 2000 characters, delete button follows the kill switch). Full Guildizer suite: 430 passed.
+- Browser (Chromium) at 375 and 1440 px: `/privacy#guildizer` and `/terms#guildizer` open on the new section, no page errors.
 
 ---
 

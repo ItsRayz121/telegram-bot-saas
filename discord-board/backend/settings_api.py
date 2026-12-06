@@ -33,7 +33,7 @@ _NAME_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 _RESERVED = {
     "ping", "rank", "leaderboard", "dashboard",
     "remind", "reminders", "note", "notes", "task", "tasks", "done", "ask",
-    "wallet", "mywallet", "invitelink",
+    "wallet", "mywallet", "invitelink", "privacy",
     "warn", "warnings", "removewarning", "mute", "unmute", "kick", "ban",
     "unban", "tempban", "purge", "userinfo", "auditlog", "report", "applyrole",
 }

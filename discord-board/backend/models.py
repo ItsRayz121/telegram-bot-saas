@@ -2042,3 +2042,13 @@ class BotHeartbeat(Base):
 
     identity = Column(Integer, primary_key=True, autoincrement=False)
     beat_at = Column(DateTime, nullable=False)
+
+
+class AIOptOut(Base):
+    """A member who chose (via /privacy) to stop the AI assistant reading their
+    messages. One row per Discord user, across every server. Moderation still runs."""
+
+    __tablename__ = "ai_opt_outs"
+
+    user_id = Column(BigInteger, primary_key=True, autoincrement=False)   # Discord user id
+    created_at = Column(DateTime, default=datetime.utcnow)

@@ -1,17 +1,17 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Box, Typography, Container, Divider, Link,
 } from '@mui/material';
 import PageHeader from '../components/PageHeader';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import usePageMeta from '../hooks/usePageMeta';
 import { SUPPORT_EMAIL } from '../config/support';
 
-const LAST_UPDATED = 'May 9, 2026';
+const LAST_UPDATED = 'December 3, 2026';
 
-function Section({ title, children }) {
+function Section({ id, title, children }) {
   return (
-    <Box sx={{ mb: { xs: 2.5, sm: 4 } }}>
+    <Box id={id} sx={{ mb: { xs: 2.5, sm: 4 }, scrollMarginTop: 80 }}>
       <Typography variant="h6" fontWeight={600} mb={1.5}>{title}</Typography>
       {children}
     </Box>
@@ -66,6 +66,13 @@ function PageFooter() {
 }
 
 export default function Terms() {
+  const { hash } = useLocation();
+  useEffect(() => {
+    // /terms#guildizer (linked from the Discord app profile) opens on that section.
+    if (!hash) return;
+    const el = document.getElementById(hash.slice(1));
+    if (el) el.scrollIntoView();
+  }, [hash]);
   usePageMeta(
     'Terms of Service',
     'Telegizer Terms of Service: subscriptions, refunds, acceptable use, and your rights when using our Telegram community management platform.'
@@ -278,7 +285,36 @@ export default function Terms() {
           </P>
         </Section>
 
-        <Section title="17. Contact">
+        <Section id="guildizer" title="17. Guildizer (our Discord bot)">
+          <P>
+            Guildizer is our Discord bot and its dashboard. These Terms apply to it, including
+            the plans, refunds and acceptable use above, along with the points below. Guildizer
+            is not made by or affiliated with Discord Inc. Using it is also subject to
+            Discord&apos;s Terms of Service and Community Guidelines.
+          </P>
+          <Typography variant="subtitle2" fontWeight={600} mb={1}>If you add Guildizer to a server</Typography>
+          <UL items={[
+            'You must have permission to manage that server, and you are responsible for how Guildizer is set up there: moderation rules, automatic bans and timeouts, verification, AI features, rewards and campaigns',
+            'Tell your members that the server uses an automated moderation and AI bot, where the law requires it. Our Privacy policy explains what Guildizer stores, and every member can run /privacy',
+            "Don't use Guildizer to break Discord's rules, to collect members' data for anything other than running your server, or to harass, spam or scam anyone",
+            'If you connect your own bot (a custom bot), keep its token secret. If it leaks, reset the token in the Discord Developer Portal and update it in Guildizer',
+          ]} />
+          <Typography variant="subtitle2" fontWeight={600} mb={1}>If you are a member of a server that uses Guildizer</Typography>
+          <UL items={[
+            "Each server's admins decide how Guildizer behaves there, including what it removes and who it bans. Questions about a decision go to that server's staff",
+            "Don't try to break, overload or trick the bot. That includes spamming commands, getting around moderation, or faking campaign proof",
+            'XP, levels and campaign rewards are set by each server. They have no cash value from us, and a server can change or reset them',
+          ]} />
+          <Typography variant="subtitle2" fontWeight={600} mb={1}>Automated decisions and AI</Typography>
+          <P>
+            Guildizer acts automatically on rules and AI checks, and both can be wrong: it can
+            remove a harmless message or miss a bad one. AI answers can be inaccurate. We are not
+            liable for what a server&apos;s settings make the bot do. We may remove Guildizer from
+            a server, or stop serving an account, that breaks these Terms or Discord&apos;s rules.
+          </P>
+        </Section>
+
+        <Section title="18. Contact">
           <P>
             Questions about these Terms? Contact us at{' '}
             <Link href={`mailto:${SUPPORT_EMAIL}`} color="primary.main" underline="hover">{SUPPORT_EMAIL}</Link>.
