@@ -507,16 +507,19 @@ def send_official_digest_now(group_id):
 
 def _do_send_official_report(tg: TelegramGroup, bot_token: str, owner_user: User, period_label: str, since: datetime) -> bool:
     """Build and send a digest report for an official-bot group."""
-    from ..routes.digest import _build_report_data_for_official, _format_report_message
+    from ..routes import digest as _dg
 
     try:
-        data = _build_report_data_for_official(tg.telegram_group_id, since)
-        text = _format_report_message(tg.title or "Your Group", period_label, data)
+        data = _dg._build_report_data_for_official(tg.telegram_group_id, since)
+        text = _dg._format_report_message(tg.title or "Your Group", period_label, data)
         recipients = (tg.settings or {}).get("digest", {}).get("recipients", {})
         send_to_group = recipients.get("send_to_group", True)
         topic_id = recipients.get("group_topic_id")
         owner_dm = recipients.get("owner_dm", False)
-        admin_ids = recipients.get("selected_admin_ids") or []
+        admin_ids = _dg.admin_dm_ids(
+            recipients.get("selected_admin_ids"),
+            exclude=owner_user.telegram_user_id if owner_dm else None,
+        )
         sent_any = False
 
         async def _send(chat_id, thread_id=None):

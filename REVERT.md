@@ -45,6 +45,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `GUILDIZER_PRIVACY_DELETE_ENABLED` | `0` | **Guildizer (Discord Bot worker).** Hides the "Delete my data" button on `/privacy`, and a confirm button already on screen answers "paused". `/privacy` still shows the data and links to the contact page. Data already deleted does not come back. |
 | `GUILDIZER_AI_OPTOUT_ENABLED` | `0` | **Guildizer (Discord Bot worker).** Stops checking `/privacy` AI opt-outs: opted-out members get AI replies again. Their choice stays saved and applies again when the switch is back on. |
 | `REPORT_ADMIN_DMS` | `off` | **Telegizer (official and custom bots).** `/report` stops DMing admins. The group notice and the dashboard report still happen. |
+| `INACTIVE_GROUP_NUDGES` | `off` | **Telegizer (official and custom-linked groups).** Stops every "your group has been quiet" DM. `INACTIVE_NUDGE_AI=off` keeps the reminders but uses the fixed text instead of AI; `INACTIVE_NUDGE_MAX` (1–5, default 3) and `INACTIVE_NUDGE_GAP_DAYS` (default 7) tune the cap and spacing. |
+| `OFFICIAL_MENU_BUTTON` | `commands` / `off` | **Telegizer official bot.** At startup the bot sets its chat menu button to "Open App" (`FRONTEND_URL/mini-app`). `commands` shows Telegram's plain "/" menu instead; `off` leaves whatever BotFather has. Needs the ~30s restart. |
 | `OFFICIAL_WEBHOOKS` | `off` | **Telegizer.** Webhook URLs of official-bot groups answer 503 and post nothing. Custom-bot webhooks are not affected. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
@@ -4159,6 +4161,36 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_dec_fixes.py`: echo dropping, unknown keys still rejected, all/selected/kill-switch DMs, one DM batch per reporter per minute, forum vs non-forum vs Telegram-unreachable topic handling, only a "forum" answer is cached (a "not a forum" answer is always re-checked before deleting), a second bot's leftover "Topic N" entries are cleaned, webhook template rendering.
 - Command table and scheduler frontend tests updated and passing.
+
+---
+
+## `(this commit)` — "Group is quiet" DMs capped at 3; digest DMs each person once; "Open Dashboard" → working "Open App"
+**Date:** 2026-12-06 · **Risk:** low · **Touches:** outgoing DMs (no money, no deletion, no hot path)
+
+### What changed
+- The daily "hasn't had any messages in 7+ days" DM used to go out **every day**: it judged activity from `MessageBuffer`, which is only filled with AI storage + AI digest on and is purged after 48h. Activity now comes from `TelegramGroup.last_activity`, member `last_message_at` (official and custom bots) and `MessageBuffer`.
+- At most 3 reminders per quiet spell, 7+ days apart, then nothing until someone posts in the group again. Reminders sent before this change count toward the cap (matched by owner + group title).
+- Text is written by the owner's AI (their key, or platform AI within plan limits); Free plan or AI failure falls back to fixed text. Max 25 AI calls per daily run.
+- Digest reports: an owner who also ticked themselves under "selected admins" got two DMs. Now one (custom and official, manual and scheduled).
+- "Open Dashboard" → "Open App". The official bot now sets its own chat menu button ("Open App" → Mini App) at startup, replacing a hand-set BotFather "Open Dashboard" button that failed with "Can't reach Telegizer". Its in-chat dashboard/settings/groups/bots buttons open the Mini App (`t.me/<bot>?startapp=…`, same as the profile "Open App") instead of the website in Telegram's browser. Custom-bot buttons already did this; only their label changed. "Connect Account", "Go to Settings" (the connect-Telegram-on-the-website prompts) and "Full Settings on Web" still go to the website on purpose: they link an existing email account.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Old daily nudge (and its every-day spam) and old digest DM behaviour.
+- ⚠️ Reminders already sent stay sent. Rows logged as `inactive_group_nudge:<id>` stay in `bot_dm_messages` (harmless; the old code ignores them).
+
+### Kill switch (if any)
+`INACTIVE_GROUP_NUDGES=off` stops all quiet-group DMs. `INACTIVE_NUDGE_AI=off` keeps them but skips AI. `OFFICIAL_MENU_BUTTON=commands` (or `off`) if the new "Open App" menu button misbehaves. A git revert does **not** reset the menu button: Telegram keeps the last one set until BotFather or the bot changes it.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_inactivity_nudge.py`: 60 simulated days of the daily job send exactly 3 DMs; activity starts a fresh spell; failed sends are not counted; old untagged reminders count toward the cap; member activity counts; markdown is stripped from titles and AI text; AI failure falls back; kill switch sends nothing.
+- `backend/tests/test_digest_dm_dedupe.py`: owner ticked as admin gets one DM on all four digest paths (fails without the fix).
+- `backend/tests/test_open_app_buttons.py`: menu button modes (app / commands / off), no "Open Dashboard" buttons left in either bot, every `_app_link` code is one the Mini App routes.
 
 ---
 

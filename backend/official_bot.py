@@ -397,6 +397,16 @@ def _frontend():
     return Config.FRONTEND_URL or "https://telegizer.com"
 
 
+def _app_link(code="dashboard"):
+    """Open the Telegizer Mini App (signed in with Telegram) at a section.
+
+    Same entry point as the profile's "Open App": the bot's Main Mini App via a
+    t.me deep link. Works in DMs and groups. A plain website URL opened the site
+    in Telegram's browser, logged out. code: see MiniApp resolveStartDestination.
+    """
+    return f"https://t.me/{_bot_username()}?startapp={code}"
+
+
 # ─── /start ───────────────────────────────────────────────────────────────────
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -651,8 +661,8 @@ async def _handle_account_connect(update, context, user, flask_app, frontend, bo
         "".join(lines),
         parse_mode=ParseMode.MARKDOWN,
         reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("📋 My Groups", url=f"{frontend}/my-groups")],
-            [InlineKeyboardButton("🖥️ Open Dashboard", url=frontend)],
+            [InlineKeyboardButton("📋 My Groups", url=_app_link("mygroups"))],
+            [InlineKeyboardButton("🚀 Open App", url=_app_link("dashboard"))],
         ]),
     )
 
@@ -827,7 +837,7 @@ async def cmd_linkgroup(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         await update.message.reply_text(
             f"✅ *{chat.title}* is now linked to your Telegizer dashboard!\n\n"
-            f"🔗 [Open Dashboard]({_frontend()}/official-groups)\n\n"
+            f"🚀 [Open App]({_app_link('mygroups')})\n\n"
             "Your bot features are now active. Configure them at telegizer.com",
             parse_mode=ParseMode.MARKDOWN,
         )
@@ -964,7 +974,7 @@ async def cmd_linkgroup(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 ),
                 parse_mode=ParseMode.MARKDOWN,
                 reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("📋 My Groups", url=f"{frontend}/my-groups")],
+                    [InlineKeyboardButton("📋 My Groups", url=_app_link("mygroups"))],
                 ]),
             )
         except Exception:
@@ -1539,7 +1549,7 @@ async def on_private_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             pre_error,
             parse_mode=ParseMode.MARKDOWN,
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🖥️ Open Dashboard", url=f"{frontend}/my-bots")],
+                [InlineKeyboardButton("🚀 Open App", url=_app_link("mybots"))],
                 [InlineKeyboardButton("« Back to Menu", callback_data="menu:main")],
             ]),
         )
@@ -1813,7 +1823,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_text(
                 save_error,
                 reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🖥️ Open Dashboard", url=f"{frontend}/my-bots")],
+                    [InlineKeyboardButton("🚀 Open App", url=_app_link("mybots"))],
                     [InlineKeyboardButton("« Back", callback_data="menu:main")],
                 ]),
             )
@@ -1824,7 +1834,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"*{bot_name}* is now powered by Telegizer. View it in My Bots.",
             parse_mode=ParseMode.MARKDOWN,
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🤖 View My Bots", url=f"{frontend}/my-bots")],
+                [InlineKeyboardButton("🤖 View My Bots", url=_app_link("mybots"))],
                 [InlineKeyboardButton("« Back to Menu", callback_data="menu:main")],
             ]),
         )
@@ -1854,8 +1864,8 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             text,
             parse_mode=ParseMode.MARKDOWN,
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🖥️ Open Dashboard", url=frontend)],
-                [InlineKeyboardButton("⚙️ Settings", url=f"{frontend}/settings")],
+                [InlineKeyboardButton("🚀 Open App", url=_app_link("dashboard"))],
+                [InlineKeyboardButton("⚙️ Settings", url=_app_link("settings"))],
                 [InlineKeyboardButton("« Back", callback_data="menu:main")],
             ]),
         )
@@ -1905,7 +1915,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 for p in pending[:5]
             ]
             keyboard = code_buttons + [
-                [InlineKeyboardButton("🖥️ Open Dashboard", url=f"{frontend}/my-groups")],
+                [InlineKeyboardButton("🚀 Open App", url=_app_link("mygroups"))],
                 [InlineKeyboardButton("➕ Add Another Group", callback_data="menu:add_group")],
                 [InlineKeyboardButton("« Back", callback_data="menu:main")],
             ]
@@ -1954,7 +1964,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "_Single use · expires in 15 min_",
             parse_mode=ParseMode.MARKDOWN,
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🖥️ Open Dashboard", url=f"{frontend}/my-groups")],
+                [InlineKeyboardButton("🚀 Open App", url=_app_link("mygroups"))],
                 [InlineKeyboardButton("« Back", callback_data="menu:pending_groups")],
             ]),
         )
@@ -1999,7 +2009,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             keyboard = [
                 [InlineKeyboardButton("➕ Add Group", callback_data="menu:add_group")],
-                [InlineKeyboardButton("🖥️ Open Dashboard", url=f"{frontend}/my-groups")],
+                [InlineKeyboardButton("🚀 Open App", url=_app_link("mygroups"))],
                 [InlineKeyboardButton("« Back", callback_data="menu:main")],
             ]
         else:
@@ -2011,7 +2021,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 lines.append(f"{icon} *{g['title']}*{cmd_txt}")
             text = "\n".join(lines)
             keyboard = [
-                [InlineKeyboardButton("🖥️ Manage on Dashboard", url=f"{frontend}/my-groups")],
+                [InlineKeyboardButton("🚀 Manage in App", url=_app_link("mygroups"))],
                 [InlineKeyboardButton("➕ Add Another Group", callback_data="menu:add_group")],
                 [InlineKeyboardButton("« Back", callback_data="menu:main")],
             ]
@@ -2034,7 +2044,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parse_mode=ParseMode.MARKDOWN,
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("➕ Add Bot to Group", url=add_url)],
-                [InlineKeyboardButton("🖥️ Dashboard → Add Group", url=f"{frontend}/my-groups")],
+                [InlineKeyboardButton("🚀 Add Group in App", url=_app_link("mygroups"))],
                 [InlineKeyboardButton("« Back", callback_data="menu:main")],
             ]),
         )
@@ -2047,7 +2057,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "*Settings*",
             parse_mode=ParseMode.MARKDOWN,
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("⚙️ Account Settings", url=f"{frontend}/settings")],
+                [InlineKeyboardButton("⚙️ Account Settings", url=_app_link("settings"))],
                 [InlineKeyboardButton("« Back", callback_data="menu:main")],
             ]),
         )
@@ -2101,7 +2111,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "\n".join(lines),
             parse_mode=ParseMode.MARKDOWN,
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🖥️ Manage Bots", url=f"{frontend}/my-bots")],
+                [InlineKeyboardButton("🤖 Manage Bots", url=_app_link("mybots"))],
                 [InlineKeyboardButton("🔌 Connect Own Bot", callback_data="menu:connect_bot")],
                 [InlineKeyboardButton("« Back", callback_data="menu:main")],
             ]),
@@ -7133,6 +7143,16 @@ class OfficialBotRunner:
             await apply_official_scoped_commands(a.bot)
         except Exception as exc:
             _log.warning("[OfficialBot] set_my_commands: %s", exc)
+        # Chat menu button. A hand-set BotFather "Open Dashboard" button pointed at
+        # an address the app couldn't sign in from ("Can't reach Telegizer"); own it
+        # here so it always matches the working Mini App. OFFICIAL_MENU_BUTTON:
+        # app (default) = "Open App" · commands = plain "/" menu · off = leave as is.
+        try:
+            import os as _os
+            from .bot_features.bot_ui import apply_menu_button
+            await apply_menu_button(a.bot, _frontend(), _os.environ.get("OFFICIAL_MENU_BUTTON", "app"))
+        except Exception as exc:
+            _log.warning("[OfficialBot] menu button: %s", exc)
         # 1-E-02: Set bot description/branding
         try:
             await a.bot.set_my_description(
@@ -7295,7 +7315,6 @@ async def _send_official_digest(bot, tg, days: int = 7):
         send_to_group = recipients.get("send_to_group", True)
         topic_id = recipients.get("group_topic_id")
         owner_dm = recipients.get("owner_dm", False)
-        admin_ids = recipients.get("selected_admin_ids") or []
 
         async def _send_msg(chat_id, thread_id=None):
             kwargs: dict = {"chat_id": chat_id, "text": text, "parse_mode": ParseMode.MARKDOWN}
@@ -7311,8 +7330,15 @@ async def _send_official_digest(bot, tg, days: int = 7):
             except Exception as exc:
                 _log.error("[OfficialBot] Digest group send failed for group %s: %s", group_id, exc)
 
+        owner = User.query.get(tg.owner_user_id) if (owner_dm and tg.owner_user_id) else None
+        # The owner is also a group admin: don't DM them a second copy.
+        from .routes.digest import admin_dm_ids
+        admin_ids = admin_dm_ids(
+            recipients.get("selected_admin_ids"),
+            exclude=owner.telegram_user_id if owner else None,
+        )
+
         if owner_dm and tg.owner_user_id:
-            owner = User.query.get(tg.owner_user_id)
             if owner and owner.telegram_user_id and TelegramBotStarted.has_started(str(owner.telegram_user_id)):
                 try:
                     await _send_msg(int(owner.telegram_user_id))

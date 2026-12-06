@@ -451,7 +451,7 @@ class BotInstance:
 
             if linked:
                 kb = InlineKeyboardMarkup([[
-                    InlineKeyboardButton("⚙️ Open Dashboard", url=self._app_deeplink(f"grp_{self.bot_id}_{grp.id}")),
+                    InlineKeyboardButton("🚀 Open App", url=self._app_deeplink(f"grp_{self.bot_id}_{grp.id}")),
                 ]])
                 await update.message.reply_text(
                     f"✅ <b>{chat.title}</b> is linked to Telegizer.\nUse the button to manage it.",
@@ -726,7 +726,7 @@ class BotInstance:
             await query.edit_message_text(
                 text, parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🖥️ Open Dashboard", url=self._app_deeplink("dashboard"))],
+                    [InlineKeyboardButton("🚀 Open App", url=self._app_deeplink("dashboard"))],
                     [InlineKeyboardButton("⚙️ Settings", url=self._app_deeplink("settings"))],
                     [InlineKeyboardButton("« Back", callback_data="menu:main")],
                 ]),
@@ -762,7 +762,7 @@ class BotInstance:
                 text = "📋 <b>My Groups</b>\n\nNo linked groups yet.\nAdd me to a group and run /linkgroup."
                 kb = [
                     [InlineKeyboardButton("➕ Add Group", callback_data="menu:add_group")],
-                    [InlineKeyboardButton("🖥️ Open Dashboard", url=self._app_deeplink("mygroups"))],
+                    [InlineKeyboardButton("🚀 Open App", url=self._app_deeplink("mygroups"))],
                     [InlineKeyboardButton("« Back", callback_data="menu:main")],
                 ]
             else:
@@ -772,7 +772,7 @@ class BotInstance:
                     lines.append(f"{icons.get(g['status'], '⚪')} {g['title']}")
                 text = "\n".join(lines)
                 kb = [
-                    [InlineKeyboardButton("🖥️ Manage on Dashboard", url=self._app_deeplink("mygroups"))],
+                    [InlineKeyboardButton("🚀 Manage in App", url=self._app_deeplink("mygroups"))],
                     [InlineKeyboardButton("➕ Add Another Group", callback_data="menu:add_group")],
                     [InlineKeyboardButton("« Back", callback_data="menu:main")],
                 ]
@@ -792,7 +792,7 @@ class BotInstance:
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("➕ Add Bot to Group", url=add_url)],
-                    [InlineKeyboardButton("🖥️ Dashboard → My Groups", url=self._app_deeplink("mygroups"))],
+                    [InlineKeyboardButton("🚀 Open App → My Groups", url=self._app_deeplink("mygroups"))],
                     [InlineKeyboardButton("« Back", callback_data="menu:main")],
                 ]),
             )
@@ -862,7 +862,7 @@ class BotInstance:
                 text = "\n".join(lines)
                 kb = (
                     [[InlineKeyboardButton(f"📋 {p['title']}", callback_data=f"show_code:{p['code']}")] for p in pending[:5]]
-                    + [[InlineKeyboardButton("🖥️ Open Dashboard", url=self._app_deeplink("mygroups"))],
+                    + [[InlineKeyboardButton("🚀 Open App", url=self._app_deeplink("mygroups"))],
                        [InlineKeyboardButton("« Back", callback_data="menu:main")]]
                 )
             await query.edit_message_text(text, parse_mode="HTML",
@@ -1073,8 +1073,8 @@ class BotInstance:
                 return
             keyboard = InlineKeyboardMarkup([
                 [InlineKeyboardButton(
-                    "⚙️ Open Dashboard",
-                    url=f"{frontend_url}/bot/{self.bot_id}/group/{group.id}",
+                    "🚀 Open App",
+                    url=self._app_deeplink(f"grp_{self.bot_id}_{group.id}"),
                 )]
             ])
             await update.message.reply_text(

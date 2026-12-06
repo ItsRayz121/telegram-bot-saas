@@ -14,6 +14,7 @@ from telegram import (
     BotCommandScopeDefault,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    MenuButtonCommands,
     MenuButtonWebApp,
     WebAppInfo,
 )
@@ -247,6 +248,26 @@ async def ensure_menu_button(bot, frontend):
     except Exception as exc:
         _log.warning("ensure_menu_button failed: %s", exc)
         return False
+
+
+async def apply_menu_button(bot, frontend, mode="app"):
+    """Official bot startup: set the chat menu button by mode.
+
+    app      → "Open App" launching the Mini App (default)
+    commands → Telegram's plain "/" commands menu (no web app)
+    off      → leave whatever BotFather has
+    """
+    mode = (mode or "app").strip().lower()
+    if mode == "off":
+        return None
+    if mode == "commands":
+        try:
+            await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+            return True
+        except Exception as exc:
+            _log.warning("apply_menu_button(commands) failed: %s", exc)
+            return False
+    return await ensure_menu_button(bot, frontend)
 
 
 # ── Shared main-menu keyboard (official + custom bots) ────────────────────────

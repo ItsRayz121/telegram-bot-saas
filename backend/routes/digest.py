@@ -271,6 +271,24 @@ def _update_telegram_group_id(group: Group, new_chat_id):
 
 # ── Core send logic ────────────────────────────────────────────────────────────
 
+def admin_dm_ids(admin_ids, exclude=None) -> list:
+    """Selected-admin Telegram ids to DM, each once, without `exclude`.
+
+    The board owner is always a group admin, so they show up in the admin
+    picker too. With "DM the owner" on and themselves ticked, they used to
+    get every report twice. Pass the owner's Telegram id as `exclude` when
+    the owner DM is enabled.
+    """
+    seen = {str(exclude).strip()} if exclude not in (None, "") else set()
+    out = []
+    for raw in admin_ids or []:
+        tid = str(raw).strip()
+        if tid and tid not in seen:
+            seen.add(tid)
+            out.append(tid)
+    return out
+
+
 def _do_send_report(group: Group, bot: Bot, period_label: str, since: datetime) -> dict:
     """
     Build and send a report to all configured recipients.
@@ -439,7 +457,15 @@ def _do_send_report(group: Group, bot: Bot, period_label: str, since: datetime) 
             failed.append({"target": "owner_dm", "error": str(exc)})
 
     # ── DM selected admins ─────────────────────────────────────────────────────
-    for admin_id in admin_ids:
+    owner_tg_id = None
+    if owner_dm:
+        try:
+            from ..models import User as _User
+            _owner = _User.query.get(bot.user_id)
+            owner_tg_id = _owner.telegram_user_id if _owner else None
+        except Exception:
+            owner_tg_id = None
+    for admin_id in admin_dm_ids(admin_ids, exclude=owner_tg_id):
         target = f"admin:{admin_id}"
         try:
             # Attempt DM directly; Telegram returns Forbidden if the admin

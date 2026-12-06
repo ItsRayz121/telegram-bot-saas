@@ -994,51 +994,13 @@ def check_group_health():
 
 @celery.task(name="backend.scheduler.check_inactive_groups")
 def check_inactive_groups():
-    """Nudge users about groups with no activity in the last 7 days. Runs daily."""
+    """Nudge owners about quiet groups: at most INACTIVE_NUDGE_MAX (default 3)
+    reminders per quiet spell, then silence until the group is active again.
+    Rules and kill switch live in inactivity_nudge.py. Runs daily."""
     try:
-        from .models import db, User, TelegramGroup, MessageBuffer, BotDMMessage
-        from datetime import datetime, timedelta
-
-        cutoff = datetime.utcnow() - timedelta(days=7)
-        groups = TelegramGroup.query.filter_by(is_disabled=False, bot_status="active").all()
-        nudged = 0
-
-        for group in groups:
-            try:
-                recent = (
-                    MessageBuffer.query
-                    .filter_by(telegram_group_id=group.telegram_group_id)
-                    .filter(MessageBuffer.created_at >= cutoff)
-                    .first()
-                )
-                if recent:
-                    continue  # Group is active
-
-                owner = User.query.get(group.owner_user_id) if group.owner_user_id else None
-                if not owner or not owner.telegram_user_id:
-                    continue
-
-                text = (
-                    f"👋 Heads up: Your group *{group.title}* hasn't had any messages in 7+ days.\n\n"
-                    "Consider posting an update or checking if the bot is still active in the group."
-                )
-                _send_telegram_dm(owner.telegram_user_id, text)
-
-                log = BotDMMessage(
-                    user_id=owner.id,
-                    direction="out",
-                    content=text,
-                    intent="inactive_group_nudge",
-                )
-                db.session.add(log)
-                nudged += 1
-
-            except Exception as exc:
-                logger.warning("check_inactive_groups: group %s failed: %s", group.telegram_group_id, exc)
-                continue
-
+        from .inactivity_nudge import run
+        nudged = run(_send_telegram_dm)
         if nudged:
-            db.session.commit()
             logger.info("[celery:check_inactive_groups] nudged=%d", nudged)
 
     except Exception as exc:
