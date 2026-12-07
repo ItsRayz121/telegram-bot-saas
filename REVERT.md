@@ -4288,6 +4288,31 @@ git push origin main
 
 ---
 
+## `<sha>` — Retry cap follow-up: clearer digest error, workflow pause reason, no false reopen alert
+**Date:** 2026-12-07 · **Risk:** low · **Touches:** hot path (night mode alert condition)
+
+### What changed
+- "Send digest now" now says why nothing was delivered (HTTP 422 with a readable reason) instead of a raw error; it used to report "Digest sent" even when the group send failed.
+- Paused workflows show why they were paused (Workspace → Automations and the workflow builder).
+- Night mode only sends "couldn't reopen" when a reopen actually failed, not when a notice delete hiccups while the group is meant to be closed.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The previous messages and alert condition. Nothing is deleted, sent or charged by this change.
+
+### Kill switch (if any)
+`RETRY_CAPS=off` (from `072cb39`) still applies.
+
+### Safety properties (verified, not assumed)
+- Full backend suite (487) and night-mode / retry-policy tests pass; frontend page tests pass; both edited JSX files compile.
+
+---
+
 ## Template — copy this for the next change
 
 ```markdown

@@ -46,3 +46,9 @@ def test_friendly_reasons():
     assert "admin permission" in rp.friendly(Exception("Not enough rights to send"))
     assert "no longer in" in rp.friendly(Exception("Forbidden: bot was kicked from the group chat"))
     assert "Reconnect" in rp.friendly(Exception("invalid_grant"))
+
+
+def test_undelivered_digest_reason_is_readable():
+    # The "Send digest now" route shows this text when nobody got the digest.
+    msg = f"The digest wasn't delivered: {rp.friendly(Exception('Forbidden: bot was kicked from the supergroup chat'))}"
+    assert msg == "The digest wasn't delivered: The bot is no longer in this group or channel."

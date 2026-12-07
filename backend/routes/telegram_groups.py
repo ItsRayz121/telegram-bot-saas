@@ -1246,7 +1246,10 @@ def send_digest_now(group_id):
         future.result(timeout=30)
         return jsonify({"message": "Digest sent"}), 200
     except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+        # The send now raises when nobody received the digest (it used to report
+        # "Digest sent" regardless). Show a reason the owner can act on.
+        from ..retry_policy import friendly
+        return jsonify({"error": f"The digest wasn't delivered: {friendly(exc)}"}), 422
 
 
 @tg_groups_bp.route("/<group_id>/digest/history", methods=["GET"])

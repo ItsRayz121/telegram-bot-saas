@@ -446,7 +446,8 @@ def _tick(now, bot_resolver):
                 st.updated_at = now
                 db.session.commit()
                 cap = rp.max_attempts()
-                if rp.enabled() and before < cap <= st.failures and (closing or is_closed):
+                reopening = is_closed and not want_closed  # not a notice-delete hiccup while closed
+                if rp.enabled() and before < cap <= st.failures and (closing or reopening):
                     _alert_gave_up(chat_id, bot_key, title, closing, st.last_error)
             except Exception:
                 db.session.rollback()

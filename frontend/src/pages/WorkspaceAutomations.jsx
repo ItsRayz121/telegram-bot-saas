@@ -144,6 +144,11 @@ function WorkflowCard({ wf, groups, onToggle, onDelete }) {
               {wf.run_count} runs
               {wf.last_run_at ? ` · Last: ${new Date(wf.last_run_at).toLocaleDateString()}` : ''}
             </Typography>
+            {!wf.is_active && wf.paused_reason && (
+              <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 0.25 }}>
+                {wf.paused_reason.replace(/\.$/, '')}. Fix it, then press Activate.
+              </Typography>
+            )}
           </Box>
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>

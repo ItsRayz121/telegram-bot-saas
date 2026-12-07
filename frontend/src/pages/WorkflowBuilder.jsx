@@ -287,6 +287,11 @@ function WorkflowCard({ wf, onEdit, onToggle, onDelete }) {
           {wf.actions?.length || 0} action{wf.actions?.length !== 1 ? 's' : ''} ·
           Run {wf.run_count} time{wf.run_count !== 1 ? 's' : ''}
         </Typography>
+        {!wf.is_active && wf.paused_reason && (
+          <Typography fontSize="0.75rem" color="warning.main" mt={0.5}>
+            {wf.paused_reason.replace(/\.$/, '')}. Fix it, then switch it back on.
+          </Typography>
+        )}
         <Button size="small" sx={{ mt: 0.5, fontSize: '0.72rem', px: 0 }}
           onClick={() => setExpanded(v => !v)}>
           {expanded ? 'Hide' : 'Show'} run history
@@ -352,7 +357,7 @@ export default function WorkflowBuilder() {
   const toggle = async wf => {
     try {
       const { data } = await autoApi.toggleWorkflow(wf.id);
-      setWorkflows(prev => prev.map(w => w.id === wf.id ? { ...w, is_active: data.workflow?.is_active ?? !w.is_active } : w));
+      setWorkflows(prev => prev.map(w => w.id === wf.id ? { ...w, is_active: data.workflow?.is_active ?? !w.is_active, paused_reason: data.workflow?.paused_reason ?? null } : w));
     } catch { load(); }
   };
 
