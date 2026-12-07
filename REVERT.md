@@ -97,7 +97,7 @@ None (set `settings.action_max_attempts` very high per campaign to effectively k
 
 #### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -119,7 +119,7 @@ git push origin main
 
 #### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -142,7 +142,7 @@ git push origin main
 
 #### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -173,7 +173,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -202,7 +202,7 @@ None. Fastest undo is Railway "Redeploy" on the previous deployment (backend) or
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -231,7 +231,7 @@ None. Fast undo is Railway "Redeploy" on the previous deployment.
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -262,7 +262,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 Optional, to drop the index at once: `DROP INDEX IF EXISTS uq_tg_group_invite_one_pending;` (reverting the code alone leaves it in place; it only blocks duplicate pending invites, which the old code also refused).
@@ -291,7 +291,7 @@ Optional, to drop the index at once: `DROP INDEX IF EXISTS uq_tg_group_invite_on
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -713,7 +713,7 @@ None needed for the read-only pages. If reviewing misbehaves, the old behaviour 
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 ```
 
 ### What a revert does NOT undo
@@ -741,7 +741,7 @@ None needed - nothing here sends, deletes or charges anything.
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 ```
 
 ### What a revert does NOT undo
@@ -761,7 +761,7 @@ Nothing is written by this change, so there is nothing stored to restore. Previo
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -791,7 +791,7 @@ None needed (display and layout only). The sharing kill switch (`group_team_acce
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -824,7 +824,7 @@ Same flag as before: **Admin panel -> Configuration -> Feature flags -> `group_t
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -859,7 +859,7 @@ Same one as before: **Admin panel -> Configuration -> Feature flags -> `group_te
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -892,7 +892,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2125,7 +2125,7 @@ the group back. Check the `group_unlinked` event before assuming.
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2159,7 +2159,7 @@ is automatic on variable change; no deploy needed.
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2336,7 +2336,7 @@ Railway variables, ~30 s, no deploy:
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 Railway redeploys and installs the old pins. No migration is involved.
@@ -2369,7 +2369,7 @@ None. If bots suddenly fail to start with "decrypt" errors in the logs, revert i
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 The extra column stays in the database, unused and harmless.
@@ -2599,7 +2599,7 @@ None added. Setting `OPENAI_API_KEY` on the Guildizer service (or the Echo/Teleg
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2657,7 +2657,7 @@ Set `GUILD_SYNC_SAVEPOINTS=0` on the **Discord Bot (worker)** service: sync retu
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2686,7 +2686,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2710,7 +2710,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2737,7 +2737,7 @@ None (default mode is unchanged behaviour). Setting every mode back to Fixed in 
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2763,7 +2763,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2791,7 +2791,7 @@ Empty the "Roles open for application" list in Members → Roles: `/applyrole` t
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2817,7 +2817,7 @@ Untick every action in "Staff approval" (Moderation → Behavior → Warning Esc
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2847,7 +2847,7 @@ None needed for the indexes/locks. To stop the Discord-change history rows only,
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2877,7 +2877,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2903,7 +2903,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2933,7 +2933,7 @@ Unset `OUTBOUND_USE_PROXY` (Guildizer API + Discord Bot services): back to direc
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2960,7 +2960,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -2989,7 +2989,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3019,7 +3019,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3044,7 +3044,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3516,7 +3516,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3545,7 +3545,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3575,7 +3575,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3601,7 +3601,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3629,7 +3629,7 @@ git push origin main
 ### To revert
 ```bash
 git log --oneline --grep="UX sprint 1"
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3663,7 +3663,7 @@ None (UI only). Revert is the rollback.
 
 ### To revert
 ```bash
-git revert <sha>   # sha is the commit that carries this entry
+git revert 78e4010   # sha is the commit that carries this entry
 ```
 
 ### What revert restores, and what it does NOT
@@ -3687,7 +3687,7 @@ None (frontend only). Vercel instant rollback to the previous deployment also wo
 
 ### To revert
 ```bash
-git revert <sha>   # the commit that carries this entry
+git revert 78e4010   # the commit that carries this entry
 git push origin main
 ```
 
@@ -3717,7 +3717,7 @@ Set `INVITE_XP_ENABLED=0` on the **backend** service (Telegram) and/or the **Gui
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 Vercel rebuilds with react-scripts from the reverted `package.json`.
@@ -3748,7 +3748,7 @@ If Mini App login breaks: remove `defer` from the `tg-boot.js` script tag in `fr
 ### To revert
 ```bash
 git log --oneline --grep "real moderation count"   # find the sha
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3775,7 +3775,7 @@ None needed (read-only stats, presentational UI). Stats look wrong → revert; t
 ### To revert
 ```bash
 git log --oneline --grep "redesigned login and sign-up"   # find the sha
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3802,7 +3802,7 @@ None. If sign-in breaks, revert: Vercel redeploys the old UI in about 2 minutes.
 ### To revert
 ```bash
 git log --oneline --grep "hydrate the pre-rendered homepage"   # find the sha
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3830,7 +3830,7 @@ git push origin main
 ### To revert
 ```bash
 git log --oneline --grep "forgot/reset password on the new layout"   # find the sha
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3859,7 +3859,7 @@ git push origin main
 ### To revert
 Settings in Railway do not change with git. To go back to config files:
 ```bash
-git revert <sha>                      # restores the four files
+git revert 78e4010                      # restores the four files
 git push origin main
 railway config migrate undo           # restores the saved config-file paths (.railway/.cac-migration.json)
 ```
@@ -3902,7 +3902,7 @@ None (deploy configuration). If a deploy misbehaves, fix `.railway/railway.ts` a
 ### To revert
 ```bash
 git log --oneline --grep "Continue with Google"   # find the sha
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -3936,7 +3936,7 @@ Admin panel → Feature flags → **`google_signin_enabled` = off**. Within 30 s
 ### To revert
 ```bash
 git log --oneline --grep "dashboard inside Discord"   # find the sha
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 **Before reverting:** if Activities are switched on in the Developer Portal, switch them off first (Developer Portal → Activities → Settings), or delete the "Launch" entry point command. The old `tree.sync()` cannot boot while that command exists.
@@ -3978,7 +3978,7 @@ git push origin main
 ### To revert
 ```bash
 git log --oneline --grep "stay on the Telegizer account"   # find the sha
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 Then, to remove stored Discord refresh tokens and links (recommended):
@@ -4015,7 +4015,7 @@ UPDATE users SET refresh_token = NULL, telegizer_user_id = NULL;
 ### To revert
 ```bash
 git log --oneline --grep "One-click Add Guildizer"   # find the sha
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -4067,7 +4067,7 @@ Same commit as "One-click Add Guildizer" above; reverting it removes both.
 ### To revert
 ```bash
 git log --oneline --grep "private channels without Administrator"   # find the sha
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -4288,7 +4288,7 @@ git push origin main
 
 ---
 
-## `<sha>` — Retry cap follow-up: clearer digest error, workflow pause reason, no false reopen alert
+## `78e4010` — Retry cap follow-up: clearer digest error, workflow pause reason, no false reopen alert
 **Date:** 2026-12-07 · **Risk:** low · **Touches:** hot path (night mode alert condition)
 
 ### What changed
@@ -4298,7 +4298,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ```
 
@@ -4324,7 +4324,7 @@ git push origin main
 
 ### To revert
 ​```bash
-git revert <sha>
+git revert 78e4010
 git push origin main
 ​```
 
