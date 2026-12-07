@@ -28,6 +28,8 @@ _ALLOWED_SETTING_KEYS = {
     # shared blocks edited by the unified frontend — were rejecting the
     # whole save on the official board (custom board has no allow-list)
     "assistant", "command_routing", "warning_escalation",
+    # scheduled group close (night_mode.py)
+    "night_mode",
 }
 
 # Sections that have their own endpoint (PUT .../command-table). The page loads

@@ -4194,7 +4194,7 @@ git push origin main
 
 ---
 
-## `<sha>` — One warning ladder, AutoMod warnings actually count, raid join-mutes expire
+## `b717c76` — One warning ladder, AutoMod warnings actually count, raid join-mutes expire
 **Date:** 2026-12-06 · **Risk:** medium · **Touches:** bot hot path (warnings, mutes, bans)
 
 ### What changed
@@ -4206,7 +4206,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert b717c76
 git push origin main
 ```
 
@@ -4223,6 +4223,35 @@ git push origin main
 - `backend/tests/test_warning_policy.py`: ladder beats single threshold; an enabled empty ladder does nothing; per-step windows; legacy settings map to one step.
 - `backend/tests/test_raid_join_mute.py`: lockdown join-mutes carry an end date and use the remaining lockdown time.
 - Full backend suite: 452 passed.
+
+---
+
+## `<sha>` — Scheduled group close (night mode) with notice, image and auto-delete
+**Date:** 2026-12-07 · **Risk:** medium · **Touches:** bot hot path (group permissions), new tables `group_media`, `group_close_state`
+
+### What changed
+- New card Moderation › Behavior › **Scheduled close** (official and custom bots). Settings in `settings.night_mode`: close/open time, days, timezone, closing notice (text + optional photo), opening notice, when each notice is deleted.
+- Every minute the in-process scheduler (`_run_night_mode` → `backend/night_mode.py`) closes the group with `setChatPermissions` (members read-only, admins can still post) and later restores the group's **own** saved permissions. If the saved permissions were already read-only it opens with normal member permissions instead, so a group can't stay locked.
+- Notice images are stored in the DB (`group_media`, JPEG ≤1600 px, max 5 MB upload, 3 newest kept per group). Upload: `POST /api/telegram-groups/<chat>/night-mode/image` (custom: `/api/bots/<b>/groups/<g>/night-mode/image`), owner/manager only.
+
+### To revert
+**Set the kill switch first and wait one minute**, so every group the feature closed is reopened. Then:
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ No more scheduled closing; the card disappears.
+- ⚠️ A revert does NOT reopen a group that is closed at that moment. Without the kill-switch step it stays read-only until an admin changes the group permissions in Telegram.
+- ⚠️ Notices already posted stay unless their delete time passed before the revert. Tables `group_media` / `group_close_state` stay (unused, harmless).
+
+### Kill switch (if any)
+`NIGHT_MODE=off`: never closes a group, but still reopens the ones it closed and finishes pending notice deletes. The dashboard shows "paused for maintenance".
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_night_mode.py`: windows inside a day / across midnight / chosen start days / timezones; equal times or no days never close; full close→open cycle restores the exact saved permissions; close notice deleted on open, open notice deleted on time; image only from the same group; missing admin rights leave the group open with a clear error; turning the card off at night reopens; kill switch reopens and never closes; an unlinked group that is closed still reopens; upload is owner-scoped, re-encoded, decompression bombs refused.
+- `frontend/src/components/NightModeCard.test.jsx`: summary in the group timezone, day toggles, live error shown.
 
 ---
 

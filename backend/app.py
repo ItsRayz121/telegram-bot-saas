@@ -304,6 +304,8 @@ def create_app():
     app.register_blueprint(auth_bp)
     app.register_blueprint(bots_bp)
     app.register_blueprint(settings_bp)
+    from .routes.night_mode import night_mode_bp
+    app.register_blueprint(night_mode_bp)
     app.register_blueprint(billing_bp)
     app.register_blueprint(analytics_bp)
     app.register_blueprint(admin_bp)
@@ -3170,6 +3172,8 @@ def _scheduler_loop(app):
             _run_task_with_timeout(_run_scheduled_polls, timeout=30, label="_run_scheduled_polls", flask_app=app)
             _run_task_with_timeout(_run_official_scheduled_messages, timeout=30, label="_run_official_scheduled_messages", flask_app=app)
             _run_task_with_timeout(_run_official_scheduled_polls, timeout=30, label="_run_official_scheduled_polls", flask_app=app)
+            # Scheduled group close (night mode): open/close + timed notice deletes.
+            _run_task_with_timeout(_run_night_mode, timeout=55, label="_run_night_mode", flask_app=app)
             # Check subscription expiry warnings every 6 hours
             if now_ts - _last_expiry_check[0] > 6 * 3600:
                 _last_expiry_check[0] = now_ts
@@ -3508,6 +3512,22 @@ def _run_official_scheduled_messages():
 
     db.session.commit()
     _scheduler_log.info("[SCHEDULER] Finished processing %d official scheduled messages", len(pending))
+
+
+def _run_night_mode():
+    """Close/reopen groups on their night-mode schedule (night_mode.py)."""
+    from .models import db
+    try:
+        # Safety net only (Procfile runs one worker, and only the process that
+        # runs the bots can act). Released at the tick's first commit.
+        if not db.session.execute(text("SELECT pg_try_advisory_xact_lock(2011)")).scalar():
+            return
+    except Exception:
+        db.session.rollback()  # not Postgres (tests/local): single process anyway
+    from . import night_mode
+    summary = night_mode.run_tick()
+    if any(summary.values()):
+        _scheduler_log.info("[SCHEDULER] night mode: %s", summary)
 
 
 def _run_official_scheduled_polls():

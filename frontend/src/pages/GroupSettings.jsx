@@ -60,6 +60,7 @@ import HelpTip from '../components/HelpTip';
 import DurationPicker, { formatDuration } from '../components/DurationPicker';
 import WarningEscalationCard from '../components/WarningEscalationCard';
 import RankCardStyle from '../components/RankCardStyle';
+import NightModeCard from '../components/NightModeCard';
 import { FlowSteps } from '../components/FlowEmptyState';
 import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
@@ -1807,6 +1808,9 @@ function GroupSettingsInner() {
         {cat === 'moderation' && subTab === 1 && (
           <>
             <WarningEscalationCard mod={mod} we={we} updateSetting={updateSetting} />
+
+            <NightModeCard botId={botId} groupId={groupId} settingsData={settingsData}
+              updateSetting={updateSetting} groupTitle={groupDisplayName} />
 
             {/* #10 — auto-delete warning/action notices from the group chat */}
             <CollapsibleCard

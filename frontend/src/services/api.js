@@ -221,6 +221,10 @@ const _PROTECTION_TYPES = [
   'bot_join', 'bot_approved', 'raid_mode_activated', 'raid_lockdown_join',
 ];
 
+const _nightBase = (botId, groupId) => (botId === 'official'
+  ? `/api/telegram-groups/${groupId}/night-mode`
+  : `/api/bots/${botId}/groups/${groupId}/night-mode`);
+
 export const settings = {
   // Protection log: official reads BotEvent (/protection-log); custom reads its
   // AuditLog (filtered client-side to the protection action types). Both
@@ -337,6 +341,17 @@ export const settings = {
     botId === 'official'
       ? api.patch(`/api/telegram-groups/${groupId}/escalations/${eventId}`, data)
       : api.patch(`/api/bots/${botId}/groups/${groupId}/escalations/${eventId}`, data),
+
+  // Scheduled group close (night mode): notice image + live status. The
+  // schedule itself is saved with the rest of the settings.
+  nightModeStatus: (botId, groupId) => api.get(`${_nightBase(botId, groupId)}/status`),
+  uploadNightImage: (botId, groupId, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post(`${_nightBase(botId, groupId)}/image`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  getNightImage: (botId, groupId, mediaId) =>
+    api.get(`${_nightBase(botId, groupId)}/image/${mediaId}`, { responseType: 'blob' }),
 
   // AI Activity: AI-generated action log + metrics (reporting layer)
   getAIActivity: (botId, groupId, params) =>

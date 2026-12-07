@@ -3199,6 +3199,65 @@ class EscalationEvent(db.Model):
         }
 
 
+class GroupMedia(db.Model):
+    """An image an admin uploaded for a bot message (e.g. the night-close notice).
+
+    Stored in the database like blog media, so it survives redeploys without a
+    file store. Scoped to one chat + bot: a lookup always filters on both, so an
+    id copied into another group's settings does nothing."""
+    __tablename__ = "group_media"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False, index=True)
+    bot_key = db.Column(db.String(40), nullable=False)        # "official" | "bot:<id>"
+    purpose = db.Column(db.String(40), nullable=False)        # e.g. "night_mode"
+    content_type = db.Column(db.String(60), nullable=False, default="image/jpeg")
+    data = db.Column(db.LargeBinary, nullable=False)
+    byte_size = db.Column(db.Integer, nullable=False, default=0)
+    width = db.Column(db.Integer, nullable=True)
+    height = db.Column(db.Integer, nullable=True)
+    uploaded_by = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self):
+        return {"id": self.id, "purpose": self.purpose, "content_type": self.content_type,
+                "byte_size": self.byte_size, "width": self.width, "height": self.height,
+                "created_at": self.created_at.isoformat() if self.created_at else None}
+
+
+class GroupCloseState(db.Model):
+    """Runtime state of a scheduled group close (night_mode.py).
+
+    Kept out of the settings JSON on purpose: the dashboard saves the whole
+    settings object, which would overwrite state the bot wrote in between."""
+    __tablename__ = "group_close_state"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False, index=True)
+    bot_key = db.Column(db.String(40), nullable=False)        # "official" | "bot:<id>"
+    closed = db.Column(db.Boolean, default=False, nullable=False)
+    closed_at = db.Column(db.DateTime, nullable=True)
+    # The group's own default permissions before closing, restored on open.
+    saved_permissions = db.Column(db.JSON, nullable=True)
+    close_message_id = db.Column(db.BigInteger, nullable=True)
+    close_delete_at = db.Column(db.DateTime, nullable=True)
+    close_delete_on_open = db.Column(db.Boolean, default=False, nullable=False)
+    open_message_id = db.Column(db.BigInteger, nullable=True)
+    open_delete_at = db.Column(db.DateTime, nullable=True)
+    failures = db.Column(db.Integer, default=0, nullable=False)
+    last_error = db.Column(db.String(300), nullable=True)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("chat_id", "bot_key", name="uq_group_close_state_chat_bot"),
+    )
+
+    def to_dict(self):
+        return {"closed": bool(self.closed),
+                "closed_at": self.closed_at.isoformat() if self.closed_at else None,
+                "last_error": self.last_error}
+
+
 class PendingReminderState(db.Model):
     """Transient state while bot collects reminder time/frequency from the user."""
     __tablename__ = "pending_reminder_states"
