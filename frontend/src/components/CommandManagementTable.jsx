@@ -33,7 +33,7 @@ const TIME_PRESETS = [3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600, 900,
 
 // A native <select>: on a phone it opens the system picker (a scroll wheel on iPhone),
 // so nobody has to type seconds.
-function TimeSelect({ value, limits, onCommit, disabled, command }) {
+function TimeSelect({ value, limits, onCommit, disabled, command, fullWidth = false }) {
   const min = limits?.min_seconds ?? 1;
   const max = limits?.max_seconds ?? 86400;
   const opts = [...new Set([...TIME_PRESETS.filter((v) => v >= min && v <= max), Number(value)])]
@@ -41,14 +41,14 @@ function TimeSelect({ value, limits, onCommit, disabled, command }) {
     .sort((a, b) => a - b);
   return (
     <TextField
-      select size="small" value={Number(value)} disabled={disabled}
+      select size="small" value={Number(value)} disabled={disabled} fullWidth={fullWidth}
       SelectProps={{ native: true }}
       onChange={(e) => {
         const n = Number(e.target.value);
         onCommit(validSeconds(n, limits) ? n : null);
       }}
       inputProps={{ 'aria-label': `Delete ${command} after` }}
-      sx={{ minWidth: 88, '& select': { py: 0.6, pl: 1, fontSize: '0.8rem' } }}
+      sx={{ minWidth: 88, '& .MuiInputBase-root': { height: CONTROL_H }, '& select': { py: 0, pl: 1, fontSize: '0.8rem' } }}
     >
       {opts.map((v) => <option key={v} value={v}>{formatDuration(v, { short: true })}</option>)}
     </TextField>
@@ -56,7 +56,9 @@ function TimeSelect({ value, limits, onCommit, disabled, command }) {
 }
 
 const ROLE_LABEL = { admins: 'Admins', members: 'Members' };
-const sxSelect = { fontSize: '0.8rem', '& .MuiSelect-select': { py: 0.5, pl: 1, pr: '24px !important' } };
+// One height for every control in a command row, so selects and toggles line up.
+const CONTROL_H = 36;
+const sxSelect = { fontSize: '0.8rem', height: CONTROL_H, '& .MuiSelect-select': { py: 0.5, pl: 1, pr: '24px !important' } };
 
 // [] = everyone. Picking "Everyone" clears the roles; picking both Admins and Members is the same as Everyone.
 export function nextRoles(picked) {
@@ -153,8 +155,8 @@ function TogglePill({ checked, disabled, onChange, label, ariaLabel }) {
     <Box
       component="label"
       sx={{
-        display: 'inline-flex', alignItems: 'center', gap: 0.5, height: 32, px: 1.25, borderRadius: 999,
-        border: 1, fontSize: '0.8rem', fontWeight: 500, userSelect: 'none', whiteSpace: 'nowrap',
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0.5, height: CONTROL_H, px: 1, borderRadius: 1.5,
+        border: 1, fontSize: '0.78rem', fontWeight: 500, userSelect: 'none', whiteSpace: 'nowrap', minWidth: 0,
         cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.45 : 1,
         borderColor: checked ? 'primary.main' : 'divider',
         bgcolor: checked ? (t) => `${t.palette.primary.main}1f` : 'transparent',
@@ -168,7 +170,7 @@ function TogglePill({ checked, disabled, onChange, label, ariaLabel }) {
         onChange={(e) => onChange(e.target.checked)}
         style={{ position: 'absolute', opacity: 0, width: 1, height: 1, margin: 0 }}
       />
-      <Box component="span" aria-hidden sx={{ display: 'flex', '& svg': { fontSize: 16 } }}>
+      <Box component="span" aria-hidden sx={{ display: 'flex', '& svg': { fontSize: 14 } }}>
         {checked ? <CheckRounded /> : <CloseRounded />}
       </Box>
       {label}
@@ -218,7 +220,8 @@ function CommandCard({ row, accessMode, accessLabel, topics, limits, canDeleteCo
         <Box sx={{ mt: 1 }}><TopicPicker row={row} topics={topics} onChange={(patch) => set(row.command, patch)} /></Box>
       )}
       <Typography component="span" sx={{ ...label, mt: 1 }}>Auto-delete after the bot replies</Typography>
-      <Stack direction="row" alignItems="center" flexWrap="wrap" useFlexGap gap={0.75}>
+      {/* Three equal columns: the two toggles and the timer share one width and height. */}
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1, alignItems: 'center' }}>
         <TogglePill
           label="Command" ariaLabel={`Delete ${row.command} message`}
           checked={canDeleteCommand && row.delete_command} disabled={!canDeleteCommand}
@@ -229,13 +232,12 @@ function CommandCard({ row, accessMode, accessLabel, topics, limits, canDeleteCo
           checked={row.delete_reply}
           onChange={(v) => set(row.command, { delete_reply: v })}
         />
-        <Box sx={{ flex: 1 }} />
         <TimeSelect
-          value={row.seconds} limits={limits} command={row.command}
+          value={row.seconds} limits={limits} command={row.command} fullWidth
           disabled={!(row.delete_reply || (canDeleteCommand && row.delete_command))}
           onCommit={(n) => set(row.command, n === null ? { _invalid: true } : { seconds: n, _invalid: false })}
         />
-      </Stack>
+      </Box>
     </Paper>
   );
 }

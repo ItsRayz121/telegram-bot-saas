@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Box, Button, Chip, Collapse, IconButton, Paper, Stack, Table, TableBody, TableCell,
+  Box, Chip, Collapse, IconButton, Paper, Stack, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Tooltip, Typography,
 } from '@mui/material';
 import { ExpandMore } from '@mui/icons-material';
@@ -92,25 +92,33 @@ export default function MembersTable({ members, loading, period, isOfficial, bot
     return (
       <Stack spacing={1.25} aria-busy={loading}>
         {members.map((m) => (
-          <Paper key={m.id} variant="outlined" sx={{ p: 1.5 }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'flex-start' }}>
-              <MemberLink member={{ ...m, name: m.first_name }} profile={profile(m)} secondary={m.username ? `@${m.username}` : `ID ${m.telegram_user_id}`} />
-              <Chip size="small" variant="outlined" label={m.role} />
+          <Paper key={m.id} variant="outlined" sx={{ px: 1.5, py: 1.25 }}>
+            {/* Two lines: who + XP, then level, role and status as one quiet line. */}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <MemberLink member={{ ...m, name: m.first_name }} profile={profile(m)} secondary={m.username ? `@${m.username}` : `ID ${m.telegram_user_id}`} />
+              </Box>
+              <Typography variant="body2" fontWeight={700} color="primary.main" sx={{ whiteSpace: 'nowrap' }}>
+                {(m[xpField] ?? 0).toLocaleString()}
+                <Typography component="span" variant="caption" color="text.secondary"> XP</Typography>
+              </Typography>
+              <IconButton
+                size="small" aria-label={open === m.id ? 'Hide details' : 'More details'} aria-expanded={open === m.id}
+                onClick={() => setOpen(open === m.id ? null : m.id)}
+              >
+                <ExpandMore fontSize="small" sx={{ transform: open === m.id ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
+              </IconButton>
             </Box>
-            <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-              <Chip size="small" color="primary" variant="outlined" label={`${XP_LABEL[period] || 'XP'} ${(m[xpField] ?? 0).toLocaleString()}`} />
-              <Chip size="small" variant="outlined" label={`Lv ${m.level}`} />
-              {(m.active_warnings ?? m.warnings) > 0 && <Chip size="small" color="warning" label={`${m.active_warnings ?? m.warnings} warning${(m.active_warnings ?? m.warnings) === 1 ? '' : 's'}`} />}
-              {m.wallet_address && <Chip size="small" color="success" variant="outlined" label="Wallet" />}
-            </Stack>
-            <Box sx={{ mt: 1 }}><StatusChips m={m} /></Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, mt: 0.75, pl: 4.5 }}>
+              <Typography variant="caption" color="text.secondary">
+                {[`Lv ${m.level}`, m.role, m.is_verified ? 'Verified' : 'Unverified'].filter(Boolean).join(' · ')}
+              </Typography>
+              {(m.active_warnings ?? m.warnings) > 0 && <Chip size="small" color="warning" sx={{ height: 20 }} label={`${m.active_warnings ?? m.warnings} warn`} />}
+              {m.is_muted && <Chip size="small" color="warning" variant="outlined" sx={{ height: 20 }} label="Muted" />}
+              {m.is_admin && <Chip size="small" color="info" variant="outlined" sx={{ height: 20 }} label="Admin" />}
+              {m.wallet_address && <Chip size="small" color="success" variant="outlined" sx={{ height: 20 }} label="Wallet" />}
+            </Box>
             <Collapse in={open === m.id} unmountOnExit><ExtraDetails m={m} fmt={fmt} /></Collapse>
-            <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
-              <ProfileButton to={profile(m)} />
-              <Button size="small" onClick={() => setOpen(open === m.id ? null : m.id)} aria-expanded={open === m.id}>
-                {open === m.id ? 'Less' : 'More details'}
-              </Button>
-            </Box>
           </Paper>
         ))}
       </Stack>

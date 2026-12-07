@@ -191,11 +191,25 @@ def note_message(chat_id, user_id, text, settings: dict) -> bool:
 
 # ── Lockdown actions (Telegram side) ──────────────────────────────────────────
 
-async def _restrict_member(bot, chat_id, user_id) -> bool:
+def lockdown_seconds_left(chat_id, settings: dict) -> int:
+    """Seconds until both the auto raid lockdown and any emergency lockdown end."""
+    left = seconds_remaining(chat_id)
+    dt = manual_lockdown_until(settings or {})
+    if dt:
+        left = max(left, int((dt - datetime.utcnow()).total_seconds()))
+    return max(0, left)
+
+
+async def _restrict_member(bot, chat_id, user_id, seconds=600) -> bool:
+    # Always time-limited: these members skip verification on join, so a mute
+    # with no until_date would keep them silenced long after the raid ended.
+    # Telegram treats < 30 s as "forever", hence the 60 s floor.
+    until = datetime.utcnow() + timedelta(seconds=max(60, int(seconds or 600)))
     try:
         await bot.restrict_chat_member(
             chat_id=chat_id, user_id=user_id,
             permissions=ChatPermissions(can_send_messages=False),
+            until_date=until,
         )
         return True
     except Exception as exc:
@@ -219,7 +233,8 @@ async def lockdown_joiner(bot, chat_id, user_id, settings: dict) -> str:
     cfg = get_config(settings)
     if cfg.get("lockdown_action") == "kick":
         return "kick" if await _kick_member(bot, chat_id, user_id) else "none"
-    return "mute" if await _restrict_member(bot, chat_id, user_id) else "none"
+    secs = lockdown_seconds_left(chat_id, settings) or cfg.get("lockdown_minutes", 10) * 60
+    return "mute" if await _restrict_member(bot, chat_id, user_id, secs) else "none"
 
 
 def lockdown_scope(settings: dict) -> str:

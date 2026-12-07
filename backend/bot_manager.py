@@ -1636,14 +1636,10 @@ class BotInstance:
         if update.effective_chat.type == "private":
             return
         try:
+            from .admin_list import format_admins
             admins = await context.bot.get_chat_administrators(update.effective_chat.id)
-            lines = ["👮 <b>Group Admins</b>\n"]
-            for a in admins:
-                name = _display_name(a.user)
-                role = "Owner" if a.status == "creator" else "Admin"
-                custom = f" · <i>{_html_escape(a.custom_title)}</i>" if getattr(a, "custom_title", None) else ""
-                lines.append(f"• {_html_escape(name)} — {role}{custom}")
-            await update.message.reply_text("\n".join(lines), parse_mode="HTML")
+            await update.message.reply_text(
+                format_admins(admins, update.effective_chat.title), parse_mode="HTML")
         except Exception as e:
             await update.message.reply_text(
                 f"❌ Could not fetch admins.\nMake sure the bot is an admin with sufficient permissions.",

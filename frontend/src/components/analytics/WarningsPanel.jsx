@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Collapse, IconButton, InputAdornment, Pagination, Paper, Stack,
+  Box, Button, Chip, Collapse, IconButton, InputAdornment, Pagination, Paper, Stack,
   TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from '@mui/material';
 import { Delete, Search } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import { insights, settings } from '../../services/api';
+import HelpTip from '../HelpTip';
 import {
   BreakdownBars, EmptyNote, InsightError, Loading, MemberLink, Panel, PeriodChips, ProfileButton,
   StatGrid, StatTile, TrendChart, memberProfilePath, useInsight,
@@ -20,6 +21,14 @@ const PERIODS = [
 /** Plain-language description of the group's EXISTING escalation setup (read-only). */
 export function describeEscalation(e) {
   if (!e) return null;
+  // `steps` is the one policy the bots run (backend warning_policy.effective_steps).
+  if (Array.isArray(e.steps)) {
+    if (!e.steps.length) return 'No automatic action';
+    return e.steps.map((st) => {
+      const w = st.time_window_hours;
+      return `${st.at_warning} → ${st.label}${w ? ` (within ${w >= 24 && w % 24 === 0 ? `${w / 24}d` : `${w}h`})` : ''}`;
+    }).join(' · ');
+  }
   const parts = [];
   if (e.single_threshold?.enabled && e.single_threshold.threshold) {
     const w = e.single_threshold.window_hours;
@@ -161,9 +170,13 @@ export default function WarningsPanel({
               hint={s ? `${s.issued_members_in_period} member${s.issued_members_in_period === 1 ? '' : 's'}${s.removed_in_period != null ? ` · ${s.removed_in_period} since removed` : ' · removed ones are not kept'}` : undefined} />
           </StatGrid>
           {rule && (
-            <Alert severity="info" icon={false} sx={{ mb: 2 }}>
-              <strong>Current escalation rule:</strong> {rule}. Grouping members here is only a view — it does not create or change any threshold.
-            </Alert>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2, px: 1.5, py: 1, border: 1, borderColor: 'divider', borderRadius: 2 }}>
+              <Typography variant="body2" fontWeight={600}>Escalation</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0 }}>{rule}</Typography>
+              <HelpTip title="Escalation">
+                Warnings at which the bot acts, set in Moderation › Behavior › Warning escalation. This page only shows it.
+              </HelpTip>
+            </Box>
           )}
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' }, mb: 2 }}>
             <Panel

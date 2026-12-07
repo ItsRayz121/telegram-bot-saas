@@ -5,7 +5,7 @@ import {
   StatGrid, StatTile, TrendChart, memberProfilePath, useInsight,
 } from './shared';
 
-const WINDOW_LABEL = { '1d': 'the last 24 hours', '7d': 'the last 7 days', '30d': 'the last 30 days', all: 'all time' };
+const WINDOW_LABEL = { '1d': 'last 24h', '7d': 'last 7 days', '30d': 'last 30 days', all: 'all time' };
 const BREAKDOWN_ROWS = [
   { key: '1d', label: 'Last 24 hours' },
   { key: '7d', label: 'Last 7 days' },
@@ -32,19 +32,24 @@ export default function MembersOverview({
   return (
     <Box sx={{ mb: 2 }} aria-busy={loading}>
       {error && <InsightError message={`${error} - showing the last loaded numbers.`} onRetry={reload} />}
-      <StatGrid>
+      <StatGrid columns={{ xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))' }}>
         <StatTile label="Total members" value={data?.total_members} loading={loading && !data}
-          hint="Everyone in the group, per Telegram" />
+          hint="Per Telegram" />
         <StatTile label="Active members" value={data?.active_members} loading={loading && !data}
-          hint={win ? `Sent a message · ${win} · tap for 24h/7d/30d/all` : unknownHint}
+          hint={win ? `Sent a message · ${win}` : unknownHint}
           onClick={(e) => setPop({ anchor: e.currentTarget, kind: 'active' })} />
         <StatTile label="New members" value={data?.new_members} loading={loading && !data}
-          hint={win ? `Joined (verified or not) · ${win} · tap for 24h/7d/30d/all` : unknownHint}
+          hint={win ? `Joined · ${win}` : unknownHint}
           onClick={(e) => setPop({ anchor: e.currentTarget, kind: 'new' })} />
+        <StatTile label="Left" value={data?.left_members} loading={loading && !data}
+          hint={win ? `${data?.removed_members ? `+${data.removed_members} removed · ` : ''}${win}` : unknownHint} />
+        <StatTile label="Banned" value={data?.banned_members} loading={loading && !data}
+          tone={data?.banned_members ? 'error.main' : undefined}
+          hint={win ? `By admins or AutoMod · ${win}` : unknownHint} />
         <StatTile
           label="With active warnings" value={data?.members_with_active_warnings} loading={loading && !data}
           tone={data?.members_with_active_warnings ? 'warning.main' : undefined}
-          hint={data ? `${data.active_warning_records} active warning record${data.active_warning_records === 1 ? '' : 's'}` : undefined}
+          hint={data ? `${data.active_warning_records} record${data.active_warning_records === 1 ? '' : 's'} · tap to filter` : undefined}
           onClick={onToggleWarned} selected={warnedOnly}
         />
       </StatGrid>

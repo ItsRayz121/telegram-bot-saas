@@ -17,6 +17,7 @@ Key design decisions:
 
 import asyncio
 import logging
+import os
 import random
 import re
 import threading
@@ -3989,6 +3990,56 @@ async def _announce_raid(bot, group_id, settings, flask_app):
         pass
 
 
+def _automod_warn_enabled(settings: dict, rule: str) -> bool:
+    """The rule's "Warn user" switch. Rules without their own config block
+    (hidden URLs, promo patterns, Smart AI) use Smart moderation's switch."""
+    am = (settings or {}).get("automod", {}) or {}
+    cfg = am.get(rule)
+    if not isinstance(cfg, dict):
+        cfg = am.get("smart_mod", {}) or {}
+    return bool(cfg.get("warn_user"))
+
+
+def _record_automod_warning(flask_app, group_id: str, message, reason: str, msg_text=None):
+    """Store an AutoMod warning; returns the member's active warning count, or
+    None when disabled or on error. Kill switch: AUTOMOD_WARNINGS=0."""
+    if not flask_app or os.environ.get("AUTOMOD_WARNINGS", "1").strip().lower() in ("0", "false", "off", "no"):
+        return None
+    user = message.from_user if message else None
+    if user is None:
+        return None
+    try:
+        with flask_app.app_context():
+            from .models import db, OfficialMember, OfficialWarning
+            db.session.add(OfficialWarning(
+                telegram_group_id=str(group_id),
+                target_user_id=str(user.id),
+                target_username=user.username or "",
+                moderator_user_id="automod",
+                moderator_username="AutoMod",
+                reason=f"AutoMod: {reason}",
+                message_text=(msg_text or None),
+            ))
+            db.session.commit()
+            count = OfficialWarning.query.filter_by(
+                telegram_group_id=str(group_id), target_user_id=str(user.id), active=True,
+            ).count()
+            m = OfficialMember.query.filter_by(
+                telegram_group_id=str(group_id), telegram_user_id=str(user.id)).first()
+            if m:
+                m.warnings = count
+                db.session.commit()
+            return count
+    except Exception as exc:
+        _log.warning("[OfficialBot] AutoMod warning save failed: %s", exc)
+        try:
+            from .models import db
+            db.session.rollback()
+        except Exception:
+            pass
+        return None
+
+
 async def _automod_execute(bot, message, group_id: str, flask_app, rule: str, action: str,
                            mute_minutes: int = 5, notify_seconds: int = 10):
     """Delete the offending message and apply the configured action."""
@@ -4040,8 +4091,20 @@ async def _automod_execute(bot, message, group_id: str, flask_app, rule: str, ac
         except Exception:
             pass
 
+    # AutoMod warnings count like /warn ones: a stored OfficialWarning, then the
+    # group's escalation. Before this, "Warn user" only posted a notice, so
+    # warnings never added up and escalation never ran for AutoMod hits.
+    warn_count = None
+    if action == "warn" or (action == "delete" and _automod_warn_enabled(_full_settings, rule)):
+        warn_count = _record_automod_warning(flask_app, group_id, message, rule_label, msg_text)
+
     if action in ("delete", "warn"):
-        await _timed_notify(f"⚠️ {first_name}, your message was removed: {rule_label}.")
+        suffix = f" Warning {warn_count}." if warn_count else ""
+        await _timed_notify(f"⚠️ {first_name}, your message was removed: {rule_label}.{suffix}")
+        if warn_count:
+            await _check_warn_escalation(bot, chat_id, group_id, user_id,
+                                         ("@" + username) if username else first_name,
+                                         warn_count, flask_app)
     elif action == "mute":
         try:
             await bot.restrict_chat_member(
@@ -4634,90 +4697,71 @@ async def _apply_xp_penalty(flask_app, group_id: str, user_id: int, action: str)
 async def _check_warn_escalation(bot, chat_id: int, group_id: str,
                                   target_id: int, target_name: str,
                                   warn_count: int, flask_app):
-    """Apply escalation or max-warnings action when warn count crosses a threshold."""
-    mod = {}
-    we = {}
-    we_count = 0
+    """Apply the group's warning escalation after a new warning.
+
+    One policy (warning_policy.effective_steps): the ladder if enabled, else the
+    older single-threshold or max-warnings setting. Never more than one action
+    per warning."""
+    from . import warning_policy
+    step, count = None, 0
     try:
         with flask_app.app_context():
             from .models import TelegramGroup, OfficialWarning
             tg = TelegramGroup.query.filter_by(telegram_group_id=group_id).first()
-            if tg:
-                _settings = tg.settings or {}
-                mod = _settings.get("moderation", {})
-                we = _settings.get("warning_escalation", {})
-                # Windowed warning count for the owner-configured policy.
-                if we.get("enabled"):
-                    _window = we.get("time_window_hours", 24)
-                    if _window in (None, "", 0):
-                        we_count = warn_count
-                    else:
-                        _since = datetime.utcnow() - timedelta(hours=int(_window))
-                        we_count = OfficialWarning.query.filter(
-                            OfficialWarning.telegram_group_id == str(group_id),
-                            OfficialWarning.target_user_id == str(target_id),
-                            OfficialWarning.created_at >= _since,
-                        ).count()
+            if not tg:
+                return
+            _src, steps = warning_policy.effective_steps(tg.settings or {})
+
+            def _count(hours):
+                if not hours:
+                    return warn_count
+                return OfficialWarning.query.filter(
+                    OfficialWarning.telegram_group_id == str(group_id),
+                    OfficialWarning.target_user_id == str(target_id),
+                    OfficialWarning.active.is_(True),
+                    OfficialWarning.created_at >= datetime.utcnow() - timedelta(hours=int(hours)),
+                ).count()
+
+            step, count = warning_policy.pick_step(steps, _count)
     except Exception as exc:
         _log.debug("[OfficialBot] Warn escalation settings load failed: %s", exc)
         return
+    if not step:
+        return
 
-    max_warnings = mod.get("max_warnings", 3)
-    warning_action = mod.get("warning_action", "mute")
-    mute_duration = mod.get("mute_duration_minutes", 60)
-
-    async def _act(action, duration_min=mute_duration, label=""):
-        try:
-            if action == "mute":
-                until = datetime.utcnow() + timedelta(minutes=duration_min)
-                await bot.restrict_chat_member(
-                    chat_id=chat_id, user_id=target_id,
-                    permissions=ChatPermissions(can_send_messages=False),
-                    until_date=until,
-                )
-                notif = await bot.send_message(
-                    chat_id=chat_id,
-                    text=f"🔇 {target_name} muted {duration_min}min{label}.",
-                )
-            elif action in ("ban", "kick"):
-                await bot.ban_chat_member(chat_id=chat_id, user_id=target_id)
-                if action == "kick":
-                    await bot.unban_chat_member(chat_id=chat_id, user_id=target_id)
-                icon = "🚫" if action == "ban" else "👢"
-                notif = await bot.send_message(
-                    chat_id=chat_id,
-                    text=f"{icon} {target_name} {action}ned{label}.",
-                )
-            else:
-                return
-            asyncio.get_running_loop().call_later(
-                15, lambda: asyncio.ensure_future(_safe_delete(bot, chat_id, notif.message_id))
+    action = step["action"]
+    try:
+        if action == "mute":
+            await bot.restrict_chat_member(
+                chat_id=chat_id, user_id=target_id,
+                permissions=ChatPermissions(can_send_messages=False),
+                until_date=datetime.utcnow() + timedelta(minutes=step["duration_minutes"]),
             )
-        except Exception as exc:
-            _log.warning("[OfficialBot] Warn escalation action %s failed: %s", action, exc)
-
-    # Owner-configured single-threshold escalation (the "Warning Escalation"
-    # card). Independent of the legacy ladder below — runs first so the ladder's
-    # early return can't skip it. Mirrors the custom-bot lineage.
-    if we.get("enabled"):
-        _we_action = we.get("action_type", "mute")
-        if _we_action != "none" and we_count >= int(we.get("warning_threshold", 3) or 3):
-            await _act(_we_action, int(we.get("mute_duration_minutes", 60) or 60),
-                       f" (reached {we_count} warnings)")
-
-    if mod.get("escalation_enabled"):
-        steps = sorted(mod.get("escalation_steps", []),
-                       key=lambda s: s.get("at_warning", 99), reverse=True)
-        for step in steps:
-            if warn_count >= step.get("at_warning", 99):
-                await _act(
-                    step.get("action", "mute"),
-                    step.get("duration_minutes", mute_duration),
-                    f" (escalation at {warn_count} warnings)",
-                )
-                return
-    elif warn_count >= max_warnings:
-        await _act(warning_action, mute_duration, f" (reached {max_warnings} warnings)")
+        elif action == "tempban":
+            await bot.ban_chat_member(
+                chat_id=chat_id, user_id=target_id,
+                until_date=datetime.utcnow() + timedelta(hours=step["duration_hours"]),
+            )
+        elif action in ("ban", "kick"):
+            await bot.ban_chat_member(chat_id=chat_id, user_id=target_id)
+            if action == "kick":
+                await bot.unban_chat_member(chat_id=chat_id, user_id=target_id)
+        else:
+            return
+        icon = {"mute": "🔇", "kick": "👢"}.get(action, "🚫")
+        notif = await bot.send_message(
+            chat_id=chat_id,
+            text=f"{icon} {target_name} {warning_policy.describe(step)} (reached {count} warnings).",
+        )
+        asyncio.get_running_loop().call_later(
+            15, lambda: asyncio.ensure_future(_safe_delete(bot, chat_id, notif.message_id))
+        )
+        _log_event(flask_app, group_id, f"mod_{'tempmute' if action == 'mute' else action}",
+                   f"{target_name} {warning_policy.describe(step)} by warning escalation",
+                   {"target_user_id": str(target_id), "moderator_username": "AutoMod",
+                    "reason": f"Warning escalation: {count} warnings", "action": action})
+    except Exception as exc:
+        _log.warning("[OfficialBot] Warn escalation action %s failed: %s", action, exc)
 
 
 # ─── Moderation commands ─────────────────────────────────────────────────────
@@ -5598,15 +5642,13 @@ async def cmd_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_group_chat(update):
         return
     try:
+        from .admin_list import format_admins
         admins = await context.bot.get_chat_administrators(update.effective_chat.id)
-        lines = ["👮 *Group Admins*\n"]
-        for a in admins:
-            name = a.user.first_name or a.user.username or str(a.user.id)
-            title_str = f" ({a.custom_title})" if getattr(a, "custom_title", None) else ""
-            lines.append(f"• {name}{title_str}")
-        await update.message.reply_text("\n".join(lines), parse_mode=ParseMode.MARKDOWN)
+        await update.message.reply_text(
+            format_admins(admins, update.effective_chat.title), parse_mode=ParseMode.HTML)
     except Exception as exc:
-        await update.message.reply_text(f"❌ Could not fetch admins: {exc}")
+        _log.debug("[OfficialBot] /admins failed: %s", exc)
+        await update.message.reply_text("❌ Could not fetch admins. Make sure the bot is an admin.")
 
 
 async def cmd_roles(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -5695,7 +5737,8 @@ async def _show_rank(update: Update, context: ContextTypes.DEFAULT_TYPE, target_
             av_key, av_bytes = await _rc.fetch_avatar(context.bot, target_id)
             snap = _rc.build_snapshot(
                 SimpleNamespace(xp=xp, level=level), rank, total_members, target_name,
-                accent=_rc.accent_from_settings(group_settings),  # "Rank card style" accent, as on custom bots
+                accent=_rc.accent_from_settings(group_settings),  # "Rank card style" colours, as on custom bots
+                bg=_rc.bg_from_settings(group_settings),
                 avatar_key=av_key if av_bytes else "", username=target_username,
                 threshold=_xp_for_level, level_fn=_level_from_xp,
             )

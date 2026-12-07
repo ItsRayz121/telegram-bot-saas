@@ -11,10 +11,12 @@ import { HelpOutline } from '@mui/icons-material';
  *
  * Props:
  *   title     what the tip is about; also the button's accessible name
- *   children  the explanation (string or nodes)
+ *   children  the explanation (string, nodes, or (close) => nodes)
  *   size      'small' (default) | 'medium'
+ *   icon      optional element to show instead of the "?" (e.g. a status check)
+ *   label     accessible name when `icon` is given (default "Help: <title>")
  */
-export default function HelpTip({ title = 'More info', children, size = 'small', sx }) {
+export default function HelpTip({ title = 'More info', children, size = 'small', sx, icon = null, label }) {
   const [anchor, setAnchor] = useState(null);
   const open = Boolean(anchor);
   const stop = (e) => e.stopPropagation();
@@ -22,7 +24,7 @@ export default function HelpTip({ title = 'More info', children, size = 'small',
     <>
       <IconButton
         size={size}
-        aria-label={`Help: ${title}`}
+        aria-label={label || `Help: ${title}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={(e) => { e.stopPropagation(); setAnchor(open ? null : e.currentTarget); }}
@@ -30,7 +32,7 @@ export default function HelpTip({ title = 'More info', children, size = 'small',
         onMouseDown={stop}
         sx={{ p: 0.5, color: 'text.secondary', '&:hover': { color: 'primary.main' }, ...sx }}
       >
-        <HelpOutline sx={{ fontSize: size === 'small' ? 18 : 22 }} />
+        {icon || <HelpOutline sx={{ fontSize: size === 'small' ? 18 : 22 }} />}
       </IconButton>
       <Popover
         open={open}
@@ -45,9 +47,11 @@ export default function HelpTip({ title = 'More info', children, size = 'small',
           {title && title !== 'More info' && (
             <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{title}</Typography>
           )}
-          {typeof children === 'string'
-            ? <Typography variant="body2" color="text.secondary">{children}</Typography>
-            : children}
+          {typeof children === 'function'
+            ? children(() => setAnchor(null))
+            : typeof children === 'string'
+              ? <Typography variant="body2" color="text.secondary">{children}</Typography>
+              : children}
         </Box>
       </Popover>
     </>

@@ -4194,6 +4194,38 @@ git push origin main
 
 ---
 
+## `<sha>` — One warning ladder, AutoMod warnings actually count, raid join-mutes expire
+**Date:** 2026-12-06 · **Risk:** medium · **Touches:** bot hot path (warnings, mutes, bans)
+
+### What changed
+- One escalation policy for both bots (`backend/warning_policy.py`). A group that never set a max-warnings action now mutes (as `group_defaults.py` does); old custom-bot code banned in that case. Before, "Warning thresholds", "Warning escalation" and the escalation ladder could all fire on the same warning, so members collected 13–15 warnings without the expected ban. Now: ladder if on, else the single-threshold rule, else max warnings. The official bot now also does temp bans and per-step counting windows.
+- Official bot AutoMod ignored "Warn user": it deleted the message but never stored a warning, so Active warnings showed 0 and escalation never ran. It now stores an `OfficialWarning` (moderator "AutoMod") and checks the ladder.
+- Raid lockdown muted new joiners with no end date (permanent). The mute now ends when the lockdown ends (at least 60s).
+- `/admins` lists name, @username and admin title; bots and anonymous admins are hidden; long lists are cut to fit one message.
+- Rank card supports background start/end colours again (both bots). Dashboard: unused "Command permissions" card removed (backend never read `automod.cmd_perms`); the three warning cards are merged into one ladder card.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Old escalation code paths, old AutoMod behaviour (no stored warnings), old raid mute, old `/admins` text.
+- ⚠️ Warnings AutoMod stored stay in `official_warnings` and keep counting toward escalation; remove them from Analytics › Warnings if needed.
+- ⚠️ Mutes, temp bans and bans already applied are not lifted by a revert.
+- ⚠️ Groups saved with the new ladder card keep `escalation_steps` / `escalation_enabled: true`; the old code reads those too.
+
+### Kill switch (if any)
+`AUTOMOD_WARNINGS=0` stops the official bot from storing AutoMod warnings (and so from escalating on them). Messages are still deleted.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_warning_policy.py`: ladder beats single threshold; an enabled empty ladder does nothing; per-step windows; legacy settings map to one step.
+- `backend/tests/test_raid_join_mute.py`: lockdown join-mutes carry an end date and use the remaining lockdown time.
+- Full backend suite: 452 passed.
+
+---
+
 ## Template — copy this for the next change
 
 ```markdown

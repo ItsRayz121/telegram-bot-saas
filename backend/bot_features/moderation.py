@@ -440,8 +440,6 @@ class ModerationSystem:
             )
 
             mod_settings = group.settings.get("moderation", {})
-            max_warnings = mod_settings.get("max_warnings", 3)
-            warning_action = mod_settings.get("warning_action", "ban")
             # #10 — honor the auto-delete toggle; default to 30s when unset (old groups).
             auto_delete_warn = (
                 0 if mod_settings.get("auto_delete_warnings", True) is False
@@ -453,204 +451,90 @@ class ModerationSystem:
                 text=(
                     f"⚠️ {target_username or target_user_id} has been warned.\n"
                     f"Reason: {reason}\n"
-                    f"Warnings: {total_warnings}/{max_warnings}"
+                    f"Warning {total_warnings}"
                 ),
             )
             if auto_delete_warn and warn_msg:
                 import asyncio as _a
                 _a.ensure_future(self._delayed_delete(bot, chat_id, warn_msg.message_id, auto_delete_warn))
 
-            # Check escalation steps first
-            if mod_settings.get("escalation_enabled"):
-                steps = sorted(
-                    mod_settings.get("escalation_steps", []),
-                    key=lambda s: s["at_warning"],
-                    reverse=True,
-                )
-                for step in steps:
-                    threshold = step["at_warning"]
-                    time_window_hours = step.get("time_window_hours")
-                    if time_window_hours:
-                        count = DatabaseManager.count_warnings_in_window(
-                            group.id, target_user_id, time_window_hours
-                        )
-                    else:
-                        count = total_warnings
-                    if count >= threshold:
-                        action = step.get("action", "warn")
-                        duration_min = step.get("duration_minutes", 60)
-                        duration_hr = step.get("duration_hours", 24)
-                        auto_delete = mod_settings.get("auto_delete_action_seconds", 0)
-                        label = f"in {time_window_hours}h window" if time_window_hours else "total"
-                        if action == "mute":
-                            until = datetime.utcnow() + timedelta(minutes=duration_min)
-                            try:
-                                await bot.restrict_chat_member(
-                                    chat_id=chat_id,
-                                    user_id=target_user_id,
-                                    permissions=ChatPermissions(can_send_messages=False),
-                                    until_date=until,
-                                )
-                                msg = await bot.send_message(
-                                    chat_id=chat_id,
-                                    text=f"🔇 {target_username or target_user_id} muted for {duration_min}m (escalation: {count} warnings {label}).",
-                                )
-                                if auto_delete and msg:
-                                    import asyncio as _a
-                                    _a.ensure_future(self._delayed_delete(bot, chat_id, msg.message_id, auto_delete))
-                            except Exception as e:
-                                logger.error(f"Escalation mute error: {e}")
-                        elif action == "tempban":
-                            until = datetime.utcnow() + timedelta(hours=duration_hr)
-                            try:
-                                await bot.ban_chat_member(chat_id=chat_id, user_id=target_user_id, until_date=until)
-                                msg = await bot.send_message(
-                                    chat_id=chat_id,
-                                    text=f"⛔ {target_username or target_user_id} temp-banned for {duration_hr}h (escalation: {count} warnings {label}).",
-                                )
-                                if auto_delete and msg:
-                                    import asyncio as _a
-                                    _a.ensure_future(self._delayed_delete(bot, chat_id, msg.message_id, auto_delete))
-                            except Exception as e:
-                                logger.error(f"Escalation tempban error: {e}")
-                        elif action == "ban":
-                            await self.check_automated_actions(
-                                bot, chat_id, target_user_id, target_username, group, "ban"
-                            )
-                        break
-            elif total_warnings >= max_warnings:
-                await self.check_automated_actions(
-                    bot, chat_id, target_user_id, target_username, group, warning_action
-                )
-
-            # Owner-configured single-threshold escalation (Warning Escalation card),
-            # independent of the 3-strike ladder above. Capture the config dict +
-            # group id by value — the coroutine runs after this context exits.
-            _we = group.settings.get("warning_escalation", {})
-            if _we.get("enabled"):
-                import asyncio as _aiowe
-                _aiowe.ensure_future(self._apply_warning_escalation(
-                    bot, chat_id, group.id, dict(_we), target_user_id, target_username, None,
-                    total_warnings, mod_settings.get("auto_delete_action_seconds", 0),
-                ))
+            # One escalation policy (ladder, else older single-threshold /
+            # max-warnings config). Settings captured by value: runs deferred.
+            import asyncio as _aio
+            _aio.ensure_future(self._apply_policy(
+                bot, chat_id, group.id, dict(group.settings or {}), target_user_id,
+                target_username, None, total_warnings,
+                mod_settings.get("auto_delete_action_seconds", 0),
+            ))
 
         return total_warnings
 
-    async def _apply_escalation(self, bot, chat_id, user_id, username, first_name, warn_count, mod_settings, auto_delete_seconds):
-        import asyncio as _aio
-        display = ('@' + username) if username else (first_name or str(user_id))
-        steps = sorted(mod_settings.get("escalation_steps", []),
-                       key=lambda s: s.get("at_warning", 99), reverse=True)
-        for step in steps:
-            if warn_count >= step.get("at_warning", 99):
-                action = step.get("action", "mute")
-                notif = None
-                try:
-                    if action == "mute":
-                        mins = step.get("duration_minutes", 60)
-                        until = datetime.utcnow() + timedelta(minutes=mins)
-                        await bot.restrict_chat_member(
-                            chat_id=chat_id, user_id=user_id,
-                            permissions=ChatPermissions(can_send_messages=False),
-                            until_date=until,
-                        )
-                        hrs = mins // 60
-                        dur_str = f"{hrs}h" if hrs >= 1 else f"{mins}m"
-                        notif = await bot.send_message(
-                            chat_id=chat_id,
-                            text=f"🔇 {display} muted {dur_str} — reached Warning #{warn_count}.",
-                        )
-                    elif action == "tempban":
-                        hours = step.get("duration_hours", 24)
-                        until = datetime.utcnow() + timedelta(hours=hours)
-                        await bot.ban_chat_member(chat_id=chat_id, user_id=user_id, until_date=until)
-                        days = hours // 24
-                        dur_str = f"{days}d" if days >= 1 else f"{hours}h"
-                        notif = await bot.send_message(
-                            chat_id=chat_id,
-                            text=f"🚫 {display} banned for {dur_str} — reached Warning #{warn_count}.",
-                        )
-                    elif action in ("ban", "kick"):
-                        await bot.ban_chat_member(chat_id=chat_id, user_id=user_id)
-                        if action == "kick":
-                            await bot.unban_chat_member(chat_id=chat_id, user_id=user_id)
-                        icon = "🚫" if action == "ban" else "👢"
-                        verb = "banned" if action == "ban" else "kicked"
-                        notif = await bot.send_message(
-                            chat_id=chat_id,
-                            text=f"{icon} {display} {verb} — reached Warning #{warn_count}.",
-                        )
-                    if notif and auto_delete_seconds:
-                        _aio.ensure_future(self._delayed_delete(bot, chat_id, notif.message_id, auto_delete_seconds))
-                except Exception as e:
-                    logger.error(f"Escalation action '{action}' failed for {user_id}: {e}")
-                return  # only first matching step fires
+    async def _apply_policy(self, bot, chat_id, group_id, settings, user_id, username,
+                            first_name, total_warnings, auto_delete_seconds):
+        """Run the group's single warning-escalation policy (warning_policy).
 
-    async def _apply_warning_escalation(self, bot, chat_id, group_id, we, user_id, username,
-                                        first_name, total_warnings, auto_delete_seconds):
-        """Owner-configured single-threshold auto-escalation (the "Warning
-        Escalation" card). Independent of the 3-strike escalation_steps ladder:
-        fires when a member's warning count reaches warning_threshold within
-        time_window_hours (or all-time when the window is blank). Anti-ban safe —
-        admins/trusted are already filtered upstream and the notice auto-deletes.
-
-        Takes the `we` config dict + `group_id` by value (not the Group object):
-        this runs deferred via ensure_future, after the caller's DB session may
-        have expired on commit, so reading group.settings/group.id here would risk
-        a DetachedInstanceError — mirrors _apply_escalation's mod_settings arg.
-        """
-        we = we or {}
-        if not we.get("enabled"):
+        Replaces running the ladder AND the single-threshold card on the same
+        warning, which could mute twice. Takes settings by value: this runs
+        deferred, after the caller's DB session may have closed."""
+        from .. import warning_policy
+        _src, steps = warning_policy.effective_steps(settings)
+        if not steps:
             return
-        action = we.get("action_type", "mute")
-        if action == "none":
-            return
-        threshold = int(we.get("warning_threshold", 3) or 3)
-        window = we.get("time_window_hours", 24)
         try:
             with self.app.app_context():
                 from ..database import DatabaseManager
-                if window in (None, "", 0):
-                    count = total_warnings
-                else:
-                    count = DatabaseManager.count_warnings_in_window(group_id, user_id, int(window))
-        except Exception:
-            count = total_warnings
-        if count < threshold:
+
+                def _count(hours):
+                    if not hours:
+                        return total_warnings
+                    return DatabaseManager.count_warnings_in_window(group_id, user_id, int(hours))
+
+                step, count = warning_policy.pick_step(steps, _count)
+        except Exception as e:
+            logger.error(f"Warning policy lookup failed for {user_id}: {e}")
+            return
+        if not step:
             return
 
         import asyncio as _aio
         display = ('@' + username) if username else (first_name or str(user_id))
-        notif = None
+        action = step["action"]
         try:
             if action == "mute":
-                mins = int(we.get("mute_duration_minutes", 60) or 60)
-                until = datetime.utcnow() + timedelta(minutes=mins)
                 await bot.restrict_chat_member(
                     chat_id=chat_id, user_id=user_id,
                     permissions=ChatPermissions(can_send_messages=False),
-                    until_date=until,
+                    until_date=datetime.utcnow() + timedelta(minutes=step["duration_minutes"]),
                 )
-                hrs = mins // 60
-                dur_str = f"{hrs}h" if hrs >= 1 else f"{mins}m"
-                notif = await bot.send_message(
-                    chat_id=chat_id,
-                    text=f"🔇 {display} muted {dur_str} — reached {count} warnings.",
+            elif action == "tempban":
+                await bot.ban_chat_member(
+                    chat_id=chat_id, user_id=user_id,
+                    until_date=datetime.utcnow() + timedelta(hours=step["duration_hours"]),
                 )
             elif action in ("ban", "kick"):
                 await bot.ban_chat_member(chat_id=chat_id, user_id=user_id)
                 if action == "kick":
                     await bot.unban_chat_member(chat_id=chat_id, user_id=user_id)
-                icon = "🚫" if action == "ban" else "👢"
-                verb = "banned" if action == "ban" else "kicked"
-                notif = await bot.send_message(
-                    chat_id=chat_id,
-                    text=f"{icon} {display} {verb} — reached {count} warnings.",
-                )
+            else:
+                return
+            icon = {"mute": "🔇", "kick": "👢"}.get(action, "🚫")
+            notif = await bot.send_message(
+                chat_id=chat_id,
+                text=f"{icon} {display} {warning_policy.describe(step)} (reached {count} warnings).",
+            )
             if notif and auto_delete_seconds:
                 _aio.ensure_future(self._delayed_delete(bot, chat_id, notif.message_id, auto_delete_seconds))
+            with self.app.app_context():
+                from ..database import DatabaseManager
+                DatabaseManager.log_action(
+                    group_id=group_id,
+                    action_type=f"auto_{action}",
+                    target_user_id=str(user_id),
+                    target_username=username,
+                    reason=f"Warning escalation: {count} warnings",
+                )
         except Exception as e:
-            logger.error(f"Warning-escalation action '{action}' failed for {user_id}: {e}")
+            logger.error(f"Warning escalation '{action}' failed for {user_id}: {e}")
 
     async def _delayed_delete(self, bot, chat_id, message_id, delay_seconds):
         import asyncio
@@ -659,62 +543,6 @@ class ModerationSystem:
             await bot.delete_message(chat_id=chat_id, message_id=message_id)
         except Exception as e:
             logger.debug(f"Auto-delete msg {message_id} in chat {chat_id}: {e}")
-
-    async def check_automated_actions(self, bot, chat_id, user_id, username, group, action):
-        import asyncio as _asyncio
-        auto_delete = group.settings.get("moderation", {}).get("auto_delete_action_seconds", 0)
-        try:
-            if action == "ban":
-                days = group.settings.get("moderation", {}).get("ban_delete_days", 1)
-                await bot.ban_chat_member(
-                    chat_id=chat_id,
-                    user_id=user_id,
-                    revoke_messages=days > 0,
-                )
-                msg = await bot.send_message(
-                    chat_id=chat_id,
-                    text=f"🚫 {username or user_id} has been banned after reaching max warnings.",
-                )
-                if auto_delete and msg:
-                    _asyncio.ensure_future(self._delayed_delete(bot, chat_id, msg.message_id, auto_delete))
-                with self.app.app_context():
-                    from ..database import DatabaseManager
-                    DatabaseManager.log_action(
-                        group_id=group.id,
-                        action_type="auto_ban",
-                        target_user_id=str(user_id),
-                        target_username=username,
-                        reason="Reached maximum warnings",
-                    )
-
-            elif action == "kick":
-                await bot.ban_chat_member(chat_id=chat_id, user_id=user_id)
-                await bot.unban_chat_member(chat_id=chat_id, user_id=user_id)
-                msg = await bot.send_message(
-                    chat_id=chat_id,
-                    text=f"👢 {username or user_id} has been kicked after reaching max warnings.",
-                )
-                if auto_delete and msg:
-                    _asyncio.ensure_future(self._delayed_delete(bot, chat_id, msg.message_id, auto_delete))
-
-            elif action == "mute":
-                duration = group.settings.get("moderation", {}).get("mute_duration_minutes", 60)
-                until_date = datetime.utcnow() + timedelta(minutes=duration)
-                await bot.restrict_chat_member(
-                    chat_id=chat_id,
-                    user_id=user_id,
-                    permissions=ChatPermissions(can_send_messages=False),
-                    until_date=until_date,
-                )
-                msg = await bot.send_message(
-                    chat_id=chat_id,
-                    text=f"🔇 {username or user_id} has been muted for {duration} minutes after reaching max warnings.",
-                )
-                if auto_delete and msg:
-                    _asyncio.ensure_future(self._delayed_delete(bot, chat_id, msg.message_id, auto_delete))
-
-        except Exception as e:
-            logger.error(f"Automated action error: {e}")
 
     async def check_automod(self, bot, message, group):
         """Entry point. Wraps the rules in duplicate-event protection: a retried or
@@ -1533,22 +1361,12 @@ class ModerationSystem:
                 except Exception as e:
                     logger.error(f"AutoMod warn message error: {e}")
 
-                # Escalation: check if this warning count triggers a step
-                mod_s = group.settings.get("moderation", {})
-                if mod_s.get("escalation_enabled"):
-                    import asyncio as _aio
-                    _aio.ensure_future(self._apply_escalation(
-                        bot, chat_id, user_id, username, first_name, total, mod_s, auto_delete_action
-                    ))
-
-                # Owner-configured single-threshold escalation (Warning Escalation card).
-                # Capture the config + group id by value (coroutine runs deferred).
-                _we = group.settings.get("warning_escalation", {})
-                if _we.get("enabled"):
-                    import asyncio as _aiowe
-                    _aiowe.ensure_future(self._apply_warning_escalation(
-                        bot, chat_id, group.id, dict(_we), user_id, username, first_name, total, auto_delete_action
-                    ))
+                # One escalation policy; settings captured by value (deferred).
+                import asyncio as _aio
+                _aio.ensure_future(self._apply_policy(
+                    bot, chat_id, group.id, dict(group.settings or {}), user_id,
+                    username, first_name, total, auto_delete_action,
+                ))
 
             elif action == "mute":
                 until_date = datetime.utcnow() + timedelta(minutes=mute_duration)

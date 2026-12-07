@@ -1,5 +1,9 @@
 """Telegram /rank card: one deterministic 960x640 template (Pillow).
 
+Three owner colours (Rank card style): background start + end (a diagonal
+gradient) and the accent. Text colours follow the background's brightness so the
+card stays readable on any pair the owner picks.
+
 Designed to be read while the *whole* image is shown ~300px wide in the chat
 bubble (scale ~0.31), so every text element is >= 42px at export size.
 
@@ -26,6 +30,7 @@ NAVY = (11, 27, 61)
 MUTED = (71, 85, 115)  # 7.2:1 on white
 TRACK = (226, 232, 244)
 DEFAULT_ACCENT = (37, 99, 235)
+DEFAULT_BG = ((255, 255, 255), (255, 255, 255))
 
 _FONT_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "fonts")
 # Only bundled fonts are used, so the card renders identically on any host
@@ -53,12 +58,13 @@ class RankSnapshot:
     max_level: bool
     accent: tuple
     avatar_key: str        # file_unique_id, "" when there is no avatar
+    bg: tuple = DEFAULT_BG  # (start_rgb, end_rgb) of the diagonal background gradient
 
     @property
     def cache_key(self) -> str:
         raw = repr((self.name, self.rank, self.total, self.level, self.xp,
                     self.level_floor_xp, self.level_ceil_xp, self.max_level,
-                    self.accent, self.avatar_key))
+                    self.accent, self.avatar_key, self.bg))
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
     @property
@@ -99,7 +105,7 @@ def level_for_xp(xp: int) -> int:
 def build_snapshot(member, rank: int, total: int, name: str, accent=None,
                    avatar_key: str = "", max_level: Optional[int] = None,
                    username: str = "", threshold=xp_threshold,
-                   level_fn=level_for_xp) -> RankSnapshot:
+                   level_fn=level_for_xp, bg=None) -> RankSnapshot:
     """`threshold(level)` = total XP needed to reach `level`; `level_fn(xp)` = level for XP.
     Each bot passes its own rule. Level always comes from XP, so a stale `member.level`
     column can't make the card disagree with the XP it shows."""
@@ -118,12 +124,55 @@ def build_snapshot(member, rank: int, total: int, name: str, accent=None,
         next_level=level + 1, xp_remaining=max(0, ceil_xp - xp),
         xp_into_level=into, xp_span=span, progress=progress, max_level=is_max,
         accent=tuple(accent) if accent else DEFAULT_ACCENT, avatar_key=avatar_key or "",
+        bg=(tuple(bg[0]), tuple(bg[1])) if bg else DEFAULT_BG,
     )
 
 
 def accent_from_settings(settings) -> tuple:
     cfg = ((settings or {}).get("levels", {}) or {}).get("rank_card", {}) or {}
     return _hex_to_rgb(cfg.get("accent_color", "#2563eb"))
+
+
+def bg_from_settings(settings) -> tuple:
+    """(start_rgb, end_rgb). Groups that never set a background keep the white card."""
+    cfg = ((settings or {}).get("levels", {}) or {}).get("rank_card", {}) or {}
+    start = cfg.get("bg_color_start")
+    end = cfg.get("bg_color_end") or start
+    if not start:
+        return DEFAULT_BG
+    return (_hex_to_rgb(start, DEFAULT_BG[0]), _hex_to_rgb(end, DEFAULT_BG[1]))
+
+
+def _luma(rgb) -> float:
+    """Relative luminance (WCAG) of an sRGB colour, 0..1."""
+    def ch(c):
+        c = c / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = rgb
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def _mix(a, b, t):
+    return tuple(int(round(x + (y - x) * t)) for x, y in zip(a, b))
+
+
+def palette(bg) -> dict:
+    """Text/track colours for a background gradient: dark text on light cards,
+    light text on dark ones (picked by the mid-point's luminance)."""
+    mid = _mix(bg[0], bg[1], 0.5)
+    if _luma(mid) > 0.4:
+        return {"text": NAVY, "muted": MUTED, "track": TRACK, "dark": False}
+    return {"text": (245, 247, 252), "muted": (176, 186, 206),
+            "track": _mix(mid, (255, 255, 255), 0.16), "dark": True}
+
+
+def _gradient(size, start, end):
+    """Diagonal gradient (top-left start -> bottom-right end) without a per-pixel loop."""
+    from PIL import Image
+    mask = Image.new("L", (2, 2))
+    mask.putdata([0, 128, 128, 255])
+    mask = mask.resize(size, Image.BILINEAR)
+    return Image.composite(Image.new("RGB", size, end), Image.new("RGB", size, start), mask)
 
 
 # ── Fonts (loaded once) ─────────────────────────────────────────────────────
@@ -310,10 +359,13 @@ def render_png(s: RankSnapshot, avatar_bytes: Optional[bytes] = None) -> bytes:
     from PIL import Image, ImageDraw
 
     k = SS
-    img = Image.new("RGB", (W * k, H * k), (255, 255, 255))
+    pal = palette(s.bg)
+    TEXT, SUB, BAR = pal["text"], pal["muted"], pal["track"]
+    img = _gradient((W * k, H * k), s.bg[0], s.bg[1]) if s.bg != DEFAULT_BG         else Image.new("RGB", (W * k, H * k), (255, 255, 255))
     d = ImageDraw.Draw(img)
     accent = s.accent
-    tint = tuple(int(255 * 0.88 + c * 0.12) for c in accent)
+    base = _mix(s.bg[0], s.bg[1], 0.5)
+    tint = _mix(base, accent, 0.22 if pal["dark"] else 0.12)
 
     def S(v):
         return int(round(v * k))
@@ -347,7 +399,7 @@ def render_png(s: RankSnapshot, avatar_bytes: Optional[bytes] = None) -> bytes:
     name_x = av_x + av + 32
     name_size = 64
     name = _ellipsize(d, s.name, S(name_size), S(W - MARGIN - name_x))
-    text(name_x, av_y + av / 2 + name_size * 0.36, name, name_size, NAVY)
+    text(name_x, av_y + av / 2 + name_size * 0.36, name, name_size, TEXT)
 
     # ── Middle: two columns ──
     label_size, num_size, sub_size = 44, 136, 44
@@ -358,7 +410,7 @@ def render_png(s: RankSnapshot, avatar_bytes: Optional[bytes] = None) -> bytes:
     col2_x = W - MARGIN - col2_w
     col1_w = col2_x - 40 - MARGIN
 
-    text(MARGIN, label_y, "RANK", label_size, MUTED)
+    text(MARGIN, label_y, "RANK", label_size, SUB)
     rank_txt = f"#{s.rank}"
     total_txt = f"of {s.total}"
     gap = 20
@@ -370,13 +422,13 @@ def render_png(s: RankSnapshot, avatar_bytes: Optional[bytes] = None) -> bytes:
     if width(rank_txt, 88) > avail:       # absurd rank: compact it too
         rank_txt = f"#{_compact(s.rank)}"
     rsize = _fit_size(d, rank_txt, S(num_size), S(88), S(avail)) / k
-    text(MARGIN, num_y, rank_txt, rsize, NAVY)
+    text(MARGIN, num_y, rank_txt, rsize, TEXT)
     if total_txt:
-        text(MARGIN + width(rank_txt, rsize) + gap, num_y, total_txt, sub_size, MUTED)
+        text(MARGIN + width(rank_txt, rsize) + gap, num_y, total_txt, sub_size, SUB)
 
     # Divider + level column
-    d.rectangle([S(col2_x - 20 - 2), S(label_y - 40), S(col2_x - 20), S(num_y + 12)], fill=TRACK)
-    text(col2_x, label_y, "LEVEL", label_size, MUTED)
+    d.rectangle([S(col2_x - 20 - 2), S(label_y - 40), S(col2_x - 20), S(num_y + 12)], fill=BAR)
+    text(col2_x, label_y, "LEVEL", label_size, SUB)
     lsize = _fit_size(d, level_txt, S(num_size), S(88), S(col2_w)) / k
     text(col2_x, num_y, level_txt, lsize, accent)
 
@@ -395,13 +447,13 @@ def render_png(s: RankSnapshot, avatar_bytes: Optional[bytes] = None) -> bytes:
             right = f"{_compact(s.xp_into_level)} / {_compact(s.xp_span)} XP"
         if width(left, sub_size) + width(right, sub_size) > room:
             right = f"{int(s.progress * 100)}%"
-    text(bx0, prog_y, left, sub_size, NAVY)
+    text(bx0, prog_y, left, sub_size, TEXT)
     if right:
-        text(bx1, prog_y, right, sub_size, MUTED, anchor="r")
+        text(bx1, prog_y, right, sub_size, SUB, anchor="r")
 
     by0, by1 = 530, 576
     r = (by1 - by0) / 2
-    d.rounded_rectangle([S(bx0), S(by0), S(bx1), S(by1)], radius=S(r), fill=TRACK)
+    d.rounded_rectangle([S(bx0), S(by0), S(bx1), S(by1)], radius=S(r), fill=BAR)
     fill_w = (bx1 - bx0) * s.progress
     if s.progress > 0:
         # Never narrower than the bar height so the rounded end stays a clean pill.

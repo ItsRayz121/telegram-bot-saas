@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import HelpTip from '../components/HelpTip';
+import FlowEmptyState from '../components/FlowEmptyState';
 import {
   Box, Typography, Card, CardContent, Button, IconButton, Chip,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField,
-  Switch, FormControlLabel, Select, MenuItem, FormControl, InputLabel,
-  Alert, CircularProgress, Divider, Tabs, Tab, Collapse, Tooltip,
+  Switch, FormControlLabel, Select, MenuItem, FormControl, InputLabel, CircularProgress, Divider, Tabs, Tab, Collapse, Tooltip,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
 } from '@mui/material';
 import {
@@ -566,31 +567,31 @@ export default function WorkspaceForwarding({ embeddedGroupId = null, embeddedGr
         </>
       )}
 
-      <Alert severity="info" sx={{ mb: 3 }}>
-        {embedded
-          ? <>Forwarding rules sourced from <strong>{embeddedGroupName || 'this group'}</strong>. The bot must be an admin of every destination chat.</>
-          : <>The bot must be a <strong>member or admin</strong> of the destination chat to forward messages.
-            Use the chat's numeric ID (e.g. <code>-1001234567890</code>) or public <code>@username</code>.</>}
-      </Alert>
-
       {/* Tabs */}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 2 }}>
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons={false} sx={{ minWidth: 0 }}>
           <Tab label={`Rules (${rules.length})`} />
           <Tab label={
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-              Pending approval
+              Pending
               {pendingCount > 0 && (
                 <Chip label={pendingCount} size="small" color="warning" sx={{ height: 18, fontSize: '0.6875rem' }} />
               )}
             </Box>
           } />
         </Tabs>
-        {tab === 0 && (
-          <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
-            New rule
-          </Button>
-        )}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <HelpTip title="Forwarding">
+            {embedded
+              ? <>Copies messages from <strong>{embeddedGroupName || 'this group'}</strong> to another chat. The bot must be an admin there.</>
+              : <>The bot must be a member or admin of the destination. Use its numeric ID (e.g. <code>-1001234567890</code>) or public @username.</>}
+          </HelpTip>
+          {tab === 0 && (
+            <Button size="small" variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+              New rule
+            </Button>
+          )}
+        </Box>
       </Box>
 
       {/* Tab 0 — Rules */}
@@ -598,18 +599,11 @@ export default function WorkspaceForwarding({ embeddedGroupId = null, embeddedGr
         loading ? (
           <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress /></Box>
         ) : rules.length === 0 ? (
-          <Card>
-            <CardContent sx={{ py: 6, textAlign: 'center' }}>
-              <Send sx={{ fontSize: 48, color: 'text.disabled', mb: 1.5 }} />
-              <Typography variant="h6" fontWeight={600} gutterBottom>No forwarding rules yet</Typography>
-              <Typography variant="body2" color="text.secondary" mb={3} maxWidth={400} mx="auto">
-                Create a rule to automatically copy messages from a source group to any destination chat — channel, group, or DM.
-              </Typography>
-              <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
-                Create your first rule
-              </Button>
-            </CardContent>
-          </Card>
+          <FlowEmptyState
+            title="No forwarding rules yet"
+            steps={[embedded ? (embeddedGroupName || 'This group') : 'Source group', 'Filter', 'Channel, group or DM']}
+            action={<Button size="small" startIcon={<Add />} onClick={() => setCreateOpen(true)}>Create a rule</Button>}
+          />
         ) : (
           rules.map(rule => (
             <RuleCard

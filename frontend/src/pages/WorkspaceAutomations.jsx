@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import HelpTip from '../components/HelpTip';
+import FlowEmptyState from '../components/FlowEmptyState';
 import {
   Box, Typography, Card, CardContent, Button, IconButton, Chip,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField,
-  Select, MenuItem, FormControl, InputLabel, Alert, CircularProgress,
+  Select, MenuItem, FormControl, InputLabel, CircularProgress,
   Divider, Tooltip, Collapse, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Stack,
 } from '@mui/material';
@@ -440,21 +442,22 @@ export default function WorkspaceAutomations({ embeddedGroupId = null, planTier 
         </>
       )}
 
-      <Alert severity="info" sx={{ mb: 3 }}>
-        Workflows fire on messages and member events in your connected groups.
-        <strong> Tip:</strong> Start from a template to get going in seconds.
-      </Alert>
-
       {/* Header bar */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 1, flexWrap: 'wrap' }}>
-        <Typography variant="subtitle2" color="text.secondary">
-          {workflows.length} workflow{workflows.length !== 1 ? 's' : ''}
-        </Typography>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, gap: 1, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <Typography variant="subtitle2" color="text.secondary">
+            {workflows.length} workflow{workflows.length !== 1 ? 's' : ''}
+          </Typography>
+          <HelpTip title="Workflows">
+            A workflow runs on its own when something happens in your group: a message, a member joining or
+            leaving. Pick a trigger, add optional conditions, then the action. Templates fill this in for you.
+          </HelpTip>
+        </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button variant="outlined" startIcon={<AccountTree />} onClick={() => navigate('/workflow-builder')}>
-            Open builder
+          <Button size="small" variant="outlined" startIcon={<AccountTree />} onClick={() => navigate('/workflow-builder')}>
+            Builder
           </Button>
-          <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
+          <Button size="small" variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
             New workflow
           </Button>
         </Box>
@@ -463,16 +466,11 @@ export default function WorkspaceAutomations({ embeddedGroupId = null, planTier 
       {loading ? (
         <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress /></Box>
       ) : workflows.length === 0 ? (
-        <Box sx={{ textAlign: 'center', py: 8, color: 'text.secondary' }}>
-          <AutoMode sx={{ fontSize: 56, mb: 1.5, opacity: 0.4 }} />
-          <Typography variant="h6" fontWeight={600} gutterBottom>No automations yet</Typography>
-          <Typography variant="body2" mb={3}>
-            Create your first automation to auto-respond to triggers in your groups.
-          </Typography>
-          <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
-            New automation
-          </Button>
-        </Box>
+        <FlowEmptyState
+          title="No workflows yet"
+          steps={['Trigger', 'Condition', 'Action']}
+          action={<Button size="small" startIcon={<Add />} onClick={() => setCreateOpen(true)}>Start from a template</Button>}
+        />
       ) : (
         workflows.map(wf => (
           <WorkflowCard key={wf.id} wf={wf} groups={groups} onToggle={handleToggle} onDelete={handleDelete} />

@@ -24,6 +24,18 @@ const SCOPE_TEXT = {
 };
 const MEDAL = ['#f5c542', '#b8c2cc', '#cd7f32'];
 
+function RankBadge({ rank }) {
+  return (
+    <Box aria-label={`Rank ${rank}`} sx={{
+      width: 26, height: 26, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center',
+      bgcolor: MEDAL[rank - 1], color: '#131416', fontWeight: 700, fontSize: '0.8rem',
+    }}
+    >
+      {rank}
+    </Box>
+  );
+}
+
 export default function LeaderboardPanel({
   members: allMembers, loading, period, onPeriod, walletOnly, onWalletOnly, search, onSearch,
   totalRanked, limit, onExport, isOfficial, botId, groupId, isMobile, renderActions,
@@ -80,35 +92,32 @@ export default function LeaderboardPanel({
           {/* Top three */}
           <Box
             component="ol" aria-label={filtered ? 'Top matches' : 'Top contributors'}
-            sx={{ listStyle: 'none', p: 0, m: 0, mb: 2, display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}
+            sx={{ listStyle: 'none', p: 0, m: 0, mb: 2, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' } }}
           >
             {top.map((m, i) => {
               const next = members[i + 1];
               const gap = next ? xpOf(m) - xpOf(next) : null;
               return (
-                <Paper component="li" key={m.id} variant="outlined" sx={{ p: 1.75, borderColor: i === 0 ? MEDAL[0] : 'divider', position: 'relative' }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                    <Chip size="small" label={`#${i + 1}`} sx={{ fontWeight: 600, bgcolor: MEDAL[i], color: '#131416' }} />
-                    {gap !== null && (
-                      <Typography variant="caption" color="text.secondary">
-                        {gap === 0 ? 'Tied with next' : `${gap.toLocaleString()} XP ahead of #${i + 2}`}
-                      </Typography>
-                    )}
-                  </Box>
-                  <MemberLink member={{ ...m, name: m.first_name }} profile={profile(m)} size={36} strong
-                    secondary={m.username ? `@${m.username}` : `Level ${m.level}`} />
-                  <Typography variant="h5" fontWeight={600} color="primary.main" sx={{ mt: 1 }}>
-                    {xpOf(m).toLocaleString()} <Typography component="span" variant="caption" color="text.secondary">XP</Typography>
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    {SCOPE_TEXT[period]}
-                  </Typography>
-                  {showWeek && m.xp_week_ledger !== undefined && (
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                      Last 7 days (separate period): <strong>{m.xp_week_ledger.toLocaleString()} XP</strong>
+                <Paper component="li" key={m.id} variant="outlined" sx={{ p: 1.5, borderColor: i === 0 ? MEDAL[0] : 'divider' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+                    <RankBadge rank={i + 1} />
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <MemberLink member={{ ...m, name: m.first_name }} profile={profile(m)} size={32}
+                        secondary={m.username ? `@${m.username}` : undefined} />
+                    </Box>
+                    <Typography fontWeight={700} color="primary.main" sx={{ whiteSpace: 'nowrap' }}>
+                      {xpOf(m).toLocaleString()}
+                      <Typography component="span" variant="caption" color="text.secondary"> XP</Typography>
                     </Typography>
-                  )}
-                  <Box sx={{ mt: 1.25, display: 'flex', alignItems: 'center', gap: 0.5 }}><ProfileButton to={profile(m)} />{actions(m)}</Box>
+                    {actions(m)}
+                  </Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75, pl: 4.75 }}>
+                    {[
+                      `Level ${m.level}`,
+                      showWeek && m.xp_week_ledger !== undefined ? `+${m.xp_week_ledger.toLocaleString()} this week` : null,
+                      gap === null ? null : gap === 0 ? 'tied with next' : `${gap.toLocaleString()} ahead of #${i + 2}`,
+                    ].filter(Boolean).join(' · ')}
+                  </Typography>
                 </Paper>
               );
             })}
@@ -128,15 +137,13 @@ export default function LeaderboardPanel({
             {isMobile ? (
               <Stack spacing={1}>
                 {members.map((m, i) => (
-                  <Paper key={m.id} variant="outlined" sx={{ p: 1.25 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Typography variant="body2" fontWeight={600} sx={{ width: 30, color: i < 3 ? MEDAL[i] : 'text.secondary' }}>#{i + 1}</Typography>
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <MemberLink member={{ ...m, name: m.first_name }} profile={profile(m)} secondary={`Level ${m.level} · ${m.role}`} />
-                      </Box>
-                      <Typography variant="body2" fontWeight={600} color="primary.main">{xpOf(m).toLocaleString()}</Typography>
+                  <Paper key={m.id} variant="outlined" sx={{ px: 1.25, py: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Typography variant="body2" fontWeight={600} sx={{ width: 30, flexShrink: 0, color: i < 3 ? MEDAL[i] : 'text.secondary' }}>#{i + 1}</Typography>
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <MemberLink member={{ ...m, name: m.first_name }} profile={profile(m)} secondary={`Level ${m.level} · ${m.role}`} />
                     </Box>
-                    <Box sx={{ mt: 0.75, display: 'flex', alignItems: 'center', gap: 0.5 }}><ProfileButton to={profile(m)} />{actions(m)}</Box>
+                    <Typography variant="body2" fontWeight={600} color="primary.main" sx={{ whiteSpace: 'nowrap' }}>{xpOf(m).toLocaleString()}</Typography>
+                    {actions(m)}
                   </Paper>
                 ))}
               </Stack>

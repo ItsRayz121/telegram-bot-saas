@@ -182,6 +182,7 @@ class LevelSystem:
                 member, rank_position, total_members,
                 name or " ".join(x for x in (first, last) if x) or (f"@{member.username}" if member.username else ""),
                 accent=rank_card.accent_from_settings(settings),
+                bg=rank_card.bg_from_settings(settings),
                 avatar_key=avatar_key if avatar_bytes else "",
             )
             return rank_card.render_cached(snap, avatar_bytes), snap.caption

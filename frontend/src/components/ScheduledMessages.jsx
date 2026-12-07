@@ -4,7 +4,7 @@ import {
   Switch, FormControlLabel, Dialog, DialogTitle, DialogContent,
   DialogActions, IconButton, Chip, Paper, Tooltip, CircularProgress, Stack,
 } from '@mui/material';
-import { Add, Delete, Edit, Schedule, Repeat, AccessTime, Save } from '@mui/icons-material';
+import { Add, AutoDelete, Delete, Edit, Schedule, Repeat, AccessTime, Save } from '@mui/icons-material';
 import { Alert } from '@mui/material';
 import { toast } from 'react-toastify';
 import { settings } from '../services/api';
@@ -160,40 +160,54 @@ export default function ScheduledMessages({ botId, groupId, defaultTimezone }) {
         // A card per schedule: everything fits on a phone, nothing hides off-screen.
         <Stack spacing={1}>
           {messages.map(m => (
-            <Paper key={m.id} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
-              <Stack direction="row" alignItems="flex-start" spacing={1}>
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{m.title}</Typography>
-                  <Tooltip title={`UTC: ${m.send_at}`}>
-                    <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.25, flexWrap: 'wrap' }}>
-                      <AccessTime sx={{ fontSize: 14, color: 'text.secondary' }} />
-                      <Typography variant="body2">{formatInTimezone(m.send_at, m.timezone)}</Typography>
-                      <Typography variant="caption" color="text.secondary">({m.timezone})</Typography>
-                    </Stack>
+            <Paper key={m.id} variant="outlined" sx={{ px: 1.5, py: 1.25, borderRadius: 2 }}>
+              {/* Line 1: status dot, title, actions. Line 2: when · how often · cleanup. */}
+              <Stack direction="row" alignItems="center" spacing={1}>
+                <Tooltip title={m.is_sent ? 'Sent' : 'Scheduled'}>
+                  <Box aria-label={m.is_sent ? 'Sent' : 'Scheduled'} sx={{
+                    width: 8, height: 8, borderRadius: '50%', flexShrink: 0,
+                    bgcolor: m.is_sent ? 'success.main' : 'warning.main',
+                  }}
+                  />
+                </Tooltip>
+                <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{m.title}</Typography>
+                {m.tz_review && (
+                  <Tooltip title="Saved before timezone handling was corrected. The stored time is unchanged; open Edit to check it reads right.">
+                    <Chip label="Check time" size="small" variant="outlined" color="warning" sx={{ height: 22 }} />
                   </Tooltip>
-                </Box>
-                <Tooltip describeChild title={m.is_sent ? 'Already sent — can no longer be edited' : 'Edit scheduled message'}>
+                )}
+                <Tooltip describeChild title={m.is_sent ? 'Already sent — can no longer be edited' : 'Edit'}>
                   <span>
                     <IconButton size="small" aria-label="Edit scheduled message" disabled={!!m.is_sent}
                       onClick={() => openEdit(m)}><Edit fontSize="small" /></IconButton>
                   </span>
                 </Tooltip>
-                <Tooltip title="Delete scheduled message">
-                  <IconButton size="small" color="error" aria-label="Delete scheduled message" onClick={() => setConfirmDelete(m)}><Delete fontSize="small" /></IconButton>
+                <Tooltip title="Delete">
+                  <IconButton size="small" aria-label="Delete scheduled message" onClick={() => setConfirmDelete(m)}
+                    sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}><Delete fontSize="small" /></IconButton>
                 </Tooltip>
               </Stack>
-              <Stack direction="row" spacing={0.75} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 0.75 }}>
-                {m.repeat_interval
-                  ? <Chip icon={<Repeat />} label={`Every ${formatInterval(m.repeat_interval)}`} size="small" color="primary" variant="outlined" />
-                  : <Chip label="Once" size="small" variant="outlined" />}
-                <Chip label={m.is_sent ? 'Sent' : 'Pending'} size="small" color={m.is_sent ? 'success' : 'warning'} />
-                {m.auto_delete_after ? <Chip label={`Deleted after ${formatDuration(m.auto_delete_after)}`} size="small" variant="outlined" /> : null}
-                {m.tz_review && (
-                  <Tooltip title="Saved before timezone handling was corrected. The stored time is unchanged; open Edit to check it reads right.">
-                    <Chip label="Check time" size="small" variant="outlined" color="warning" />
+              <Box sx={{
+                display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.75, rowGap: 0.5, mt: 0.5, pl: 2,
+                color: 'text.secondary', '& svg': { fontSize: 15 },
+              }}
+              >
+                <Tooltip title={`${m.timezone} · UTC ${m.send_at}`}>
+                  <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                    <AccessTime /><Typography variant="caption" color="text.primary">{formatInTimezone(m.send_at, m.timezone)} <Box component="span" sx={{ color: 'text.secondary' }}>({m.timezone || 'UTC'})</Box></Typography>
+                  </Box>
+                </Tooltip>
+                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: m.repeat_interval ? 'primary.main' : 'inherit' }}>
+                  <Repeat /><Typography variant="caption">{m.repeat_interval ? `Every ${formatInterval(m.repeat_interval)}` : 'Once'}</Typography>
+                </Box>
+                {m.auto_delete_after ? (
+                  <Tooltip title={`The post is deleted ${formatDuration(m.auto_delete_after)} after it is sent`}>
+                    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                      <AutoDelete /><Typography variant="caption">{formatDuration(m.auto_delete_after)}</Typography>
+                    </Box>
                   </Tooltip>
-                )}
-              </Stack>
+                ) : null}
+              </Box>
             </Paper>
           ))}
         </Stack>

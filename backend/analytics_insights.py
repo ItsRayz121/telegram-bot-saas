@@ -373,6 +373,19 @@ def members_summary(sc, period="all"):
         "new_breakdown": {k: new_by[k] for k in ("all", "30d", "7d", "1d")},
     }
 
+    # Who left / was removed / was banned in the same period (all time = ever).
+    # removed_at is set from Telegram's leave service message (member_presence).
+    gone = base.filter(M.removed_at.isnot(None))
+    if cutoff:
+        gone = gone.filter(M.removed_at >= cutoff)
+    out["left_members"] = gone.filter(M.removed_reason == "left").count()
+    out["removed_members"] = gone.filter(M.removed_reason.in_(("kicked", "banned"))).count()
+    events, ev_truncated = sc.audit_events(since=cutoff)
+    _ban = {"ban", "tempban", "auto_ban", "auto_tempban"}
+    out["banned_members"] = len({e["user_id"] for e in events if e["user_id"] and (
+        e["action"] in _ban or e.get("enforced") == "ban")})
+    out["banned_truncated"] = ev_truncated
+
     active = sc.warning_rows(active_only=True)
     per_user = Counter(w["user_id"] for w in active)
     out["members_with_active_warnings"] = len(per_user)
@@ -556,7 +569,12 @@ def _escalation_rules(sc):
     s = (sc.group.settings or {}) if sc.group is not None else {}
     mod = s.get("moderation", {}) or {}
     we = s.get("warning_escalation", {}) or {}
+    from . import warning_policy
+    source, steps = warning_policy.effective_steps(s)
     return {
+        # The one policy the bots actually run (see warning_policy.py).
+        "source": source,
+        "steps": [{**st, "label": warning_policy.describe(st)} for st in steps],
         "max_warnings": mod.get("max_warnings", 3),
         "warning_action": mod.get("warning_action"),
         "ladder_enabled": bool(mod.get("escalation_enabled")),

@@ -5,7 +5,7 @@ import {
   Grid, CircularProgress, Chip, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Paper, Select, MenuItem,
   FormControl, InputLabel, Pagination, Divider, Dialog, DialogTitle,
-  DialogContent, DialogActions, Tooltip, Alert, Stack, FormHelperText,
+  DialogContent, DialogActions, Tooltip, Alert, Stack,
   useTheme, useMediaQuery,
 } from '@mui/material';
 import {
@@ -58,6 +58,10 @@ import CollapsibleCard from '../components/CollapsibleCard';
 import CommandManagementTable, { useCommandTable } from '../components/CommandManagementTable';
 import HelpTip from '../components/HelpTip';
 import DurationPicker, { formatDuration } from '../components/DurationPicker';
+import WarningEscalationCard from '../components/WarningEscalationCard';
+import RankCardStyle from '../components/RankCardStyle';
+import { FlowSteps } from '../components/FlowEmptyState';
+import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
 import SettingsTransfer from '../components/SettingsTransfer';
 import { TELEGRAM_PACKS } from '../data/blockedWordPacks';
@@ -72,11 +76,8 @@ function EntBadge() {
 
 function DefaultTimezoneCard({ value, onChange }) {
   return (
-    <CollapsibleCard id="tg.automation.default_timezone" title="Group default timezone" sx={{ mb: 2 }}>
-      <Typography variant="body2" color="text.secondary" mb={2}>
-        Saved per this group. All new scheduled items in this group use it automatically.
-        You can still override the timezone per individual item.
-      </Typography>
+    <CollapsibleCard id="tg.automation.default_timezone" title="Group default timezone" sx={{ mb: 2 }}
+      help="New scheduled posts in this group start in this timezone. Each post can still pick its own.">
       <Grid container spacing={2} alignItems="center">
         <Grid item xs={12} sm={6}>
           <TimezoneSelect value={value} onChange={onChange} label="Default timezone" size="medium" />
@@ -208,11 +209,12 @@ const AI_COMMANDS = ['/ask', '/assist'];
 const INVITE_COMMANDS = ['/invitelink', '/wallet', '/mywallet'];
 const SECTIONED_COMMANDS = [...XP_ROLE_COMMANDS, ...VERIFY_COMMANDS, ...MOD_COMMANDS, ...AI_COMMANDS, ...INVITE_COMMANDS];
 
-function CmdTableCard({ id, title, description, table, only, except, sx }) {
+function CmdTableCard({ id, title, description, table, only, except, sx, header = null }) {
   const rows = table.rows.filter((r) => (only ? only.includes(r.command) : !except.includes(r.command)));
   const names = rows.map((r) => r.command);
   return (
     <CollapsibleCard id={id} title={title} help={description} sx={sx}>
+      {header}
       <CommandManagementTable
         rows={rows}
         topics={table.topics}
@@ -949,10 +951,26 @@ function GroupSettingsInner() {
   // paragraph: a green check when AI works for this group (platform AI on the
   // plan, or a connected key), otherwise a short "Add AI key" link.
   const aiReady = aiStatus?.openai_provider === 'connected' || userTier === 'pro' || userTier === 'enterprise';
+  const ownKey = aiStatus?.openai_provider === 'connected';
   const aiKeyMark = () => (aiReady ? (
-    <Tooltip title={aiStatus?.openai_provider === 'connected' ? 'AI connected' : 'Platform AI is included in your plan'}>
-      <CheckCircle aria-label="AI connected" sx={{ fontSize: 18, color: 'success.main', ml: 0.75 }} />
-    </Tooltip>
+    <HelpTip
+      title="AI is active"
+      label="AI status"
+      sx={{ ml: 0.25 }}
+      icon={<CheckCircle sx={{ fontSize: 18, color: 'success.main' }} />}
+    >
+      {(close) => (<>
+      <Typography variant="body2" color="text.secondary">
+        {ownKey
+          ? 'Connected with your workspace OpenAI key. Usage is billed to that key.'
+          : `Using Telegizer's platform AI, included in your ${userTier === 'enterprise' ? 'Enterprise' : 'Pro'} plan. No key needed.`}
+      </Typography>
+      <Button size="small" sx={{ mt: 1, px: 0, textTransform: 'none' }}
+        onClick={() => { close(); goToTarget(aiStatusTargets['OpenAI Provider']); }}>
+        {ownKey ? 'Manage key' : 'Use your own key'}
+      </Button>
+      </>)}
+    </HelpTip>
   ) : (
     <Button
       size="small"
@@ -1255,14 +1273,12 @@ function GroupSettingsInner() {
             </CollapsibleCard>
 
             {/* Raid Mode — behaviour-based coordinated-spam lockdown (Phase 3) */}
-            <CollapsibleCard id="tg.moderation.raid_mode" title="Raid mode">
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  Detects <b>coordinated</b> spam — many different accounts tripping the
-                  filters, or posting the same message, in a short burst. It does <b>not</b>
-                  lock on join rate (healthy spikes like shout-outs are fine). When a raid is
-                  detected, the bot temporarily restricts <i>messaging</i> (not joining) until
-                  it settles — choose who gets muted below.
-                </Typography>
+            <CollapsibleCard
+              id="tg.moderation.raid_mode"
+              title="Raid mode"
+              badge={<Chip label={rg.enabled ? 'On' : 'Off'} size="small" color={rg.enabled ? 'success' : 'default'} variant="outlined" />}
+              help="Spots coordinated spam: several different accounts tripping filters, or posting the same message, within the window. Join spikes alone never trigger it. During a raid the bot mutes people for the lockdown time only; joining stays open. People who join mid-raid skip verification and are muted until the lockdown ends."
+            >
 
                 <FormControlLabel
                   control={<Switch checked={!!rg.enabled}
@@ -1277,7 +1293,7 @@ function GroupSettingsInner() {
                       label="Distinct spammers to trigger"
                       value={rg.trigger_violators ?? 5}
                       onChange={(e) => updateSetting('raid_guard.trigger_violators', Math.max(2, parseInt(e.target.value || '0', 10)))}
-                      helperText="Different users tripping the filters within the window."
+                      helperText="Different users hitting filters"
                     />
                   </Grid>
                   <Grid item xs={12} sm={6}>
@@ -1286,7 +1302,7 @@ function GroupSettingsInner() {
                       label="Duplicate posters to trigger"
                       value={rg.duplicate_threshold ?? 5}
                       onChange={(e) => updateSetting('raid_guard.duplicate_threshold', Math.max(2, parseInt(e.target.value || '0', 10)))}
-                      helperText="Different users posting the same message in the window."
+                      helperText="Different users, same message"
                     />
                   </Grid>
                   <Grid item xs={12} sm={6}>
@@ -1318,10 +1334,6 @@ function GroupSettingsInner() {
                     <MenuItem value="all">Everyone except admins (group goes read-only)</MenuItem>
                   </Select>
                 </FormControl>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                  “Everyone except admins” temporarily mutes any non-admin who posts while the
-                  raid is active — messaging is restricted, members are never blocked from joining.
-                </Typography>
 
                 <FormControl fullWidth size="small" sx={{ mt: 2 }}>
                   <InputLabel>Action on members who join during a raid</InputLabel>
@@ -1352,7 +1364,12 @@ function GroupSettingsInner() {
                 )}
 
                 <Divider sx={{ my: 2 }} />
-                <Typography variant="subtitle2" fontWeight={600} mb={1}>Emergency lockdown</Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+                  <Typography variant="subtitle2" fontWeight={600}>Emergency lockdown</Typography>
+                  <HelpTip title="Emergency lockdown">
+                    Mutes every new member on join for the time you pick. Use it during an attack. Works even when raid detection is off.
+                  </HelpTip>
+                </Box>
                 {(() => {
                   const until = rg.manual_lockdown_until ? new Date(rg.manual_lockdown_until) : null;
                   const active = until && until.getTime() > Date.now();
@@ -1368,10 +1385,6 @@ function GroupSettingsInner() {
                   }
                   return (
                     <Box>
-                      <Typography variant="body2" color="text.secondary" mb={1}>
-                        Instantly restrict <b>all</b> new joiners for a set time — use during an
-                        active attack. Works even if raid detection above is off.
-                      </Typography>
                       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                         <FormControl size="small" sx={{ minWidth: 130 }}>
                           <InputLabel>Duration</InputLabel>
@@ -1385,7 +1398,7 @@ function GroupSettingsInner() {
                         </FormControl>
                         <Button variant="contained" color="error" disabled={saving}
                           onClick={() => setEmergencyLockdown(emergencyMins)}>
-                          Activate emergency lockdown
+                          Lock down now
                         </Button>
                       </Box>
                     </Box>
@@ -1397,6 +1410,7 @@ function GroupSettingsInner() {
             <CollapsibleCard
               id="tg.moderation.smart_moderation"
               title="Smart moderation"
+              help="Each message is checked in order: fast rules, then hidden or disguised links, then an optional AI relevance check. The AI step only runs when you turn on Layer 3 and AI is available; otherwise moderation stays rule-based."
               badge={<>
                   <Chip
                     label={(am.smart_mod || {}).ai_enabled ? 'AI active' : 'Rule-based · AI optional'}
@@ -1407,28 +1421,22 @@ function GroupSettingsInner() {
                   <ProBadge />
               </>}
             >
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  Three-layer system: fast rules → hidden URL detection → optional AI relevance check.
-                  The AI layer runs <b>only</b> when you enable Layer 3 below <b>and</b> a workspace AI key
-                  is set (Settings → AI). Without a key, moderation stays rule-based.
-                </Typography>
+                <FlowSteps steps={['Rules', 'Hidden links', 'AI check (optional)']} sx={{ mb: 2 }} />
                 {/* Trusted bots & channels — exempt from ALL moderation. Not Pro-gated:
                     this protects core Telegram features (e.g. a linked channel's posts
                     that open the comment section) for everyone. */}
                 <Box sx={{ p: 2, mb: 2, bgcolor: 'rgba(255,255,255,0.03)', border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
-                  <Typography variant="subtitle2" fontWeight={600} mb={0.5}>
-                    Trusted bots &amp; channels
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" mb={1.5}>
-                    Messages from these are <b>never</b> moderated. Your <b>linked channel</b> (the
-                    posts that open each comment thread) and <b>anonymous admins</b> are exempt
-                    automatically — add anything extra here, like other management bots or a
-                    cross-posting channel. Use an @username or a numeric ID.
-                  </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+                    <Typography variant="subtitle2" fontWeight={600}>Trusted bots &amp; channels</Typography>
+                    <HelpTip title="Trusted bots & channels">
+                      Messages from these are never moderated. Your linked channel and anonymous admins are
+                      already exempt; add other bots or a cross-posting channel by @username or numeric ID.
+                    </HelpTip>
+                  </Box>
                   <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1 }}>
                     {((am.allowlist) || []).length === 0 && (
                       <Typography variant="body2" color="text.disabled">
-                        Nothing added — your linked channel is still protected automatically.
+                        None added · linked channel is exempt automatically
                       </Typography>
                     )}
                     {((am.allowlist) || []).map((u) => (
@@ -1463,11 +1471,18 @@ function GroupSettingsInner() {
                   value={(am.smart_mod || {}).group_topic || ''}
                   onChange={(e) => updateSetting('automod.smart_mod.group_topic', e.target.value)}
                   sx={{ mt: 2 }}
-                  helperText="Describe what this group is about. Used by Layer 3 AI to judge relevance."
+                  helperText="Used by the AI check to judge what is on-topic."
                 />
 
                 <Divider sx={{ my: 2 }} />
-                <Typography variant="subtitle2" fontWeight={600} mb={1}>Layer 2 — Pattern Detection</Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+                  <Typography variant="subtitle2" fontWeight={600}>Pattern detection</Typography>
+                  <HelpTip title="Pattern detection">
+                    <b>Promotional content:</b> ads, "DM me", referral codes, fake earnings, coin shilling.<br />
+                    <b>Hidden links:</b> t_me/x, site dot com, hxxps://, example_com.<br />
+                    <b>Allow referral codes:</b> lets "use my code WELCOME10" through instead of treating it as promotion.
+                  </HelpTip>
+                </Box>
                 <Grid container spacing={1}>
                   <Grid item xs={12} sm={6}>
                     <FormControlLabel
@@ -1475,19 +1490,13 @@ function GroupSettingsInner() {
                         onChange={(e) => updateSetting('automod.smart_mod.promotional_detection', e.target.checked)} />}
                       label="Detect promotional content"
                     />
-                    <Typography variant="caption" color="text.secondary" display="block" ml={4}>
-                      Ads, DM spam, referral codes, fake earnings, crypto shilling
-                    </Typography>
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <FormControlLabel
                       control={<Switch checked={!!(am.smart_mod || {}).hidden_url_detection}
                         onChange={(e) => updateSetting('automod.smart_mod.hidden_url_detection', e.target.checked)} />}
-                      label="Detect hidden/obfuscated URLs"
+                      label="Detect hidden links"
                     />
-                    <Typography variant="caption" color="text.secondary" display="block" ml={4}>
-                      t_me/x, site dot com, hxxps://, example_com, etc.
-                    </Typography>
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <FormControlLabel
@@ -1495,25 +1504,21 @@ function GroupSettingsInner() {
                         onChange={(e) => updateSetting('automod.smart_mod.allow_referral_codes', e.target.checked)} />}
                       label="Allow referral codes"
                     />
-                    <Typography variant="caption" color="text.secondary" display="block" ml={4}>
-                      Whitelists messages that mention a referral/affiliate code so they aren't auto-removed
-                      as promotion (e.g. “use my code WELCOME10”). Leave off to treat referral codes as spam.
-                    </Typography>
                   </Grid>
                 </Grid>
 
                 <Divider sx={{ my: 2 }} />
-                <Typography variant="subtitle2" fontWeight={600} mb={1}>Layer 3 — AI Relevance Check</Typography>
-                <FormControlLabel
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+                  <Typography variant="subtitle2" fontWeight={600}>AI check</Typography>
+                  <HelpTip title="AI check">Looks at off-topic or unclear messages that passed the rules and link checks. Uses your own AI key if you added one, otherwise your plan's platform AI. Skips messages under 10 words; an unsure answer never triggers an action.</HelpTip>
+                </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                <FormControlLabel sx={{ mr: 0 }}
                   control={<Switch checked={!!(am.smart_mod || {}).ai_enabled}
                     onChange={(e) => updateSetting('automod.smart_mod.ai_enabled', e.target.checked)} />}
-                  label="Enable AI check for off-topic and unclear messages"
+                  label="Check off-topic messages"
                 />
-                <Typography variant="caption" color="text.secondary" display="block" ml={4} mb={1}>
-                  Uses your workspace AI key if you added one, otherwise your plan's Platform AI allowance.
-                  Only runs when Layers 1 &amp; 2 pass. Skips messages under 10 words. Unsure verdicts never trigger an action.
-                </Typography>
-                <FormControl size="small" sx={{ minWidth: 220, ml: 4, mb: 1 }} disabled={!(am.smart_mod || {}).ai_enabled}>
+                <FormControl size="small" sx={{ minWidth: 220 }} disabled={!(am.smart_mod || {}).ai_enabled}>
                   <InputLabel>AI verdict handling</InputLabel>
                   <Select
                     value={(am.smart_mod || {}).ai_mode || 'enforce'}
@@ -1524,9 +1529,10 @@ function GroupSettingsInner() {
                     <MenuItem value="observe">Review only (log, take no action)</MenuItem>
                   </Select>
                 </FormControl>
+                </Box>
 
                 <Divider sx={{ my: 2 }} />
-                <Typography variant="subtitle2" fontWeight={600} mb={1}>Action & whitelist</Typography>
+                <Typography variant="subtitle2" fontWeight={600} mb={1}>Action</Typography>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                   <FormControl size="small" sx={{ minWidth: 140 }}>
                     <InputLabel>Action</InputLabel>
@@ -1555,7 +1561,7 @@ function GroupSettingsInner() {
                     loading={adminsLoading}
                     onRefresh={fetchAdmins}
                     onChange={(ids) => updateSetting('automod.smart_mod.trusted_users', ids)}
-                    helperText="Messages from these admins skip all smart moderation checks. This is separate from who receives report DMs; “Started bot” is not required."
+                    helperText="Their messages skip smart moderation."
                   />
                 </Box>
                 </PlanGate>
@@ -1567,69 +1573,53 @@ function GroupSettingsInner() {
               badge={<ProBadge />}
             >
                 {/* Global defaults — apply once, inherited by all enabled rules */}
-                <Box sx={{ p: 2, mb: 2, bgcolor: 'rgba(255,255,255,0.03)', border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
-                  <Typography variant="subtitle2" fontWeight={600} mb={1.5}>Default settings for all rules</Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                    <FormControl size="small" sx={{ minWidth: 130 }}>
-                      <InputLabel>Default action</InputLabel>
-                      <Select
-                        value={am.ext_default_action || 'delete'}
-                        label="Default action"
-                        onChange={(e) => updateSetting('automod.ext_default_action', e.target.value)}
-                      >
-                        <MenuItem value="delete">Delete</MenuItem>
-                        <MenuItem value="warn">Warn</MenuItem>
-                        <MenuItem value="mute">Mute</MenuItem>
-                        <MenuItem value="ban">Ban</MenuItem>
-                      </Select>
-                    </FormControl>
-                    <FormControlLabel
-                      control={<Switch
-                        checked={!!am.ext_default_warn_user}
-                        onChange={(e) => updateSetting('automod.ext_default_warn_user', e.target.checked)}
-                      />}
-                      label="Warn user"
-                    />
-                    {am.ext_default_warn_user && (
-                      <FormControl size="small" sx={{ minWidth: 170 }}>
-                        <InputLabel>Delete warning after</InputLabel>
-                        <Select
-                          value={am.ext_default_warn_delete_seconds ?? 0}
-                          label="Delete warning after"
-                          onChange={(e) => updateSetting('automod.ext_default_warn_delete_seconds', e.target.value)}
-                        >
-                          <MenuItem value={0}>Never</MenuItem>
-                          <MenuItem value={5}>5 seconds</MenuItem>
-                          <MenuItem value={10}>10 seconds</MenuItem>
-                          <MenuItem value={30}>30 seconds</MenuItem>
-                          <MenuItem value={60}>1 minute</MenuItem>
-                          <MenuItem value={300}>5 minutes</MenuItem>
-                        </Select>
-                      </FormControl>
-                    )}
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => {
-                        const defaultAction = am.ext_default_action || 'delete';
-                        const defaultWarn = !!am.ext_default_warn_user;
-                        const defaultExpiry = am.ext_default_warn_delete_seconds ?? 0;
-                        AUTOMOD_EXTENDED_RULES.forEach(({ key }) => {
-                          const rule = am[key] || {};
-                          if (rule.enabled) {
-                            updateSetting(`automod.${key}.action`, defaultAction);
-                            updateSetting(`automod.${key}.warn_user`, defaultWarn);
-                            updateSetting(`automod.${key}.warn_delete_seconds`, defaultExpiry);
-                          }
-                        });
-                      }}
-                    >
-                      Apply to all enabled rules
-                    </Button>
-                  </Box>
-                  <Typography variant="caption" color="text.secondary" display="block" mt={1}>
-                    Click "Apply" to push these defaults to every currently-enabled rule below. Individual rules can still be overridden.
-                  </Typography>
+                <Box sx={{ px: 1.5, py: 1, mb: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                  <Typography variant="body2" fontWeight={600} sx={{ mr: 0.5 }}>Defaults</Typography>
+                  <HelpTip title="Defaults for all rules">Pick an action and warning behaviour, then press Apply to copy them to every rule that is switched on below. You can still change any rule on its own afterwards.</HelpTip>
+                  <Select size="small" sx={{ height: 36, minWidth: 110 }}
+                    value={am.ext_default_action || 'delete'}
+                    onChange={(e) => updateSetting('automod.ext_default_action', e.target.value)}
+                    inputProps={{ 'aria-label': 'Default action' }}>
+                    <MenuItem value="delete">Delete</MenuItem>
+                    <MenuItem value="warn">Warn</MenuItem>
+                    <MenuItem value="mute">Mute</MenuItem>
+                    <MenuItem value="ban">Ban</MenuItem>
+                  </Select>
+                  <FormControlLabel sx={{ mx: 0 }}
+                    control={<Switch size="small" checked={!!am.ext_default_warn_user}
+                      onChange={(e) => updateSetting('automod.ext_default_warn_user', e.target.checked)} />}
+                    label={<Typography variant="body2">Warn</Typography>}
+                  />
+                  {am.ext_default_warn_user && (
+                    <Select size="small" sx={{ height: 36, minWidth: 120 }}
+                      value={am.ext_default_warn_delete_seconds ?? 0}
+                      onChange={(e) => updateSetting('automod.ext_default_warn_delete_seconds', e.target.value)}
+                      renderValue={(v) => (v ? `Delete in ${v < 60 ? `${v}s` : `${v / 60}m`}` : 'Keep notice')}
+                      inputProps={{ 'aria-label': 'Delete warning after' }}>
+                      <MenuItem value={0}>Keep notice</MenuItem>
+                      <MenuItem value={5}>5 seconds</MenuItem>
+                      <MenuItem value={10}>10 seconds</MenuItem>
+                      <MenuItem value={30}>30 seconds</MenuItem>
+                      <MenuItem value={60}>1 minute</MenuItem>
+                      <MenuItem value={300}>5 minutes</MenuItem>
+                    </Select>
+                  )}
+                  <Button size="small" variant="outlined" sx={{ ml: 'auto', height: 32 }}
+                    onClick={() => {
+                      const defaultAction = am.ext_default_action || 'delete';
+                      const defaultWarn = !!am.ext_default_warn_user;
+                      const defaultExpiry = am.ext_default_warn_delete_seconds ?? 0;
+                      AUTOMOD_EXTENDED_RULES.forEach(({ key }) => {
+                        const rule = am[key] || {};
+                        if (rule.enabled) {
+                          updateSetting(`automod.${key}.action`, defaultAction);
+                          updateSetting(`automod.${key}.warn_user`, defaultWarn);
+                          updateSetting(`automod.${key}.warn_delete_seconds`, defaultExpiry);
+                        }
+                      });
+                    }}>
+                    Apply
+                  </Button>
                 </Box>
 
                 <Grid container spacing={1}>
@@ -1735,45 +1725,22 @@ function GroupSettingsInner() {
                 </Box>
             </CollapsibleCard>
 
-            <CollapsibleCard id="tg.moderation.command_permissions" title="Command permissions">
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  Control who can use moderation commands. Default is admins only.
-                </Typography>
-                <FormControlLabel
-                  sx={{ mb: 1 }}
-                  control={<Switch
-                    checked={am.delete_unauthorized_commands !== false}
-                    onChange={(e) => updateSetting('automod.delete_unauthorized_commands', e.target.checked)} />}
-                  label="Delete unauthorized command messages"
-                />
-                <Typography variant="caption" color="text.secondary" display="block" mb={2}>
-                  When a non-admin uses an admin-only command, delete their message instead of replying in the
-                  group. The attempt is still recorded in the audit log; the user is never DM'd unless they
-                  have already started the bot.
-                </Typography>
-                <Box sx={{ maxWidth: 460 }}>
-                {['/warn', '/ban', '/mute', '/kick'].map((cmd) => {
-                  const key = cmd.slice(1);
-                  const val = (am.cmd_perms || {})[key] || 'admins_only';
-                  return (
-                    <Box key={cmd} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
-                      <Typography fontWeight={600} sx={{ fontFamily: 'monospace', fontSize: '0.9rem', minWidth: 70 }}>{cmd}</Typography>
-                      <FormControl size="small" sx={{ minWidth: 160 }}>
-                        <Select
-                          value={val}
-                          onChange={(e) => updateSetting(`automod.cmd_perms.${key}`, e.target.value)}
-                        >
-                          <MenuItem value="admins_only">Admins only</MenuItem>
-                          <MenuItem value="everyone">Everyone</MenuItem>
-                        </Select>
-                      </FormControl>
-                    </Box>
-                  );
-                })}
-                </Box>
-            </CollapsibleCard>
-
             <CmdTableCard
+              header={(
+                <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
+                  <FormControlLabel
+                    sx={{ mr: 0 }}
+                    control={<Switch
+                      checked={am.delete_unauthorized_commands !== false}
+                      onChange={(e) => updateSetting('automod.delete_unauthorized_commands', e.target.checked)} />}
+                    label="Delete commands from non-admins"
+                  />
+                  <HelpTip title="Delete commands from non-admins">
+                    When a member uses an admin-only command, the bot deletes it instead of replying in the group.
+                    The attempt is still in the audit log.
+                  </HelpTip>
+                </Box>
+              )}
               id="tg.moderation.command_management"
               title="Command management"
               description={CMD_HELP}
@@ -1839,223 +1806,35 @@ function GroupSettingsInner() {
         {/* MODERATION › Behavior */}
         {cat === 'moderation' && subTab === 1 && (
           <>
-            <CollapsibleCard id="tg.moderation.warning_thresholds" title="Warning thresholds">
-                <Grid container spacing={2}>
-                  <Grid item xs={12} sm={4}>
-                    <TextField fullWidth type="number" label="Max warnings"
-                      value={mod.max_warnings || 3}
-                      helperText="Action below triggers once a user reaches this many warnings."
-                      onChange={(e) => updateSetting('moderation.max_warnings', parseInt(e.target.value))} />
-                  </Grid>
-                  <Grid item xs={12} sm={4}>
-                    <FormControl fullWidth>
-                      <InputLabel>Warning action</InputLabel>
-                      <Select value={mod.warning_action || 'ban'} label="Warning action"
-                        onChange={(e) => updateSetting('moderation.warning_action', e.target.value)}>
-                        <MenuItem value="ban">Ban</MenuItem>
-                        <MenuItem value="kick">Kick</MenuItem>
-                        <MenuItem value="mute">Mute</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid item xs={12} sm={4}>
-                    {/* #2 — duration only applies to Mute. Ban is permanent; Kick has no duration. */}
-                    {(mod.warning_action || 'ban') === 'mute' ? (
-                      <DurationPicker unit="minutes" label="Mute duration"
-                        value={mod.mute_duration_minutes || 60}
-                        onChange={(v) => updateSetting('moderation.mute_duration_minutes', v)} />
-                    ) : (
-                      <TextField fullWidth disabled
-                        label={(mod.warning_action || 'ban') === 'ban' ? 'Ban' : 'Kick'}
-                        value={(mod.warning_action || 'ban') === 'ban'
-                          ? 'Permanent — no duration'
-                          : 'No duration — user can rejoin'}
-                        helperText="Use the Escalation Chain below for a temporary ban with a set duration." />
-                    )}
-                  </Grid>
-                </Grid>
-            </CollapsibleCard>
-
-            {/* Warning Escalation foundation — configurable but NOT enforced yet.
-                Disabled by default; the owner finalises the rules before it goes live. */}
-            <CollapsibleCard
-              id="tg.moderation.warning_escalation"
-              title="Warning escalation"
-              badge={we.enabled
-                ? <Chip label="Active" size="small" color="success" variant="outlined" />
-                : <Chip label="Off" size="small" color="default" variant="outlined" />}
-            >
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  Automatically takes an action once a member reaches a warning threshold within a time window.
-                  When enabled, this runs live on every warning the bot issues — admins and trusted users are
-                  always exempt. Independent of the 3-strike ladder in Warning Thresholds.
-                </Typography>
-                <FormControlLabel
-                  sx={{ mb: 1 }}
-                  control={<Switch
-                    checked={!!we.enabled}
-                    onChange={(e) => updateSetting('warning_escalation.enabled', e.target.checked)} />}
-                  label={we.enabled ? 'Enabled — rules are enforced' : 'Disabled — rules saved for later'}
-                />
-                <Grid container spacing={2}>
-                  <Grid item xs={12} sm={3}>
-                    <TextField fullWidth type="number" label="Warning threshold"
-                      value={we.warning_threshold ?? 3}
-                      helperText="Warnings before action"
-                      onChange={(e) => updateSetting('warning_escalation.warning_threshold', parseInt(e.target.value))} />
-                  </Grid>
-                  <Grid item xs={12} sm={3}>
-                    <FormControl fullWidth>
-                      <InputLabel>Time window</InputLabel>
-                      <Select
-                        label="Time window"
-                        value={we.time_window_hours === undefined ? 24 : (we.time_window_hours ? Number(we.time_window_hours) : 'all')}
-                        onChange={(e) => updateSetting('warning_escalation.time_window_hours', e.target.value === 'all' ? null : Number(e.target.value))}
-                      >
-                        {[...new Set([1, 6, 12, 24, 48, 72, 168, 720, ...(we.time_window_hours ? [Number(we.time_window_hours)] : [])])]
-                          .sort((a, b) => a - b)
-                          .map((h) => <MenuItem key={h} value={h}>{formatDuration(h * 3600)}</MenuItem>)}
-                        <MenuItem value="all">All time</MenuItem>
-                      </Select>
-                      <FormHelperText>Warnings counted in this window</FormHelperText>
-                    </FormControl>
-                  </Grid>
-                  <Grid item xs={12} sm={3}>
-                    <FormControl fullWidth>
-                      <InputLabel>Action</InputLabel>
-                      <Select value={we.action_type || 'mute'} label="Action"
-                        onChange={(e) => updateSetting('warning_escalation.action_type', e.target.value)}>
-                        <MenuItem value="none">None</MenuItem>
-                        <MenuItem value="mute">Mute</MenuItem>
-                        <MenuItem value="kick">Kick</MenuItem>
-                        <MenuItem value="ban">Ban</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid item xs={12} sm={3}>
-                    <DurationPicker unit="minutes" label="Mute duration"
-                      disabled={(we.action_type || 'mute') !== 'mute'}
-                      value={we.mute_duration_minutes ?? 60}
-                      helperText={(we.action_type || 'mute') === 'mute' ? 'Used for Mute' : 'Mute only'}
-                      onChange={(v) => updateSetting('warning_escalation.mute_duration_minutes', v)} />
-                  </Grid>
-                </Grid>
-            </CollapsibleCard>
+            <WarningEscalationCard mod={mod} we={we} updateSetting={updateSetting} />
 
             {/* #10 — auto-delete warning/action notices from the group chat */}
-            <CollapsibleCard id="tg.moderation.warning_messages" title="Warning messages">
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  Keep the chat clean by auto-removing the bot's warning notices. The warning is always kept
-                  in the audit log even when the chat message is deleted.
-                </Typography>
+            <CollapsibleCard
+              id="tg.moderation.warning_messages"
+              title="Warning messages"
+              help="Auto-removes the bot's warning and action notices from the chat. Every warning stays in the audit log."
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
                 <FormControlLabel
+                  sx={{ mr: 0 }}
                   control={<Switch
                     checked={mod.auto_delete_warnings !== false}
                     onChange={(e) => updateSetting('moderation.auto_delete_warnings', e.target.checked)} />}
-                  label="Auto-delete warning messages"
+                  label="Auto-delete notices"
                 />
                 {mod.auto_delete_warnings !== false && (
-                  <Box sx={{ mt: 2, maxWidth: 240 }}>
-                    <FormControl fullWidth size="small">
-                      <InputLabel>Delete after</InputLabel>
-                      <Select
-                        value={mod.auto_delete_warn_seconds || 30}
-                        label="Delete after"
-                        onChange={(e) => updateSetting('moderation.auto_delete_warn_seconds', parseInt(e.target.value))}
-                      >
-                        <MenuItem value={5}>5 seconds</MenuItem>
-                        <MenuItem value={10}>10 seconds</MenuItem>
-                        <MenuItem value={30}>30 seconds</MenuItem>
-                        <MenuItem value={60}>1 minute</MenuItem>
-                        <MenuItem value={300}>5 minutes</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Box>
+                  <FormControl size="small" sx={{ width: 160 }}>
+                    <InputLabel>Delete after</InputLabel>
+                    <Select
+                      value={mod.auto_delete_warn_seconds || 30}
+                      label="Delete after"
+                      onChange={(e) => updateSetting('moderation.auto_delete_warn_seconds', parseInt(e.target.value))}
+                    >
+                      {[5, 10, 30, 60, 300].map((v) => <MenuItem key={v} value={v}>{formatDuration(v)}</MenuItem>)}
+                    </Select>
+                  </FormControl>
                 )}
-            </CollapsibleCard>
-
-            <CollapsibleCard id="tg.moderation.escalation_chain" title="Escalation chain" badge={<ProBadge />}>
-                <FormControlLabel
-                  control={<Switch checked={!!mod.escalation_enabled}
-                    onChange={(e) => updateSetting('moderation.escalation_enabled', e.target.checked)} />}
-                  label="Enable escalating punishments"
-                />
-                <Typography variant="body2" color="text.secondary" mb={2} mt={1}>
-                  Instead of a single action, apply progressive punishments as warning count increases.
-                </Typography>
-                {(mod.escalation_steps || []).map((step, idx) => {
-                  // Equal-width fields in a wrapping grid (2-up on mobile), with the
-                  // delete control pinned to the step card's top-right — never
-                  // stranded between fields.
-                  const cell = { flex: '1 1 120px', minWidth: 0 };
-                  return (
-                  <Box key={idx} sx={{ position: 'relative', border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1.25, pt: 1.5, pr: 5, mb: 1 }}>
-                    <IconButton aria-label="Delete" size="small" color="error" onClick={() => {
-                      const steps = (mod.escalation_steps || []).filter((_, i) => i !== idx);
-                      updateSetting('moderation.escalation_steps', steps);
-                    }} sx={{ position: 'absolute', top: 4, right: 4 }}>
-                      <Delete fontSize="small" />
-                    </IconButton>
-                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                      <TextField size="small" type="number" label="At warning #" sx={cell}
-                        value={step.at_warning}
-                        onChange={(e) => {
-                          const steps = [...(mod.escalation_steps || [])];
-                          steps[idx] = { ...steps[idx], at_warning: parseInt(e.target.value) };
-                          updateSetting('moderation.escalation_steps', steps);
-                        }} />
-                      <FormControl size="small" sx={cell}>
-                        <InputLabel>Action</InputLabel>
-                        <Select value={step.action || 'mute'} label="Action"
-                          onChange={(e) => {
-                            const steps = [...(mod.escalation_steps || [])];
-                            steps[idx] = { ...steps[idx], action: e.target.value };
-                            updateSetting('moderation.escalation_steps', steps);
-                          }}>
-                          <MenuItem value="mute">Mute</MenuItem>
-                          <MenuItem value="tempban">Temp ban</MenuItem>
-                          <MenuItem value="ban">Ban</MenuItem>
-                        </Select>
-                      </FormControl>
-                      {step.action === 'mute' && (
-                        <TextField size="small" type="number" label="Minutes" sx={cell}
-                          value={step.duration_minutes || 60}
-                          onChange={(e) => {
-                            const steps = [...(mod.escalation_steps || [])];
-                            steps[idx] = { ...steps[idx], duration_minutes: parseInt(e.target.value) };
-                            updateSetting('moderation.escalation_steps', steps);
-                          }} />
-                      )}
-                      {step.action === 'tempban' && (
-                        <TextField size="small" type="number" label="Hours" sx={cell}
-                          value={step.duration_hours || 24}
-                          onChange={(e) => {
-                            const steps = [...(mod.escalation_steps || [])];
-                            steps[idx] = { ...steps[idx], duration_hours: parseInt(e.target.value) };
-                            updateSetting('moderation.escalation_steps', steps);
-                          }} />
-                      )}
-                      <Tooltip title="Only count warnings from the last N hours toward this step. Leave blank to count all of the user's warnings.">
-                        <TextField size="small" type="number" label="Count within (hrs)" placeholder="All time" sx={cell}
-                          value={step.time_window_hours ?? ''}
-                          onChange={(e) => {
-                            const steps = [...(mod.escalation_steps || [])];
-                            const val = e.target.value === '' ? null : parseInt(e.target.value);
-                            steps[idx] = { ...steps[idx], time_window_hours: val };
-                            updateSetting('moderation.escalation_steps', steps);
-                          }} />
-                      </Tooltip>
-                    </Box>
-                  </Box>
-                  );
-                })}
-                <Button size="small" startIcon={<Add />} onClick={() => {
-                  const steps = [...(mod.escalation_steps || [])];
-                  steps.push({ at_warning: (steps[steps.length - 1]?.at_warning || 1) + 1, action: 'mute', duration_minutes: 60 });
-                  updateSetting('moderation.escalation_steps', steps);
-                }} sx={{ mt: 1 }}>
-                  Add step
-                </Button>
+              </Box>
             </CollapsibleCard>
 
             <CollapsibleCard id="tg.moderation.auto_clean" title="Auto clean system messages">
@@ -2110,10 +1889,8 @@ function GroupSettingsInner() {
                 />
             </CollapsibleCard>
 
-            <CollapsibleCard id="tg.moderation.auto_delete_notifications" title="Auto-Delete Notification Messages">
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  How long to keep AutoMod and moderation notification messages before deleting them. 0 = never delete.
-                </Typography>
+            <CollapsibleCard id="tg.moderation.auto_delete_notifications" title="Auto-delete notices"
+              help="How long AutoMod and moderation notices stay in the chat before the bot deletes them.">
                 <Grid container spacing={2}>
                   <Grid item xs={12} sm={6}>
                     <DurationPicker label="Delete warn messages after" zeroLabel="Never"
@@ -2316,30 +2093,18 @@ function GroupSettingsInner() {
               </PreviewPanel>
 
               <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" fontWeight={600} mb={1}>Auto-Delete</Typography>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={v.auto_delete_on_timeout !== false}
-                    onChange={(e) => updateSetting('verification.auto_delete_on_timeout', e.target.checked)}
-                  />
-                }
-                label={
-                  <Box>
-                    <Typography variant="body2">Auto-delete verification message on timeout</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      When enabled, the challenge message is automatically deleted after {v.timeout_seconds || 300} seconds
-                      — keeping the group clean even if the user never responds.
-                    </Typography>
-                  </Box>
-                }
-              />
-
-              <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" fontWeight={600} mb={1}>Verification location</Typography>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                Where the bot sends the verification prompt when a new member joins.
-              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1.5 }}>
+                <FormControlLabel sx={{ mr: 0 }}
+                  control={<Switch checked={v.auto_delete_on_timeout !== false}
+                    onChange={(e) => updateSetting('verification.auto_delete_on_timeout', e.target.checked)} />}
+                  label="Delete challenge on timeout"
+                />
+                <HelpTip title="Delete challenge on timeout">{`The verification message is removed after ${v.timeout_seconds || 300} seconds, so the chat stays clean even if the person never answers.`}</HelpTip>
+              </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+                <Typography variant="subtitle2" fontWeight={600}>Where to verify</Typography>
+                <HelpTip title="Verification location">Where the bot posts the challenge when someone joins: the group itself, a forum topic, a separate verification group, or a channel.</HelpTip>
+              </Box>
               <FormControl fullWidth sx={{ mb: 2 }}>
                 <InputLabel>Verification location</InputLabel>
                 <Select
@@ -2347,7 +2112,7 @@ function GroupSettingsInner() {
                   label="Verification location"
                   onChange={(e) => updateSetting('verification.destination', e.target.value)}
                 >
-                  <MenuItem value="same_group">Same group — verification appears in the group chat</MenuItem>
+                  <MenuItem value="same_group">Same group</MenuItem>
                   <MenuItem value="topic">Group topic / forum thread</MenuItem>
                   <MenuItem value="dedicated_group">Dedicated verification group</MenuItem>
                   <MenuItem value="channel">Verification channel</MenuItem>
@@ -2611,14 +2376,8 @@ function GroupSettingsInner() {
             </CollapsibleCard>
 
             <CollapsibleCard id="tg.members.rank_card_style" title="Rank card style" sx={{ mb: 2 }}
-              help="/rank replies with an image card showing the member's photo, level, rank and XP progress. The accent color is used for the progress bar and highlights.">
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, maxWidth: 360 }}>
-                  <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>Accent color</Typography>
-                  <input type="color" aria-label="Rank card accent color"
-                    value={(l.rank_card || {}).accent_color || '#2563eb'}
-                    onChange={(e) => updateSetting('levels.rank_card.accent_color', e.target.value)}
-                    style={{ width: '100%', height: 40, borderRadius: 8, border: '1px solid #323338', cursor: 'pointer' }} />
-                </Box>
+              help="/rank replies with an image card. Pick the two background colors (a diagonal gradient; use the same color twice for a solid card) and an accent for the level, avatar ring and progress bar. Text switches between dark and light automatically so it stays readable.">
+                <RankCardStyle rankCard={l.rank_card || {}} updateSetting={updateSetting} />
             </CollapsibleCard>
 
             <CollapsibleCard id="tg.members.roles" title="Roles">
@@ -2898,22 +2657,19 @@ function GroupSettingsInner() {
           const adminIds = esc.admin_ids || [];
           return (
             <>
-              <Typography variant="h6" fontWeight={600} mb={2}>Global escalation</Typography>
-              <Alert severity="info" sx={{ mb: 2 }} icon={false}>
-                When enabled, any AI or Automation issue (low-confidence KB reply, image AI, command failures)
-                is privately forwarded to your selected admins instead of a public reply.
-                Admins reply directly to the bot DM — the answer is auto-saved into the Knowledge Base.
-              </Alert>
-
-              <CollapsibleCard id="tg.ai.global_escalation" title="Global escalation" sx={{ mb: 2 }}>
+              <CollapsibleCard
+                id="tg.ai.global_escalation"
+                title="Global escalation"
+                badge={<Chip label={esc.enabled ? 'On' : 'Off'} size="small" color={esc.enabled ? 'success' : 'default'} variant="outlined" />}
+                help="When the bot is unsure (e.g. /ask finds no good answer in the Knowledge Base), it stays quiet in the group and DMs the admins you pick here. An admin replies to that DM and the bot posts the answer."
+                sx={{ mb: 2 }}
+              >
                   <FormControlLabel
+                    sx={{ mb: 1.5 }}
                     control={<Switch checked={!!esc.enabled}
                       onChange={(e) => updateSetting('escalation.enabled', e.target.checked)} />}
-                    label="Enable global escalation"
+                    label="DM admins when the bot is unsure"
                   />
-                  <Typography variant="caption" color="text.secondary" display="block" mb={2}>
-                    When on, the bot suppresses public replies for unsure situations and DMs admins instead.
-                  </Typography>
 
                   <Typography variant="subtitle2" fontWeight={600} mb={1}>Escalation admins</Typography>
                   <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1.5, minHeight: 28 }}>
@@ -2994,14 +2750,17 @@ function GroupSettingsInner() {
                         }
                       }}
                     />
-                    <Typography variant="caption" color="text.secondary">Press Enter to add</Typography>
+                    <Typography variant="caption" color="text.secondary">Press Enter</Typography>
                   </Box>
-                  <Typography variant="caption" color="text.secondary" display="block" mt={1}>
-                    Selected admins receive a private DM when any AI or Automation issue occurs. They must have started the bot first.
-                  </Typography>
               </CollapsibleCard>
 
-              <CollapsibleCard id="tg.ai.escalation_types" title="Escalation types" sx={{ mb: 2 }}>
+              <CollapsibleCard
+                id="tg.ai.escalation_types"
+                title="Escalation types"
+                help="Which situations are passed to admins: Knowledge Base = /ask found no confident answer; Image AI = unsure image check; Automation = a scheduled post or poll failed; Unknown commands = a command the bot does not know."
+                sx={{ mb: 2 }}
+              >
+                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, columnGap: 2 }}>
                   {[
                     { key: 'ai_kb',      label: 'AI Knowledge Base',  desc: 'Escalate when KB auto-reply confidence is low' },
                     { key: 'ai_image',   label: 'AI Image Review',    desc: 'Escalate low-confidence image AI results' },
@@ -3011,7 +2770,7 @@ function GroupSettingsInner() {
                     const types = esc.types || [];
                     return (
                       <FormControlLabel key={key}
-                        sx={{ display: 'block', mb: 0.5 }}
+                        title={desc}
                         control={<Switch size="small" checked={types.includes(key)}
                           onChange={(e) => {
                             const updated = e.target.checked
@@ -3019,24 +2778,33 @@ function GroupSettingsInner() {
                               : types.filter(t => t !== key);
                             updateSetting('escalation.types', updated);
                           }} />}
-                        label={<Box><Typography variant="body2">{label}</Typography>
-                          <Typography variant="caption" color="text.secondary">{desc}</Typography></Box>}
+                        label={<Typography variant="body2">{label}</Typography>}
                       />
                     );
                   })}
+                  </Box>
               </CollapsibleCard>
 
-              <CollapsibleCard id="tg.ai.escalation_auto_learn" title="Auto-Learn from Admin Replies">
+              <CollapsibleCard
+                id="tg.ai.escalation_auto_learn"
+                title="Auto-learn"
+                help="Saves each admin reply to an escalation as a Knowledge Base auto-reply, so the same question is answered automatically next time. See what was learned below."
+                sx={{ mb: 2 }}
+              >
                   <FormControlLabel
                     control={<Switch checked={esc.auto_learn !== false}
                       onChange={(e) => updateSetting('escalation.auto_learn', e.target.checked)} />}
-                    label="Auto-learn from admin replies"
+                    label="Learn from admin replies"
                   />
-                  <Typography variant="caption" color="text.secondary" display="block">
-                    When an admin replies to an escalation DM, the Q&amp;A is automatically stored in the
-                    Knowledge Base for future auto-replies.
-                  </Typography>
               </CollapsibleCard>
+
+              <EscalationCards
+                botId={botId} groupId={groupId} fmt={fmtTs}
+                kbReady={aiStatus?.knowledge_base === 'configured'}
+                onOpenKb={() => goToTarget(aiStatusTargets['Knowledge Base'])}
+                CardComponent={CollapsibleCard}
+                autoLearnOn={esc.auto_learn !== false}
+              />
             </>
           );
         })()}
@@ -3731,78 +3499,58 @@ function GroupSettingsInner() {
 
               {/* AI Summary — official-bot groups only */}
               {isOfficial && (
-                <Card sx={{ mb: 2, border: '1px solid', borderColor: settingsData?.assistant?.ai_digest_enabled ? 'secondary.main' : 'divider', bgcolor: settingsData?.assistant?.ai_digest_enabled ? 'rgba(79,179,165,0.06)' : 'transparent' }}>
-                  <CardContent>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
-                          <Typography variant="subtitle1" fontWeight={600}>AI summary</Typography>
-                          <Chip size="small" label="Beta" variant="outlined" sx={{ ml: 1, height: 20, fontSize: '0.7rem' }} />
-                          <HelpTip title="AI summary">
-                            Adds a short plain-English summary to each digest. To write it, messages from the last
-                            48 hours are kept and sent to the AI provider in use: the platform AI on your plan, or
-                            your own key from AI &amp; Integrations → Knowledge Base.
-                          </HelpTip>
-                          {aiKeyMark()}
-                        </Box>
-                        <Typography variant="body2" color="text.secondary">A short summary at the end of each digest.</Typography>
-                      </Box>
-                      <Switch
-                        checked={!!(settingsData?.assistant?.ai_digest_enabled)}
-                        onChange={(e) => updateSetting('assistant.ai_digest_enabled', e.target.checked)}
-                        inputProps={{ 'aria-label': 'AI summary' }}
-                      />
-                    </Box>
-
-                    {settingsData?.assistant?.ai_digest_enabled && (
-                      <Box sx={{ mt: 2 }}>
-                        <Button
-                          variant="outlined"
-                          size="small"
-                          startIcon={saving ? <CircularProgress size={14} color="inherit" /> : null}
-                          onClick={handleSave}
-                          disabled={saving}
-                        >
-                          Save AI setting
-                        </Button>
-                      </Box>
-                    )}
-                  </CardContent>
-                </Card>
+                <CollapsibleCard
+                  id="tg.analytics.ai_summary"
+                  title="AI summary"
+                  badge={<Box sx={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <Chip size="small" label="Beta" variant="outlined" sx={{ height: 20, fontSize: '0.7rem' }} />
+                    {aiKeyMark()}
+                  </Box>}
+                  help="Adds a short plain-English summary of the group's conversation to the end of each report. Messages from the last 48 hours are sent to the AI in use (platform AI on your plan, or your own key)."
+                  action={(
+                    <Switch
+                      size="small"
+                      checked={!!(settingsData?.assistant?.ai_digest_enabled)}
+                      onChange={(e) => updateSetting('assistant.ai_digest_enabled', e.target.checked)}
+                      onClick={(e) => e.stopPropagation()}
+                      inputProps={{ 'aria-label': 'AI summary' }}
+                    />
+                  )}
+                >
+                  <Typography variant="body2" color="text.secondary">
+                    {settingsData?.assistant?.ai_digest_enabled
+                      ? 'On. Each report ends with a 2–3 sentence summary. Use Save at the top to apply.'
+                      : 'Off. Reports contain the numbers only.'}
+                  </Typography>
+                </CollapsibleCard>
               )}
 
-              <CollapsibleCard id="tg.analytics.send_report_now" title="Send report now">
-                  <Typography variant="body2" color="text.secondary" mb={2}>
-                    Immediately send a report to all configured recipients.
-                    Useful for checking the setup or sharing a snapshot with your community.
-                  </Typography>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                    {[
-                      { key: 'daily',   label: 'Send Daily Report' },
-                      { key: 'weekly',  label: 'Send Weekly Report' },
-                      { key: 'monthly', label: 'Send Monthly Report' },
-                    ].map(({ key, label }) => (
-                      <Button
-                        key={key}
-                        variant="outlined"
-                        startIcon={digestSending === key
-                          ? <CircularProgress size={16} color="inherit" />
-                          : <Send fontSize="small" />
-                        }
-                        disabled={!!digestSending}
-                        onClick={() => handleSendNow(key)}
-                      >
-                        {label}
-                      </Button>
-                    ))}
-                  </Stack>
-
-                  <Alert severity="info" sx={{ mt: 2 }} icon={false}>
-                    <Typography variant="caption">
-                      The bot must be active and present in the group as an admin to send reports.
-                      Admins who have not started @telegizer_bot will be silently skipped.
-                    </Typography>
-                  </Alert>
+              <CollapsibleCard
+                id="tg.analytics.send_report_now"
+                title="Send report now"
+                help="Sends a report right away to everyone set in Report recipients. The bot must be an admin in the group; admins who never started @telegizer_bot are skipped."
+              >
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1 }}>
+                  {[
+                    { key: 'daily', label: 'Daily' },
+                    { key: 'weekly', label: 'Weekly' },
+                    { key: 'monthly', label: 'Monthly' },
+                  ].map(({ key, label }) => (
+                    <Button
+                      key={key}
+                      variant="outlined"
+                      size="small"
+                      startIcon={digestSending === key
+                        ? <CircularProgress size={14} color="inherit" />
+                        : <Send fontSize="small" />}
+                      disabled={!!digestSending}
+                      onClick={() => handleSendNow(key)}
+                      aria-label={`Send ${label.toLowerCase()} report now`}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </Box>
               </CollapsibleCard>
             </>
           )
