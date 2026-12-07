@@ -1999,9 +1999,18 @@ class CoreMixin:
             if not serves(self, gid):
                 continue
             try:
-                await campaign_views.close_post(self, cid)
+                ok = await campaign_views.close_post(self, cid)
             except Exception:  # noqa: BLE001
                 log.exception("close_post failed for %s", cid)
+                ok = False
+            if not ok and await asyncio.to_thread(campaign_runtime.close_post_failed, cid):
+                guild = self.get_guild(gid)
+                if guild is not None:
+                    await self._escalate_type(
+                        guild, "automation",
+                        "A campaign post couldn't be updated to show it has ended. "
+                        "Submissions are already closed; edit or delete the post by hand.",
+                    )
         for cid, gid in await asyncio.to_thread(campaign_runtime.campaigns_to_unpost):
             if not serves(self, gid):
                 continue
@@ -2345,13 +2354,28 @@ class CoreMixin:
                 continue
             guild = self.get_guild(gid)
             if guild is not None and action == "unban":
-                ok = await governor.safe(
-                    guild.unban(discord.Object(id=uid), reason=f"Guildizer: tempban expired ({reason or 'no reason'})"),
-                    what="tempban expiry unban",
-                )
+                try:
+                    await guild.unban(discord.Object(id=uid),
+                                      reason=f"Guildizer: tempban expired ({reason or 'no reason'})")
+                    ok = True
+                except discord.NotFound:
+                    ok = True                      # already unbanned by hand
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("tempban expiry unban failed guild=%s user=%s: %s", gid, uid, exc)
+                    ok = False
+                if not ok:
+                    # Retry cap: try again 1, 5, 15 min later instead of leaving the
+                    # member banned forever after one failed call; then give up loudly.
+                    if not await asyncio.to_thread(self._retry_mod_action, aid):
+                        continue
+                    await self._escalate_type(
+                        guild, "moderation",
+                        f"A temporary ban couldn't be lifted automatically (user {uid}). "
+                        "Check the bot's Ban Members permission and unban them by hand.",
+                    )
                 await asyncio.to_thread(
                     self._log, gid, "moderation", "unban" if ok else "unban_failed",
-                    uid, None, None, "tempban expired",
+                    uid, None, None, "tempban expired" if ok else "tempban expired; automatic unban failed",
                 )
             await asyncio.to_thread(self._mark_mod_action_done, aid)
 
@@ -2947,6 +2971,17 @@ class CoreMixin:
         try:
             return [(a.id, a.guild_id, a.user_id, a.action, a.reason)
                     for a in moderation_runtime.due_actions(db)]
+        finally:
+            db.close()
+            SessionLocal.remove()
+
+    @staticmethod
+    def _retry_mod_action(action_id) -> bool:
+        db = SessionLocal()
+        try:
+            gave_up = moderation_runtime.retry_later(db, action_id)
+            db.commit()
+            return gave_up
         finally:
             db.close()
             SessionLocal.remove()

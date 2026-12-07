@@ -221,6 +221,14 @@ def push_to_user(user_id: int, payload: dict):
             db.session.rollback()
 
 
+def _scope(metadata):
+    """What a notification is about (its group or deep link), for burst merging."""
+    if not isinstance(metadata, dict):
+        return None
+    # "ref" names one item (a reminder, a workflow): two items never merge.
+    return (metadata.get("group_id") or metadata.get("url"), metadata.get("ref"))
+
+
 def create_notification(user_id: int, type_: str, title: str, message: str, metadata=None):
     """Helper called from other routes to create in-app notifications.
 
@@ -232,7 +240,7 @@ def create_notification(user_id: int, type_: str, title: str, message: str, meta
         # ── Coalesce bursts: if an unread notification of the same type landed in
         # the last COALESCE_WINDOW seconds, update it in place and DON'T re-buzz.
         cutoff = datetime.utcnow() - timedelta(seconds=COALESCE_WINDOW_SECONDS)
-        recent = (
+        candidates = (
             UserNotification.query
             .filter(
                 UserNotification.user_id == user_id,
@@ -241,8 +249,13 @@ def create_notification(user_id: int, type_: str, title: str, message: str, meta
                 UserNotification.created_at >= cutoff,
             )
             .order_by(UserNotification.created_at.desc())
-            .first()
+            .limit(20)
+            .all()
         )
+        # Only merge alerts about the SAME place: a report in group B must not
+        # overwrite the unread alert for group A.
+        scope = _scope(metadata)
+        recent = next((r for r in candidates if _scope(r.metadata_) == scope), None)
         if recent is not None:
             recent.title = title
             recent.message = message

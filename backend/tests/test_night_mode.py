@@ -368,3 +368,73 @@ def test_overlapping_tick_is_skipped_not_doubled(env):
     with nm._tick_lock:
         s = nm.run_tick(now=datetime(2026, 12, 7, 1, 0), bot_resolver=resolver)
     assert s.get("skipped") == 1 and bot.calls == []
+
+
+# ── Retry cap (retry_policy): 4 tries, one alert, never forever ──────────────
+
+def _notes():
+    from backend.models import UserNotification
+    return UserNotification.query.filter_by(type="night_mode_failed").all()
+
+
+def test_close_gives_up_after_four_tries_and_alerts_once(env):
+    app, bot, resolver, _ = env
+    bot.fail_set = "Not enough rights to change chat permissions"
+    t0 = datetime(2026, 12, 7, 0, 5)
+    # try 1, then retries after 1, 5 and 15 minutes
+    for t in (t0, t0 + timedelta(minutes=1), t0 + timedelta(minutes=6), t0 + timedelta(minutes=21)):
+        assert nm.run_tick(now=t, bot_resolver=resolver)["failed"] == 1
+    assert _state().failures == 4
+    assert len(_notes()) == 1 and "couldn't close Night Hub" in _notes()[0].title
+    assert _notes()[0].metadata_["url"] == f"/groups/{CHAT}?tab=moderation&sub=Behavior"
+    # Given up for the night: no more Telegram calls, no second alert.
+    bot.calls.clear()
+    for m in (40, 120, 300):
+        assert nm.run_tick(now=t0 + timedelta(minutes=m), bot_resolver=resolver)["failed"] == 0
+    assert len(_notes()) == 1
+
+
+def test_retries_wait_for_the_backoff(env):
+    app, bot, resolver, _ = env
+    bot.fail_set = "Timed out"
+    t0 = datetime(2026, 12, 7, 0, 5)
+    nm.run_tick(now=t0, bot_resolver=resolver)
+    assert nm.run_tick(now=t0 + timedelta(seconds=30), bot_resolver=resolver)["failed"] == 0
+    assert nm.run_tick(now=t0 + timedelta(seconds=61), bot_resolver=resolver)["failed"] == 1
+    assert nm.run_tick(now=t0 + timedelta(minutes=3), bot_resolver=resolver)["failed"] == 0
+
+
+def test_count_resets_after_the_window_so_next_night_tries_again(env):
+    app, bot, resolver, _ = env
+    bot.fail_set = "Not enough rights"
+    t0 = datetime(2026, 12, 7, 0, 5)
+    for t in (t0, t0 + timedelta(minutes=1), t0 + timedelta(minutes=6), t0 + timedelta(minutes=21)):
+        nm.run_tick(now=t, bot_resolver=resolver)
+    nm.run_tick(now=datetime(2026, 12, 7, 7, 0), bot_resolver=resolver)  # morning
+    assert _state().failures == 0
+    bot.fail_set = None
+    assert nm.run_tick(now=datetime(2026, 12, 8, 0, 5), bot_resolver=resolver)["closed"] == 1
+
+
+def test_reopen_keeps_trying_hourly_after_the_cap(env):
+    app, bot, resolver, _ = env
+    nm.run_tick(now=datetime(2026, 12, 7, 1, 0), bot_resolver=resolver)
+    assert _state().closed
+    bot.fail_set = "Timed out"
+    t0 = datetime(2026, 12, 7, 6, 1)
+    for t in (t0, t0 + timedelta(minutes=1), t0 + timedelta(minutes=6), t0 + timedelta(minutes=21)):
+        assert nm.run_tick(now=t, bot_resolver=resolver)["failed"] == 1
+    assert len(_notes()) == 1 and "couldn't reopen" in _notes()[0].title
+    assert nm.run_tick(now=t0 + timedelta(minutes=50), bot_resolver=resolver)["failed"] == 0
+    bot.fail_set = None
+    assert nm.run_tick(now=t0 + timedelta(minutes=82), bot_resolver=resolver)["opened"] == 1
+
+
+def test_kill_switch_restores_old_schedule(env, monkeypatch):
+    monkeypatch.setenv("RETRY_CAPS", "off")
+    app, bot, resolver, _ = env
+    bot.fail_set = "Timed out"
+    t0 = datetime(2026, 12, 7, 0, 5)
+    for i in range(6):  # old rule: 3 quick tries, then every 15 min, never stops
+        nm.run_tick(now=t0 + timedelta(minutes=16 * i), bot_resolver=resolver)
+    assert _state().failures == 6 and _notes() == []

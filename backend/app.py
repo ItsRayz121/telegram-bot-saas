@@ -726,6 +726,7 @@ def create_app():
         _run_custom_bot_lifecycle_migration()
         _run_pending_verification_columns_migration()
         _run_knowledge_sources_migration()
+        _run_retry_cap_migration()
 
         # Self-healing custom-bot reconciliation: auto-create missing custom_bots
         # twins, link + activate custom-bot groups. Guarantees future custom bots
@@ -1164,6 +1165,36 @@ def _run_phase6_migrations():
                         pass
     except Exception as exc:
         _mig_log.warning("phase6 migrations failed: %s", exc)
+
+
+def _run_retry_cap_migration():
+    """Retry counters for scheduled jobs (backend/retry_policy.py). Additive and
+    idempotent; every column defaults to 0/NULL, which means "not tried yet"."""
+    _mig_log = logging.getLogger("migrations")
+    stmts = [
+        "ALTER TABLE engagement_campaigns ADD COLUMN IF NOT EXISTS post_attempts INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE engagement_campaigns ADD COLUMN IF NOT EXISTS post_last_attempt_at TIMESTAMP",
+        "ALTER TABLE workspace_reminders ADD COLUMN IF NOT EXISTS delivery_attempts INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE workspace_reminders ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMP",
+        "ALTER TABLE automation_workflows ADD COLUMN IF NOT EXISTS consecutive_failures INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE automation_workflows ADD COLUMN IF NOT EXISTS paused_reason VARCHAR(300)",
+        "ALTER TABLE hub_meetings ADD COLUMN IF NOT EXISTS calendar_push_attempts INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE hub_meetings ADD COLUMN IF NOT EXISTS calendar_last_attempt_at TIMESTAMP",
+    ]
+    try:
+        with db.engine.connect() as conn:
+            for sql in stmts:
+                try:
+                    conn.execute(text(sql))
+                    conn.commit()
+                except Exception as exc:
+                    _mig_log.warning("retry-cap migration stmt failed: %s", exc)
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+    except Exception as exc:
+        _mig_log.warning("retry-cap migrations failed: %s", exc)
 
 
 def _run_engagement_extras_migration():
@@ -2307,80 +2338,83 @@ def _run_official_group_digests(app):
             TelegramGroup.is_disabled == False,
             TelegramGroup.bot_status == "active",
         ).all()
+        from . import retry_policy as rp
+        from .models import db
+        periods = (("daily", 1, 86400), ("weekly", 7, 604800), ("monthly", 30, 2_592_000))
         for tg in groups:
             digest_cfg = (tg.settings or {}).get("digest", {})
             if not digest_cfg:
                 continue
-            try:
-                if digest_cfg.get("daily"):
-                    last = digest_cfg.get("last_daily")
-                    last_dt = datetime.fromisoformat(last) if last else None
-                    if not last_dt or (now - last_dt).total_seconds() >= 86400:
-                        fut = _asyncio.run_coroutine_threadsafe(
-                            _send_official_digest(bot, tg, days=1), loop
-                        )
-                        fut.result(timeout=15)
-                        settings = dict(tg.settings)
-                        settings["digest"] = dict(digest_cfg)
-                        settings["digest"]["last_daily"] = now.isoformat()
-                        tg.settings = settings
-                        from .models import db
-                        db.session.commit()
-
-                if digest_cfg.get("weekly"):
-                    last = digest_cfg.get("last_weekly")
-                    last_dt = datetime.fromisoformat(last) if last else None
-                    if not last_dt or (now - last_dt).total_seconds() >= 604800:
-                        fut = _asyncio.run_coroutine_threadsafe(
-                            _send_official_digest(bot, tg, days=7), loop
-                        )
-                        fut.result(timeout=15)
-                        settings = dict(tg.settings)
-                        settings["digest"] = dict(digest_cfg)
-                        settings["digest"]["last_weekly"] = now.isoformat()
-                        tg.settings = settings
-                        from .models import db
-                        db.session.commit()
-
-                if digest_cfg.get("monthly"):
-                    last = digest_cfg.get("last_monthly")
-                    last_dt = datetime.fromisoformat(last) if last else None
-                    if not last_dt or (now - last_dt).total_seconds() >= 2_592_000:  # 30 days
-                        fut = _asyncio.run_coroutine_threadsafe(
-                            _send_official_digest(bot, tg, days=30), loop
-                        )
-                        fut.result(timeout=15)
-                        settings = dict(tg.settings)
-                        settings["digest"] = dict(digest_cfg)
-                        settings["digest"]["last_monthly"] = now.isoformat()
-                        tg.settings = settings
-                        from .models import db
-                        db.session.commit()
-            except Exception as exc:
-                _scheduler_log.warning(
-                    "[DIGEST] Telegram delivery failed for group %s: %s — attempting email fallback",
-                    tg.telegram_group_id, exc,
-                )
-                # Email fallback: notify the group owner so the digest is not silently lost
+            for key, days, every in periods:
+                if not digest_cfg.get(key):
+                    continue
+                last = digest_cfg.get(f"last_{key}")
+                last_dt = datetime.fromisoformat(last) if last else None
+                if last_dt and (now - last_dt).total_seconds() < every:
+                    continue
+                fails = int(digest_cfg.get(f"fail_{key}") or 0)
                 try:
-                    from .models import User
-                    owner = User.query.get(tg.owner_user_id)
-                    if owner and owner.email:
-                        from .notifications import send_email
-                        from flask import current_app
-                        group_name = tg.name or tg.telegram_group_id
-                        send_email(
-                            owner.email,
-                            f"Telegizer Digest — {group_name} (delivery failed)",
-                            f"<p>Hi {owner.full_name},</p>"
-                            f"<p>We were unable to deliver the AI digest for <strong>{group_name}</strong> "
-                            f"to Telegram. Please ensure the bot is still a member of the group "
-                            f"and has permission to send messages.</p>"
-                            f"<p>Error: {exc}</p>",
-                        )
-                except Exception as mail_exc:
-                    _scheduler_log.error("[DIGEST] Email fallback also failed for group %s: %s",
-                                         tg.telegram_group_id, mail_exc)
+                    fut = _asyncio.run_coroutine_threadsafe(
+                        _send_official_digest(bot, tg, days=days), loop
+                    )
+                    fut.result(timeout=15)
+                    _set_digest_state(tg, {f"last_{key}": now.isoformat(), f"fail_{key}": 0})
+                except Exception as exc:
+                    db.session.rollback()
+                    fails += 1
+                    # Retry cap: the 30-min tick is the backoff; after the last try
+                    # skip this digest (next one goes out on schedule) and tell the
+                    # owner ONCE, instead of an email on every failed tick.
+                    if not rp.exhausted(fails, exc):
+                        _scheduler_log.warning("[DIGEST] %s digest for %s failed (try %d): %s",
+                                               key, tg.telegram_group_id, fails, exc)
+                        _set_digest_state(tg, {f"fail_{key}": fails})
+                        continue
+                    _set_digest_state(tg, {f"last_{key}": now.isoformat(), f"fail_{key}": 0})
+                    _digest_gave_up(app, tg, key, fails, exc)
+
+
+def _set_digest_state(tg, changes):
+    from .models import db
+    settings = dict(tg.settings or {})
+    d = dict(settings.get("digest", {}))
+    d.update(changes)
+    settings["digest"] = d
+    tg.settings = settings
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
+def _digest_gave_up(app, tg, key, tries, exc):
+    """One alert (in-app + one email) after the last failed try."""
+    from . import retry_policy as rp
+    from . import dashboard_links as _links
+    from .models import User
+    name = tg.title or tg.telegram_group_id
+    reason = rp.friendly(exc)
+    _scheduler_log.error("[DIGEST] %s digest for %s skipped after %d tries: %s",
+                         key, tg.telegram_group_id, tries, exc)
+    rp.notify_owner(tg.owner_user_id, "digest_failed",
+                    f"{key.capitalize()} digest for {name} wasn't sent",
+                    f"{reason} We tried {tries} times and skipped this one; the next digest goes out on schedule.",
+                    url=_links.official_group(tg.telegram_group_id, _links.DIGEST),
+                    group_id=tg.telegram_group_id, ref=f"digest:{key}")
+    try:
+        owner = User.query.get(tg.owner_user_id)
+        if owner and owner.email:
+            from .notifications import send_email
+            send_email(
+                owner.email,
+                f"Telegizer Digest — {name} (delivery failed)",
+                f"<p>Hi {owner.full_name},</p>"
+                f"<p>We couldn't deliver the {key} digest for <strong>{name}</strong> to Telegram "
+                f"after {tries} tries, so we skipped it. The next one goes out on schedule.</p>"
+                f"<p>Reason: {reason}</p>",
+            )
+    except Exception as mail_exc:
+        _scheduler_log.error("[DIGEST] Email alert failed for group %s: %s", tg.telegram_group_id, mail_exc)
 
 
 def _run_retention_sweep(app):
@@ -2432,7 +2466,10 @@ def _deliver_reminders(app):
             WorkspaceReminder.remind_at <= now,
             WorkspaceReminder.is_delivered == False,
         ).all()
+        from . import retry_policy as _rp_due
         for reminder in due:
+            if not _rp_due.due(reminder.delivery_attempts or 0, reminder.last_attempt_at, now):
+                continue  # backing off after a failed try
             user = User.query.get(reminder.owner_user_id)
             if not user:
                 reminder.is_delivered = True
@@ -2496,11 +2533,21 @@ def _deliver_reminders(app):
                         "Email reminder fallback also failed for user %s (reminder %s): %s",
                         user.id, reminder.id, exc,
                     )
-                    # Keep is_delivered=False so we retry on the next scheduler tick.
-                    # Reminders older than 24h are force-expired to avoid infinite loops.
-                    age_hours = (now - reminder.remind_at).total_seconds() / 3600
-                    if age_hours < 24:
-                        continue
+                    # Retry cap (retry_policy): 4 tries 1/5/15 min apart, then
+                    # stop and leave the reminder in the bell so it isn't lost.
+                    from . import retry_policy as _rp
+                    reminder.delivery_attempts = (reminder.delivery_attempts or 0) + 1
+                    reminder.last_attempt_at = now
+                    if _rp.enabled():
+                        if not _rp.exhausted(reminder.delivery_attempts):
+                            continue
+                        _rp.notify_owner(
+                            user.id, "reminder_undelivered", "⏰ Reminder (couldn't send by Telegram or email)",
+                            reminder.reminder_text[:400], url="/workspace/reminders",
+                            group_id=reminder.telegram_group_id, ref=f"reminder:{reminder.id}",
+                        )
+                    elif (now - reminder.remind_at).total_seconds() < 24 * 3600:
+                        continue  # kill switch: the old rule, retry for 24h
 
             reminder.is_delivered = True
 
@@ -2656,6 +2703,22 @@ def _run_scheduled_automations(app):
                                 error_msg = str(exc)[:500]
                         wf_fresh.run_count = (wf_fresh.run_count or 0) + 1
                         wf_fresh.last_run_at = datetime.utcnow()
+                        # Retry cap: pause a schedule that keeps failing instead of
+                        # firing it (and failing) forever. One alert at the pause.
+                        from . import retry_policy as _rp
+                        from .dashboard_links import official_group, WORKFLOWS
+                        paused = False
+                        if status == "success":
+                            wf_fresh.consecutive_failures = 0
+                        else:
+                            wf_fresh.consecutive_failures = (wf_fresh.consecutive_failures or 0) + 1
+                            if _rp.exhausted(wf_fresh.consecutive_failures):
+                                wf_fresh.is_active = False
+                                wf_fresh.paused_reason = (
+                                    f"Paused after {wf_fresh.consecutive_failures} failed runs in a row: "
+                                    f"{_rp.friendly(error_msg)}"
+                                )[:300]
+                                paused = True
                         db.session.add(AutomationExecution(
                             workflow_id=wf_id,
                             trigger_type="scheduled",
@@ -2665,6 +2728,15 @@ def _run_scheduled_automations(app):
                             error_msg=error_msg,
                         ))
                         db.session.commit()
+                        if paused:
+                            _rp.notify_owner(
+                                wf_fresh.owner_user_id, "automation_paused",
+                                f"Workflow “{wf_fresh.name}” was paused",
+                                f"{wf_fresh.paused_reason.rstrip('.')}. Fix it, then turn it back on.",
+                                url=(official_group(wf_fresh.source_group_id, WORKFLOWS)
+                                     if wf_fresh.source_group_id else "/workspace"),
+                                group_id=wf_fresh.source_group_id, ref=f"workflow:{wf_id}",
+                            )
 
                         if wf_fresh.source_group_id:
                             from .ai_activity import log_ai_activity
@@ -3291,20 +3363,26 @@ def _run_campaign_post_retry():
     """
     from .models import EngagementCampaign
     from . import engagement_telegram as et
+    from . import retry_policy as rp
     now = datetime.utcnow()
     try:
         # Small batch per tick so the loop always finishes within the task
         # timeout (a kill mid-send could otherwise leave a row stuck in 'posting').
-        candidates = EngagementCampaign.query.filter(
+        q = EngagementCampaign.query.filter(
             EngagementCampaign.status == "active",
             EngagementCampaign.post_status.in_(["none", "failed"]),
-        ).order_by(EngagementCampaign.created_at.asc()).limit(8).all()
+        )
+        if rp.enabled():  # given-up posts wait for the owner's "Post to group"
+            q = q.filter(EngagementCampaign.post_attempts < rp.max_attempts())
+        candidates = q.order_by(EngagementCampaign.created_at.asc()).limit(8).all()
     except Exception as exc:
         _scheduler_log.debug("campaign post-retry query failed: %s", exc)
         return
     for c in candidates:
         if c.ends_at and c.ends_at <= now:
             continue  # already expired — lifecycle job will close it
+        if not rp.due(c.post_attempts or 0, c.post_last_attempt_at, now):
+            continue  # backing off: 1, 5, 15 min between tries
         try:
             # Atomic claim: only the worker that flips none/failed → posting sends.
             claimed = db.session.execute(
@@ -3322,13 +3400,44 @@ def _run_campaign_post_retry():
             continue
         try:
             db.session.refresh(c)
-            et.publish_campaign(c)  # records 'posted' or 'failed'
+            if not et.publish_campaign(c):  # records 'posted' or 'failed'
+                _campaign_post_failed(c, now)
         except Exception:
             _scheduler_log.exception("campaign post-retry failed for %s", c.id)
             try:
                 db.session.rollback()
             except Exception:
                 pass
+
+
+def _campaign_post_failed(c, now):
+    """Count a failed automatic post; on the last allowed try, tell the owner once."""
+    from . import retry_policy as rp
+    if rp.enabled():  # kill switch on: don't pile up a count that bites later
+        c.post_attempts = (c.post_attempts or 0) + 1
+    c.post_last_attempt_at = now
+    gave_up = rp.exhausted(c.post_attempts or 0, c.post_error)
+    if gave_up:
+        c.post_attempts = max(c.post_attempts, rp.max_attempts())
+        c.post_error = (f"Stopped after {c.post_attempts} tries: {rp.friendly(c.post_error)} "
+                        "Use “Post to group” to try again.")[:1000]
+    db.session.commit()
+    if gave_up:
+        # Official lineage: /groups/<chat id>; custom-bot lineage: /bot/<bot>/group/<row id>.
+        where, url = c.telegram_group_id, None
+        if where:
+            url = f"/groups/{where}/campaigns/{c.id}"
+        elif c.group_id:
+            from .models import Group
+            g = Group.query.get(c.group_id)
+            if g is not None:
+                where = g.telegram_group_id
+                url = f"/bot/{g.bot_id}/group/{g.id}/campaigns/{c.id}"
+        rp.notify_owner(
+            c.owner_user_id, "campaign_post_failed",
+            f"Campaign “{c.title}” couldn't be posted",
+            c.post_error, url=url, group_id=where, ref=f"campaign:{c.id}",
+        )
 
 
 def _cleanup_pending_verifications():

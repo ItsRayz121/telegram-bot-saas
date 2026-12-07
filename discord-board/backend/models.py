@@ -1035,6 +1035,7 @@ class ScheduledModAction(Base):
     reason = Column(String(300))
     due_at = Column(DateTime, nullable=False, index=True)
     done = Column(Boolean, default=False)
+    attempts = Column(Integer, default=0)                # failed tries (retry_policy.py)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

@@ -2464,6 +2464,9 @@ class WorkspaceReminder(db.Model):
     reminder_text = db.Column(db.String(500), nullable=False)
     remind_at = db.Column(db.DateTime, nullable=False, index=True)
     is_delivered = db.Column(db.Boolean, default=False, nullable=False)
+    # Retry cap (retry_policy): failed delivery tries so far, and when the last was.
+    delivery_attempts = db.Column(db.Integer, default=0, nullable=False, server_default="0")
+    last_attempt_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     def to_dict(self):
@@ -2518,6 +2521,9 @@ class AutomationWorkflow(db.Model):
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     run_count = db.Column(db.Integer, default=0, nullable=False)
     last_run_at = db.Column(db.DateTime, nullable=True)
+    # Retry cap: scheduled runs that failed in a row; at the cap the workflow is paused.
+    consecutive_failures = db.Column(db.Integer, default=0, nullable=False, server_default="0")
+    paused_reason = db.Column(db.String(300), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     executions = db.relationship("AutomationExecution", backref="workflow", lazy="dynamic",
@@ -2535,6 +2541,7 @@ class AutomationWorkflow(db.Model):
             "is_active": self.is_active,
             "run_count": self.run_count,
             "last_run_at": self.last_run_at.isoformat() if self.last_run_at else None,
+            "paused_reason": self.paused_reason,
             "created_at": self.created_at.isoformat(),
         }
 
@@ -4211,6 +4218,9 @@ class EngagementCampaign(db.Model):
     post_status = db.Column(db.String(16), nullable=False, default="none")
     post_error = db.Column(db.Text, nullable=True)
     posted_at = db.Column(db.DateTime, nullable=True)
+    # Retry cap for the automatic group post (retry_policy).
+    post_attempts = db.Column(db.Integer, default=0, nullable=False, server_default="0")
+    post_last_attempt_at = db.Column(db.DateTime, nullable=True)
 
     # Flexible bag: verification target (e.g. channel @username for TG-join),
     # winner selections, branding overrides, etc.

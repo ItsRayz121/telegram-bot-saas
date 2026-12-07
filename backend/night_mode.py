@@ -261,11 +261,52 @@ def _image(chat_id, bot_key, image_id):
     return bytes(m.data) if m else None
 
 
+REOPEN_RETRY_AFTER_CAP = 3600  # a group must never stay locked: one reopen try an hour
+
+
 def _backoff_ok(state, now, closing):
-    if not state or state.failures < 3:
+    """Shared retry rule (retry_policy): 1 try + 3 retries, 1/5/15 min apart.
+    After that a close gives up for the night; a reopen drops to one try an hour,
+    because leaving members locked out is worse than one extra request an hour."""
+    from . import retry_policy as rp
+    if not state or not state.failures:
         return True
-    wait = RETRY_CLOSE_AFTER if closing else RETRY_OPEN_AFTER
-    return (now - (state.updated_at or now)).total_seconds() >= wait
+    elapsed = (now - (state.updated_at or now)).total_seconds()
+    if not rp.enabled():  # kill switch: the old open-ended schedule
+        if state.failures < 3:
+            return True
+        return elapsed >= (RETRY_CLOSE_AFTER if closing else RETRY_OPEN_AFTER)
+    if state.failures >= rp.max_attempts():
+        return False if closing else elapsed >= REOPEN_RETRY_AFTER_CAP
+    return elapsed >= rp.wait_seconds(state.failures)
+
+
+def _owner_and_url(chat_id, bot_key):
+    """(owner user id, dashboard path) for the failure alert. Best-effort."""
+    from .models import TelegramGroup, Bot
+    from .dashboard_links import official_group, group_by_chat, NIGHT_MODE
+    try:
+        if bot_key == "official":
+            g = TelegramGroup.query.filter_by(telegram_group_id=str(chat_id)).first()
+            return (g.owner_user_id if g else None), official_group(chat_id, NIGHT_MODE)
+        bot_id = int(bot_key.split(":", 1)[1])
+        b = Bot.query.get(bot_id)
+        return (b.user_id if b else None), group_by_chat(chat_id, NIGHT_MODE, bot_id=bot_id)
+    except Exception:  # noqa: BLE001
+        return None, None
+
+
+def _alert_gave_up(chat_id, bot_key, title, closing, reason):
+    from . import retry_policy as rp
+    owner, url = _owner_and_url(chat_id, bot_key)
+    name = title or str(chat_id)
+    if closing:
+        head = f"Night mode couldn't close {name}"
+        tail = "It will try again at the next scheduled close."
+    else:
+        head = f"Night mode couldn't reopen {name}"
+        tail = "Members may still be muted. It keeps trying once an hour; you can also reopen it from the group's settings."
+    rp.notify_owner(owner, "night_mode_failed", head, f"{reason} {tail}", url=url, group_id=chat_id)
 
 
 def _run(coro, loop):
@@ -309,6 +350,12 @@ def _tick(now, bot_resolver):
         if state and state.open_delete_at and state.open_delete_at <= now:
             due_deletes.append("open")
         if want_closed == is_closed and not due_deletes:
+            # The group is where it should be (e.g. the close window ended while
+            # closes kept failing): start the next attempt with a fresh count
+            # instead of carrying the give-up forward.
+            if state and state.failures:
+                state.failures = 0
+                db.session.commit()
             continue
 
         bot, loop = resolve(bot_key, bot_ref)
@@ -387,12 +434,20 @@ def _tick(now, bot_resolver):
                 if st is None:  # first attempt failed: keep the error so the card can show it
                     st = GroupCloseState(chat_id=str(chat_id), bot_key=bot_key, closed=False)
                     db.session.add(st)
-                if want_closed and not is_closed:
+                closing = want_closed and not is_closed
+                if closing:
                     st.closed, st.closed_at = False, None
-                st.failures = (st.failures or 0) + 1
+                from . import retry_policy as rp
+                before = st.failures or 0
+                # Even "missing rights" gets the 4 tries (~21 min): the owner
+                # often fixes the admin rights right after seeing the error.
+                st.failures = before + 1
                 st.last_error = _friendly(exc)[:300]
                 st.updated_at = now
                 db.session.commit()
+                cap = rp.max_attempts()
+                if rp.enabled() and before < cap <= st.failures and (closing or is_closed):
+                    _alert_gave_up(chat_id, bot_key, title, closing, st.last_error)
             except Exception:
                 db.session.rollback()
     return summary

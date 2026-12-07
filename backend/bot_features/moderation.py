@@ -1493,9 +1493,11 @@ class ModerationSystem:
                 if bot_row and bot_row.user_id:
                     create_notification(
                         bot_row.user_id, "raid_alert",
-                        "🚨 Raid mode activated",
-                        f"Coordinated spam detected in {group.group_name or 'your group'} — group messaging is temporarily restricted.",
-                        {"url": f"/bot/{group.bot_id}/group/{group.id}"},
+                        f"🚨 Raid mode on in {group.group_name or 'your group'}",
+                        "Coordinated spam detected — group messaging is temporarily restricted. "
+                        "See Moderation → AutoMod → Protection activity.",
+                        {"url": f"/bot/{group.bot_id}/group/{group.id}",
+                         "group_id": str(group.telegram_group_id), "platform": "telegram"},
                     )
         except Exception:
             pass

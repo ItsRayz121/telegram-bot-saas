@@ -208,12 +208,21 @@ def sync_pending_meetings_for_user(user_id: int, limit: int = 20) -> dict:
         HubMeeting.dismissed_at.is_(None),
         HubMeeting.scheduled_at.isnot(None),
         HubMeeting.scheduled_at >= now - timedelta(hours=1),
-    ).limit(limit).all()
+    )
+    from .. import retry_policy as rp
+    if rp.enabled():  # a meeting that failed 4 times waits for a reconnect / manual sync
+        meetings = meetings.filter(HubMeeting.calendar_push_attempts < rp.max_attempts())
+    meetings = meetings.limit(limit).all()
 
     pushed = 0
     failed = 0
+    gave_up = 0
     last_err = None
     for m in meetings:
+        # Backoff by time, not by caller: the scheduler and the post-extraction
+        # hook both call this, and must not burn the 4 tries in a few minutes.
+        if not rp.due(m.calendar_push_attempts or 0, m.calendar_last_attempt_at, now):
+            continue
         try:
             created = push_hub_meeting_to_calendar(user_id, m)
             if created:
@@ -224,11 +233,13 @@ def sync_pending_meetings_for_user(user_id: int, limit: int = 20) -> dict:
             else:
                 # None = token vanished mid-loop; treat as a (recoverable) failure.
                 failed += 1
+                gave_up += _count_push_failure(m, None)
         except Exception as exc:
             db.session.rollback()
             failed += 1
             last_err = classify_sync_error(exc)
             _log.warning("auto-sync push failed user=%s meeting=%s: %s", user_id, m.id, exc)
+            gave_up += _count_push_failure(m, exc)
 
     # Persist the outcome on the token so /status can surface it.
     try:
@@ -242,7 +253,29 @@ def sync_pending_meetings_for_user(user_id: int, limit: int = 20) -> dict:
     except Exception:
         db.session.rollback()
 
+    if gave_up:
+        rp.notify_owner(
+            user_id, "calendar_sync_failed",
+            "Some meetings couldn't be added to Google Calendar",
+            f"{gave_up} meeting(s) failed 4 times and were skipped. "
+            f"{last_err or 'Reconnect Google Calendar in Settings to try again.'}",
+            url="/settings",
+        )
     return {"pushed": pushed, "failed": failed, "error": last_err}
+
+
+def _count_push_failure(meeting, exc) -> int:
+    """Count one failed push (the 5-min tick is the backoff). 1 when this was the last try."""
+    from .. import retry_policy as rp
+    try:
+        meeting.calendar_last_attempt_at = datetime.utcnow()
+        if rp.enabled():  # kill switch on: don't pile up a count that bites later
+            meeting.calendar_push_attempts = (meeting.calendar_push_attempts or 0) + 1
+        db.session.commit()
+        return 1 if (rp.enabled() and meeting.calendar_push_attempts == rp.max_attempts()) else 0
+    except Exception:
+        db.session.rollback()
+        return 0
 
 
 def _meeting_event_body(meeting):
@@ -617,6 +650,17 @@ def oauth_callback():
                 return redirect(f"{frontend_url}/settings?calendar=error&reason=already_linked")
 
         _save_credentials(user_id, creds, email)
+        # Reconnected: meetings that gave up on the old (revoked) token try again.
+        try:
+            from ..assistant.hub_models import HubMeeting
+            HubMeeting.query.filter(
+                HubMeeting.user_id == user_id,
+                HubMeeting.calendar_pushed == False,  # noqa: E712
+                HubMeeting.calendar_push_attempts > 0,
+            ).update({"calendar_push_attempts": 0}, synchronize_session=False)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
         return redirect(f"{frontend_url}/settings?calendar=connected")
     except Exception as exc:
         _log.error("Google Calendar OAuth callback failed for user %s: %s", user_id, exc)

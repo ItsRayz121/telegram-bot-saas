@@ -116,6 +116,8 @@ _HEAL_COLUMNS = [
     ("admin_announcements", "failed_count", "INTEGER"),
     ("admin_announcements", "reach_count", "INTEGER"),
     ("admin_announcements", "sent_at", "TIMESTAMP"),
+    # Retry cap (retry_policy.py): failed tries of a scheduled tempban unban.
+    ("scheduled_mod_actions", "attempts", "INTEGER DEFAULT 0"),
 ]
 
 

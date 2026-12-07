@@ -1879,10 +1879,13 @@ class BotInstance:
                 from .routes.notifications import create_notification
                 bot_row = Bot.query.get(group.bot_id)
                 if bot_row and bot_row.user_id:
+                    from .dashboard_links import custom_group, REPORTS
                     create_notification(
                         bot_row.user_id, "report",
-                        "🚩 New report filed",
-                        f"A member reported a message in {group.group_name or 'your group'}. Reason: {reason[:120]}",
+                        f"🚩 New report in {group.group_name or 'your group'}",
+                        f"A member reported a message. Reason: {reason[:120]}. Open Moderation → Reports to act on it.",
+                        {"url": custom_group(group.bot_id, group.id, REPORTS),
+                         "group_id": str(group.telegram_group_id), "platform": "telegram"},
                     )
             except Exception:
                 pass

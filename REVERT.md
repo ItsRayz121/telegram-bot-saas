@@ -4256,6 +4256,38 @@ git push origin main
 
 ---
 
+## `<sha>` — Retry cap for scheduled jobs: 4 tries, then stop and tell the owner once
+**Date:** 2026-12-07 · **Risk:** medium · **Touches:** hot path (scheduler, night mode, Discord mod-action loop)
+
+### What changed
+- One shared rule (`backend/retry_policy.py`, copy in `discord-board/backend/retry_policy.py`): a failed scheduled job is tried again 1, 5 and 15 min later (4 tries), then it stops and the owner gets **one** in-app alert with a link to the group. Errors that can't fix themselves (blocked, chat not found, bad token, revoked Google access) stop at once.
+- Telegram: night mode close (gives up for the night; reopen drops to one try an hour so a group is never left locked), official group digests (skip that digest + one alert/email, instead of an email every 30 min forever), campaign auto-post, workspace reminders (was every minute for 24 h), Google Calendar push (was every 5 min until the meeting), scheduled workflows (paused after 4 failed runs in a row).
+- Discord: ended-campaign post update (was every 20 s for up to 14 days), tempban expiry unban (was ONE try, then the member stayed banned; now 4 tries, then an alert).
+- New columns (additive, default 0/NULL): `engagement_campaigns.post_attempts/post_last_attempt_at`, `workspace_reminders.delivery_attempts/last_attempt_at`, `automation_workflows.consecutive_failures/paused_reason`, `hub_meetings.calendar_push_attempts/calendar_last_attempt_at`, Discord `scheduled_mod_actions.attempts`.
+- Notification fixes (cross-check): every alert now links to the exact tab/sub-tab (`backend/dashboard_links.py`). Report alerts name the group and open Moderation → Reports (official link used the DB row id and opened nothing; custom-bot link was missing). Official raid alert pointed at a non-existent `/bot/official/...` page. "AI needs a human" alerts link to AI → Escalation. Burst-merging no longer lets an alert for group B overwrite the unread alert for group A, and each reminder/workflow/campaign alert is its own item.
+- Official digests now raise when nobody received them (the group send error used to be swallowed, so a failed digest was recorded as sent).
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old open-ended retry loops for every job above, and the old notification links/titles/merging.
+- ⚠️ Workflows already auto-paused stay paused (`is_active = false`) — turn them back on in the dashboard. Reminders/digests that were skipped after the cap are NOT re-sent. Alerts already shown stay in the bell. The new columns stay (unused, harmless).
+
+### Kill switch (if any)
+`RETRY_CAPS=off` — every job goes back to retrying without a cap (night mode to its old 15/5-min schedule) in ~30 s, no deploy. Counters stop counting while it is off. Difference from the old code: a failing digest is retried every 30 min but no longer emails the owner on each failure. `RETRY_MAX_ATTEMPTS=<n>` changes the cap (default 4). Set on both Railway services (Telegizer + Guildizer).
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_night_mode.py` (5 new): close gives up after 4 tries with exactly one alert linking to the group; retries wait for the backoff; the count resets after the window so the next night tries again; reopen keeps trying hourly after the cap; kill switch restores the old schedule with no alerts.
+- `backend/tests/test_retry_policy.py`: backoff timings, cap, permanent-error detection, kill switch, custom cap.
+- `discord-board/backend/tests/test_retry_caps.py`: ended-post update backs off and gives up once on try 4; giving up still closes an expired campaign; a successful close resets the count for a reopened campaign; kill switch keeps retrying; tempban unban is pushed back between tries and marked done after 4.
+- `backend/tests/test_notification_links.py`: links match the frontend tab ids/sub-tab labels; alerts for different groups are not merged, same-group bursts still are.
+
+---
+
 ## Template — copy this for the next change
 
 ```markdown

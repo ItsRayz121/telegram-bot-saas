@@ -120,9 +120,56 @@ def campaigns_to_close() -> list[tuple[int, int]]:
             # must not sweep through every old campaign and edit months-old messages.
             recent = c.posted_at is not None and c.posted_at >= now - timedelta(days=14)
             unmarked = c.status == "closed" and recent and not (c.settings or {}).get("_post_closed")
-            if expired or unmarked:
+            if (expired or unmarked) and _close_retry_due(c.settings, now):
                 out.append((c.id, c.guild_id))
         return out
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
+def _close_retry_due(settings, now) -> bool:
+    """Retry cap for switching a post to its ended form: 1/5/15 min apart, 4 tries."""
+    import retry_policy as rp
+    s = settings or {}
+    tries = int(s.get("_close_tries") or 0)
+    if rp.exhausted(tries):
+        return False
+    last = s.get("_close_last")
+    try:
+        last_dt = datetime.fromisoformat(last) if last else None
+    except ValueError:
+        last_dt = None
+    return rp.due(tries, last_dt, now)
+
+
+def close_post_failed(cid: int) -> bool:
+    """Count a failed attempt to mark the post as ended. On the last try, stop: the
+    campaign is already closed (no new submissions), only the post's look is stale.
+    Returns True when it gave up, so the caller can tell the admins once."""
+    import retry_policy as rp
+    db = SessionLocal()
+    try:
+        c = db.get(Campaign, cid)
+        if c is None:
+            return False
+        s = dict(c.settings or {})
+        if rp.enabled():  # with the kill switch on, don't pile up a count that bites later
+            s["_close_tries"] = int(s.get("_close_tries") or 0) + 1
+        s["_close_last"] = datetime.utcnow().isoformat()
+        gave_up = rp.exhausted(int(s.get("_close_tries") or 0))
+        if gave_up:
+            s["_post_closed"] = True
+            # The edit never happened, so close_post may never have flipped the
+            # status (e.g. the server wasn't found): close an expired one here.
+            if c.status == "active" and c.ends_at is not None and c.ends_at <= datetime.utcnow():
+                c.status = "closed"
+            c.post_error = (f"Couldn't update the post to show the campaign ended "
+                            f"after {s['_close_tries']} tries. Submissions are closed.")[:255]
+        c.settings = s
+        flag_modified(c, "settings")
+        db.commit()
+        return gave_up
     finally:
         db.close()
         SessionLocal.remove()
@@ -139,7 +186,8 @@ def mark_closed(cid: int, *, flag_post: bool = False) -> None:
             if c.status == "active" and c.ends_at is not None and c.ends_at <= datetime.utcnow():
                 c.status = "closed"
             if flag_post:
-                c.settings = {**(c.settings or {}), "_post_closed": True}
+                s = {k: v for k, v in (c.settings or {}).items() if k not in ("_close_tries", "_close_last")}
+                c.settings = {**s, "_post_closed": True}   # done: the retry count starts over next time
                 flag_modified(c, "settings")
         db.commit()
     finally:
@@ -306,8 +354,9 @@ def mark_posted(cid: int, message_id: int) -> None:
             c.post_error = None
             c.needs_post = False
             c.posted_at = datetime.utcnow()
-            if (c.settings or {}).get("_post_closed"):       # a fresh live post replaces the ended one
-                c.settings = {k: v for k, v in c.settings.items() if k != "_post_closed"}
+            _stale = ("_post_closed", "_close_tries", "_close_last")
+            if any(k in (c.settings or {}) for k in _stale):  # a fresh live post replaces the ended one
+                c.settings = {k: v for k, v in c.settings.items() if k not in _stale}
                 from sqlalchemy.orm.attributes import flag_modified
                 flag_modified(c, "settings")
         db.commit()

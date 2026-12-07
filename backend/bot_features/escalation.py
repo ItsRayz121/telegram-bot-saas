@@ -142,7 +142,9 @@ async def trigger_escalation(
     with app.app_context():
         try:
             from ..routes.notifications import create_notification
+            from ..dashboard_links import official_group, custom_group
             owner_user_id = None
+            link = None
             if telegram_group_id:
                 from ..models import TelegramGroup
                 _tg = TelegramGroup.query.filter_by(
@@ -150,6 +152,7 @@ async def trigger_escalation(
                 ).first()
                 if _tg:
                     owner_user_id = _tg.owner_user_id
+                    link = official_group(telegram_group_id, ("ai", "Escalation"))
             elif group_id:
                 from ..models import Group, Bot
                 _grp = Group.query.get(group_id)
@@ -157,6 +160,7 @@ async def trigger_escalation(
                     _bot = Bot.query.get(_grp.bot_id)
                     if _bot:
                         owner_user_id = _bot.user_id
+                        link = custom_group(_grp.bot_id, _grp.id, ("ai", "Escalation"))
             if owner_user_id:
                 create_notification(
                     owner_user_id,
@@ -165,7 +169,8 @@ async def trigger_escalation(
                     f"{user_str} asked: “{preview_short}” — the AI had no answer. "
                     f"Reply via the escalation DM or add the answer to the knowledge base.",
                     metadata={"escalation_id": event_id, "group": group_name,
-                              "issue_type": issue_type},
+                              "issue_type": issue_type, "url": link,
+                              "group_id": str(telegram_group_id or group_id or "")},
                 )
         except Exception as exc:
             logger.warning("escalation: dashboard notification failed: %s", exc)

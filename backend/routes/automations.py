@@ -232,6 +232,8 @@ def update_workflow(wf_id):
         wf.actions = data["actions"]
     if "is_active" in data:
         wf.is_active = bool(data["is_active"])
+        if wf.is_active:  # turned back on: the retry cap starts over
+            wf.consecutive_failures, wf.paused_reason = 0, None
     if "source_group_id" in data:
         new_sgid = data["source_group_id"] or None
         if new_sgid and wf.owner_user_id == user.id:
@@ -272,6 +274,8 @@ def toggle_workflow(wf_id):
     if not _owns_workflow(user, wf):
         return jsonify({"error": "Not found"}), 404
     wf.is_active = not wf.is_active
+    if wf.is_active:  # turned back on: the retry cap starts over
+        wf.consecutive_failures, wf.paused_reason = 0, None
     db.session.commit()
     return jsonify({"workflow": wf.to_dict()})
 

@@ -554,6 +554,19 @@ def update_campaign(campaign, data, *, user=None):
     return campaign
 
 
+def _reset_post_attempts(campaign):
+    """Commit the reset BEFORE posting: a failed post rolls the session back,
+    which would otherwise throw the reset away and keep auto-retries off."""
+    if not campaign.post_attempts:
+        return
+    from .models import db
+    try:
+        campaign.post_attempts = 0
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
 def _maybe_publish(campaign):
     """Post the campaign to Telegram on first activation (best-effort).
 
@@ -565,6 +578,7 @@ def _maybe_publish(campaign):
         return
     if campaign.post_status == "posted" and campaign.telegram_message_id:
         return
+    _reset_post_attempts(campaign)  # an owner action: the automatic retries start over
     try:
         from .engagement_telegram import publish_campaign
         publish_campaign(campaign)
@@ -592,6 +606,7 @@ def repost_campaign(campaign):
     if campaign.status != "active":
         raise EngagementError("Only an active campaign can be posted to the group.", 400)
     from .engagement_telegram import publish_campaign
+    _reset_post_attempts(campaign)  # manual retry: the automatic retries start over
     publish_campaign(campaign)
     return campaign
 

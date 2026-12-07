@@ -221,6 +221,8 @@ class HubMeeting(db.Model):
     meeting_url = db.Column(db.String(500), nullable=True)           # Zoom/Meet/Calendly link
     reminder_created = db.Column(db.Boolean, default=False, nullable=False)
     calendar_pushed = db.Column(db.Boolean, default=False, nullable=False)
+    calendar_push_attempts = db.Column(db.Integer, default=0, nullable=False, server_default="0")  # retry cap
+    calendar_last_attempt_at = db.Column(db.DateTime, nullable=True)  # retry backoff (1/5/15 min)
     # Google Calendar event id, so edits/deletes here can update/remove that event
     # instead of orphaning a duplicate. NULL until first pushed.
     calendar_event_id = db.Column(db.String(255), nullable=True)

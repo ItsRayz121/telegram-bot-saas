@@ -436,6 +436,7 @@ def _record_post_result(campaign, *, ok, error=None, message_id=None):
         if ok:
             campaign.post_status = "posted"
             campaign.post_error = None
+            campaign.post_attempts = 0
             campaign.posted_at = _dt.utcnow()
             if message_id is not None:
                 campaign.telegram_message_id = message_id

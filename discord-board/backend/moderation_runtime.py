@@ -169,6 +169,21 @@ def due_actions(db, limit: int = 25):
     )
 
 
+def retry_later(db, action_id: int) -> bool:
+    """A due action failed. Push it back (1, 5, 15 min) for another try; after the
+    last allowed try mark it done. Returns True when it gave up."""
+    import retry_policy as rp
+    row = db.get(ScheduledModAction, action_id)
+    if row is None:
+        return False
+    row.attempts = (row.attempts or 0) + 1
+    if rp.exhausted(row.attempts) or not rp.enabled():
+        row.done = True
+        return True
+    row.due_at = datetime.utcnow() + timedelta(seconds=rp.wait_seconds(row.attempts))
+    return False
+
+
 def mark_done(db, action_id: int) -> None:
     row = db.get(ScheduledModAction, action_id)
     if row is not None:

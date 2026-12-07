@@ -3980,11 +3980,14 @@ async def _announce_raid(bot, group_id, settings, flask_app):
                 from .routes.notifications import create_notification
                 tg = TelegramGroup.query.filter_by(telegram_group_id=str(group_id)).first()
                 if tg and tg.owner_user_id:
+                    from .dashboard_links import official_group
                     create_notification(
                         tg.owner_user_id, "raid_alert",
-                        "🚨 Raid mode activated",
-                        f"Coordinated spam detected in {tg.title or 'your group'} — group messaging is temporarily restricted.",
-                        {"url": f"/bot/official/group/{group_id}"},
+                        f"🚨 Raid mode on in {tg.title or 'your group'}",
+                        "Coordinated spam detected — group messaging is temporarily restricted. "
+                        "See Moderation → AutoMod → Protection activity.",
+                        # /groups/<chat id> is the official group page (was a dead /bot/official/... link)
+                        {"url": official_group(group_id), "group_id": str(group_id), "platform": "telegram"},
                     )
     except Exception:
         pass
@@ -5973,11 +5976,14 @@ async def cmd_report(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     from .routes.notifications import create_notification
                     tg = TelegramGroup.query.filter_by(telegram_group_id=group_id).first()
                     if tg and tg.owner_user_id:
+                        from .dashboard_links import official_group, REPORTS
                         create_notification(
                             tg.owner_user_id, "report",
-                            "🚩 New report filed",
-                            f"{target_name} was reported in {tg.title or 'your group'}. Reason: {reason[:120]}",
-                            {"url": f"/groups/{tg.id}"},
+                            f"🚩 New report in {tg.title or 'your group'}",
+                            f"{target_name} was reported. Reason: {reason[:120]}. Open Moderation → Reports to act on it.",
+                            # Chat id, not the row id: /groups/<chat id> is the page.
+                            {"url": official_group(tg.telegram_group_id, REPORTS),
+                             "group_id": str(tg.telegram_group_id), "platform": "telegram"},
                         )
                 except Exception:
                     pass
@@ -7364,13 +7370,17 @@ async def _send_official_digest(bot, tg, days: int = 7):
             if thread_id:
                 kwargs["message_thread_id"] = int(thread_id)
             await bot.send_message(**kwargs)
+            delivered.append(chat_id)
 
+        delivered: list = []
+        group_error = None
         if send_to_group:
             try:
                 is_forum = getattr(tg, "is_forum", False)
                 resolved_topic = topic_id or ((tg.settings or {}).get("default_topic_id") or 1 if is_forum else None)
                 await _send_msg(int(group_id), resolved_topic)
             except Exception as exc:
+                group_error = exc
                 _log.error("[OfficialBot] Digest group send failed for group %s: %s", group_id, exc)
 
         owner = User.query.get(tg.owner_user_id) if (owner_dm and tg.owner_user_id) else None
@@ -7398,6 +7408,11 @@ async def _send_official_digest(bot, tg, days: int = 7):
                     _log.error("[OfficialBot] Digest admin DM failed admin=%s group=%s: %s", admin_id, group_id, exc)
             else:
                 _log.info("[OfficialBot] Admin %s has not started bot — skipping DM for group %s", admin_id, group_id)
+
+        # Nobody got it: raise so the scheduler counts a failed try (retry cap).
+        # If anyone got it, don't raise — a retry would DM them a second copy.
+        if group_error is not None and not delivered:
+            raise group_error
 
     except Exception as exc:
         _log.error("[OfficialBot] Digest send failed for group %s: %s", group_id, exc)
