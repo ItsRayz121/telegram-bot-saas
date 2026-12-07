@@ -4256,7 +4256,7 @@ git push origin main
 
 ---
 
-## `<sha>` — Retry cap for scheduled jobs: 4 tries, then stop and tell the owner once
+## `072cb39` — Retry cap for scheduled jobs: 4 tries, then stop and tell the owner once
 **Date:** 2026-12-07 · **Risk:** medium · **Touches:** hot path (scheduler, night mode, Discord mod-action loop)
 
 ### What changed
@@ -4269,7 +4269,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 072cb39
 git push origin main
 ```
 
