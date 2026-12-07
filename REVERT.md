@@ -4251,6 +4251,7 @@ git push origin main
 
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_night_mode.py`: windows inside a day / across midnight / chosen start days / timezones; equal times or no days never close; full close→open cycle restores the exact saved permissions; close notice deleted on open, open notice deleted on time; image only from the same group; missing admin rights leave the group open with a clear error; turning the card off at night reopens; kill switch reopens and never closes; an unlinked group that is closed still reopens; upload is owner-scoped, re-encoded, decompression bombs refused.
+- Follow-up (cross-check): groups on the /groups page that are run by a custom bot now close via that bot (were silently skipped); disabled/removed groups never close but are reopened; a first failed attempt now shows its error on the card; notices still waiting for their delete time are removed at the next close/open instead of being left behind; overlapping scheduler passes are skipped. Covered by the last five tests in `test_night_mode.py`.
 - `frontend/src/components/NightModeCard.test.jsx`: summary in the group timezone, day toggles, live error shown.
 
 ---

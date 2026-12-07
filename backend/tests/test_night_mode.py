@@ -21,7 +21,7 @@ from flask_jwt_extended import JWTManager, create_access_token
 from telegram import ChatPermissions
 
 from backend import night_mode as nm
-from backend.models import db, User, TelegramGroup, GroupCloseState, GroupMedia
+from backend.models import db, User, TelegramGroup, Group, GroupCloseState, GroupMedia
 import backend.assistant.hub_models  # noqa: F401
 from backend.routes.night_mode import night_mode_bp
 
@@ -80,6 +80,8 @@ class FakeBot:
         self._mid = 100
 
     async def get_chat(self, chat_id):
+        if getattr(self, "fail_get", None):
+            raise Exception(self.fail_get)
         return NS(permissions=self.perms)
 
     async def set_chat_permissions(self, chat_id, permissions, use_independent_chat_permissions=False):
@@ -302,3 +304,67 @@ def test_decompression_bomb_is_rejected_before_decoding(env, monkeypatch):
     with pytest.raises(ValueError):
         routes._reencode(_png().getvalue())
 
+
+
+# ── Regressions from the cross-check ─────────────────────────────────────────
+
+def test_first_failure_is_recorded_so_the_card_can_show_it(env):
+    app, bot, resolver, _ = env
+    bot.fail_get = "Chat not found"
+    nm.run_tick(now=datetime(2026, 12, 7, 1, 0), bot_resolver=resolver)
+    st = _state()
+    assert st is not None and not st.closed and st.failures == 1
+    assert st.last_error == "The bot is no longer in this group."
+
+
+def test_custom_linked_group_on_the_groups_page_uses_its_custom_bot(env):
+    app, bot, _, _ = env
+    g = TelegramGroup.query.filter_by(telegram_group_id=CHAT).first()
+    g.linked_via_bot_type = "custom"
+    db.session.add(Group(bot_id=77, telegram_group_id=CHAT, settings={}))
+    db.session.commit()
+    seen = []
+    nm.run_tick(now=datetime(2026, 12, 7, 1, 0), bot_resolver=lambda key, ref: (seen.append((key, ref)) or (None, None)))
+    assert seen == [("official", 77)]  # settings/state stay on the page's key; bot 77 acts
+
+
+def test_disabled_group_never_closes_but_is_reopened(env):
+    app, bot, resolver, original = env
+    nm.run_tick(now=datetime(2026, 12, 7, 1, 0), bot_resolver=resolver)
+    g = TelegramGroup.query.filter_by(telegram_group_id=CHAT).first()
+    g.is_disabled = True
+    db.session.commit()
+    nm.run_tick(now=datetime(2026, 12, 7, 1, 1), bot_resolver=resolver)
+    assert not _state().closed
+    bot.calls.clear()
+    nm.run_tick(now=datetime(2026, 12, 7, 1, 2), bot_resolver=resolver)
+    assert bot.calls == []
+
+
+def test_notices_still_waiting_are_deleted_and_new_ones_are_not(env):
+    app, bot, resolver, _ = env
+    g = TelegramGroup.query.filter_by(telegram_group_id=CHAT).first()
+    # Close notice kept 3 h but the group opens after 1 h; opening notice kept 1 day.
+    g.settings = {**g.settings, "night_mode": {**g.settings["night_mode"], "start": "00:00", "end": "01:00",
+                                               "close_delete_after": 10800, "open_delete_after": 86400}}
+    db.session.commit()
+    nm.run_tick(now=datetime(2026, 12, 7, 0, 0), bot_resolver=resolver)
+    first_close = _state().close_message_id
+    nm.run_tick(now=datetime(2026, 12, 7, 1, 0), bot_resolver=resolver)
+    first_open = _state().open_message_id
+    bot.calls.clear()
+    nm.run_tick(now=datetime(2026, 12, 8, 0, 0), bot_resolver=resolver)  # next night
+    assert ("delete", first_close) in bot.calls
+    new_close = _state().close_message_id
+    assert new_close != first_close and ("delete", new_close) not in bot.calls
+    bot.calls.clear()
+    nm.run_tick(now=datetime(2026, 12, 8, 1, 0), bot_resolver=resolver)  # open; old open notice due too
+    assert ("delete", first_open) in bot.calls
+    assert ("delete", _state().open_message_id) not in bot.calls
+
+
+def test_overlapping_tick_is_skipped_not_doubled(env):
+    app, bot, resolver, _ = env
+    with nm._tick_lock:
+        s = nm.run_tick(now=datetime(2026, 12, 7, 1, 0), bot_resolver=resolver)
+    assert s.get("skipped") == 1 and bot.calls == []

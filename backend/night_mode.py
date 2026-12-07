@@ -16,6 +16,7 @@ group locked.
 """
 import logging
 import os
+import threading
 from datetime import datetime, timedelta
 
 log = logging.getLogger(__name__)
@@ -187,8 +188,13 @@ def _enabled_rows(Model):
 
 
 def _targets():
-    """[(chat_id, bot_key, settings, tz, title, bot_ref)] for every group that
-    has night mode on or that this feature currently has closed."""
+    """[(chat_id, bot_key, settings, tz, title, bot_ref, can_close)] for every
+    group that has night mode on or that this feature currently has closed.
+
+    bot_key names where the settings, image and state live ("official" for the
+    /groups/<chat> page, "bot:<id>" for the legacy custom-bot page). bot_ref is
+    the custom bot that should act, or None for the official bot: a group on the
+    /groups page can be run by a custom bot (linked_via_bot_type='custom')."""
     from .models import GroupCloseState, TelegramGroup, Group
     states = GroupCloseState.query.all()
     open_needed = {(s.chat_id, s.bot_key) for s in states
@@ -200,12 +206,16 @@ def _targets():
     if extra:
         for g in TelegramGroup.query.filter(TelegramGroup.telegram_group_id.in_(extra)).all():
             official[g.telegram_group_id] = g
+    custom_linked = [c for c, g in official.items() if g.linked_via_bot_type == "custom"]
+    runner = {}
+    if custom_linked:
+        for row in Group.query.filter(Group.telegram_group_id.in_(custom_linked)).all():
+            runner.setdefault(row.telegram_group_id, row.bot_id)
     for chat_id, g in official.items():
-        if g.linked_via_bot_type not in (None, "official"):
-            continue
         seen.add((chat_id, "official"))
+        usable = not g.is_disabled and g.bot_status != "removed"
         out.append((chat_id, "official", g.settings or {}, g.timezone or (g.settings or {}).get("timezone"),
-                    g.title, None))
+                    g.title, runner.get(chat_id), usable))
 
     custom = {(g.telegram_group_id, f"bot:{g.bot_id}"): g for g in _enabled_rows(Group)}
     extra_ids = [c for c, k in open_needed if k.startswith("bot:") and (c, k) not in custom]
@@ -215,23 +225,24 @@ def _targets():
     for (chat_id, key), g in custom.items():
         seen.add((chat_id, key))
         out.append((chat_id, key, g.settings or {}, g.timezone or (g.settings or {}).get("timezone"),
-                    getattr(g, "group_name", None) or "", g.bot_id))
+                    getattr(g, "group_name", None) or "", g.bot_id, True))
 
     # A state row whose group is gone (unlinked/deleted): nothing to reopen with
     # settings, but still reopen it so it's never left locked.
     for s in states:
         if s.closed and (s.chat_id, s.bot_key) not in seen:
-            out.append((s.chat_id, s.bot_key, {}, None, "", None))
+            ref = int(s.bot_key.split(":", 1)[1]) if s.bot_key.startswith("bot:") else None
+            out.append((s.chat_id, s.bot_key, {}, None, "", ref, False))
     return out
 
 
 def _bot_for(bot_key, bot_ref):
     """(bot, loop) or (None, None) when that bot isn't running in this process."""
-    if bot_key == "official":
+    if bot_ref is None:
         from .official_bot import get_official_bot_loop
         return get_official_bot_loop()
     try:
-        bot_id = bot_ref if bot_ref is not None else int(bot_key.split(":", 1)[1])
+        bot_id = bot_ref
         from .bot_manager import bot_manager
         with bot_manager._lock:
             inst = bot_manager.active_bots.get(int(bot_id))
@@ -262,20 +273,35 @@ def _run(coro, loop):
     return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=ACTION_TIMEOUT)
 
 
+_tick_lock = threading.Lock()
+
+
 def run_tick(now=None, bot_resolver=None):
     """One pass: close, reopen and tidy up. Call inside an app context.
-    Returns a small summary dict (for logs and tests)."""
+    Returns a small summary dict (for logs and tests).
+
+    The scheduler gives up waiting after 55 s but can't stop the thread, so a
+    slow pass could overlap the next one and post a notice twice: skip instead."""
+    if not _tick_lock.acquire(blocking=False):
+        return {"closed": 0, "opened": 0, "deleted": 0, "failed": 0, "skipped": 1}
+    try:
+        return _tick(now, bot_resolver)
+    finally:
+        _tick_lock.release()
+
+
+def _tick(now, bot_resolver):
     from .models import db, GroupCloseState
     now = now or datetime.utcnow()
     resolve = bot_resolver or _bot_for
     kill = kill_switch_on()
     summary = {"closed": 0, "opened": 0, "deleted": 0, "failed": 0}
 
-    for chat_id, bot_key, settings, tz, title, bot_ref in _targets():
+    for chat_id, bot_key, settings, tz, title, bot_ref, can_close in _targets():
         cfg = config(settings)
         state = GroupCloseState.query.filter_by(chat_id=str(chat_id), bot_key=bot_key).first()
         # The card's own timezone wins; else the group's default timezone.
-        want_closed = (not kill) and should_be_closed(cfg, now, cfg["timezone"] or tz or "UTC")
+        want_closed = (not kill) and can_close and should_be_closed(cfg, now, cfg["timezone"] or tz or "UTC")
         is_closed = bool(state and state.closed)
         due_deletes = []
         if state and state.close_delete_at and state.close_delete_at <= now:
@@ -288,6 +314,7 @@ def run_tick(now=None, bot_resolver=None):
         bot, loop = resolve(bot_key, bot_ref)
         if not bot or not loop:
             continue  # bot not running here; next tick
+        acted = None  # "close" / "open" when this tick changed the group
         try:
             if want_closed and not is_closed:
                 if not _backoff_ok(state, now, closing=True):
@@ -299,8 +326,10 @@ def run_tick(now=None, bot_resolver=None):
                 # first: if we crash after closing, the next run still knows what
                 # to restore.
                 state.saved_permissions = _run(read_permissions(bot, chat_id), loop)
+                if state.close_message_id:  # last night's notice, still waiting to be deleted
+                    _run(_safe_delete(bot, chat_id, state.close_message_id), loop)
                 state.closed, state.closed_at = True, now
-                state.close_message_id = None
+                state.close_message_id, state.close_delete_at = None, None
                 db.session.commit()
                 text = render(cfg["close_message"], cfg, title)
                 try:
@@ -314,15 +343,18 @@ def run_tick(now=None, bot_resolver=None):
                                          if mid and cfg["close_delete_after"] > 0 else None)
                 state.failures, state.last_error = 0, None
                 summary["closed"] += 1
+                acted = "close"
                 _log_event(chat_id, bot_key, "night_close", f"Group closed until {cfg['end']}")
 
             elif is_closed and not want_closed:
                 if not _backoff_ok(state, now, closing=False):
                     continue
                 to_delete = [state.close_message_id] if (state.close_delete_on_open and state.close_message_id) else []
+                if state.open_message_id:  # the previous opening notice, still waiting
+                    to_delete.append(state.open_message_id)
                 text = render(cfg["open_message"], cfg, title) if (cfg["send_open_message"] and settings) else ""
                 mid = _run(open_chat(bot, chat_id, state.saved_permissions, text, to_delete), loop)
-                if to_delete:
+                if state.close_delete_on_open and state.close_message_id:
                     state.close_message_id, state.close_delete_at = None, None
                 state.closed = False
                 state.close_delete_on_open = False
@@ -331,11 +363,14 @@ def run_tick(now=None, bot_resolver=None):
                                         if mid and cfg["open_delete_after"] > 0 else None)
                 state.failures, state.last_error = 0, None
                 summary["opened"] += 1
+                acted = "open"
                 if settings:  # an unlinked group has no row to attach the event to
                     _log_event(chat_id, bot_key, "night_open", "Group reopened")
 
             for which in due_deletes:
                 mid = state.close_message_id if which == "close" else state.open_message_id
+                if which == acted:
+                    continue  # the close/open above already removed the old notice
                 _run(_safe_delete(bot, chat_id, mid), loop)
                 if which == "close":
                     state.close_message_id, state.close_delete_at = None, None
@@ -349,13 +384,15 @@ def run_tick(now=None, bot_resolver=None):
             log.warning("[night_mode] %s %s failed: %s", bot_key, chat_id, exc)
             try:
                 st = GroupCloseState.query.filter_by(chat_id=str(chat_id), bot_key=bot_key).first()
-                if st is not None:
-                    if want_closed and not is_closed:
-                        st.closed, st.closed_at = False, None
-                    st.failures = (st.failures or 0) + 1
-                    st.last_error = _friendly(exc)[:300]
-                    st.updated_at = now
-                    db.session.commit()
+                if st is None:  # first attempt failed: keep the error so the card can show it
+                    st = GroupCloseState(chat_id=str(chat_id), bot_key=bot_key, closed=False)
+                    db.session.add(st)
+                if want_closed and not is_closed:
+                    st.closed, st.closed_at = False, None
+                st.failures = (st.failures or 0) + 1
+                st.last_error = _friendly(exc)[:300]
+                st.updated_at = now
+                db.session.commit()
             except Exception:
                 db.session.rollback()
     return summary
