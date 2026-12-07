@@ -4015,7 +4015,7 @@ UPDATE users SET refresh_token = NULL, telegizer_user_id = NULL;
 ### To revert
 ```bash
 git log --oneline --grep "One-click Add Guildizer"   # find the sha
-git revert 78e4010
+git revert <sha>
 git push origin main
 ```
 
@@ -4067,7 +4067,7 @@ Same commit as "One-click Add Guildizer" above; reverting it removes both.
 ### To revert
 ```bash
 git log --oneline --grep "private channels without Administrator"   # find the sha
-git revert 78e4010
+git revert <sha>
 git push origin main
 ```
 
@@ -4324,7 +4324,7 @@ git push origin main
 
 ### To revert
 ​```bash
-git revert 78e4010
+git revert <sha>
 git push origin main
 ​```
 
