@@ -4226,7 +4226,7 @@ git push origin main
 
 ---
 
-## `<sha>` — Scheduled group close (night mode) with notice, image and auto-delete
+## `9839dde` — Scheduled group close (night mode) with notice, image and auto-delete
 **Date:** 2026-12-07 · **Risk:** medium · **Touches:** bot hot path (group permissions), new tables `group_media`, `group_close_state`
 
 ### What changed
@@ -4237,7 +4237,7 @@ git push origin main
 ### To revert
 **Set the kill switch first and wait one minute**, so every group the feature closed is reopened. Then:
 ```bash
-git revert <sha>
+git revert 9839dde
 git push origin main
 ```
 
