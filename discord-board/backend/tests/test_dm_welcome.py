@@ -50,3 +50,16 @@ def test_custom_card_is_white_label():
     text = (embed.title or "") + embed.description
     assert "custom bot" in text and "Acme Bot" in text and "1 more" in text
     assert "guildizer" not in text.lower() and "telegizer" not in text.lower()
+
+
+def test_official_card_offers_open_in_discord(monkeypatch):
+    from onboarding import LAUNCH_ID
+    async def build():
+        return dm_welcome.official_card(1)
+    monkeypatch.setenv("GUILDIZER_ACTIVITY_ENABLED", "1")
+    _, view = asyncio.run(build())
+    launch = [b for b in view.children if b.label == "Open in Discord"]
+    assert launch and launch[0].custom_id == LAUNCH_ID and launch[0].url is None
+    monkeypatch.setenv("GUILDIZER_ACTIVITY_ENABLED", "0")
+    _, view = asyncio.run(build())
+    assert "Open in Discord" not in {b.label for b in view.children}

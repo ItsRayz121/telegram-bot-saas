@@ -4432,6 +4432,28 @@ git push origin main
 - `close_ticket` removes the open record first; if it was already gone (closed by someone else) it does nothing, so a ticket is never closed twice.
 - Auto-close retries are capped at 3 per ticket (retry cap policy); a deleted thread is forgotten at once.
 
+## `PHASE8_SHA` — "Open in Discord" on the bot's DM welcome card
+**Date:** 2026-12-08 · **Risk:** low · **Touches:** hot path (DM welcome)
+
+### What changed
+- The official bot's DM welcome card gets an **Open in Discord** button that launches the dashboard as a Discord Activity (the same launch as `/dashboard`). If Discord refuses the launch there, the click answers with the web link.
+
+### To revert
+```bash
+git revert PHASE8_SHA
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The DM card without the button.
+- ⚠️ DM cards already sent keep their button; clicks still work while `gz:launch` is registered (it is, for `/dashboard`).
+
+### Kill switch (if any)
+`GUILDIZER_ACTIVITY_ENABLED=0` hides the button (and all Activity launches); `DM_WELCOME_ENABLED=0` stops the card.
+
+### Safety properties (verified, not assumed)
+- The button reuses the existing `gz:launch` handler, which never leaves an interaction unanswered.
+
 ## Template — copy this for the next change
 
 ```markdown

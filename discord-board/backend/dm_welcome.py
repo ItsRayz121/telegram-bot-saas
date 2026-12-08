@@ -76,7 +76,8 @@ def official_card(application_id=None) -> tuple[discord.Embed, discord.ui.View]:
             "1. Add the bot to a server you manage.\n"
             "2. Open the app and pick that server.\n"
             "3. Want your own name and avatar? Connect a custom bot.\n\n"
-            "In a server, use `/dashboard` to open its settings."
+            "In a server, use `/dashboard` to open its settings, or press "
+            "**Open in Discord** to manage everything without leaving Discord."
         ),
         colour=ACCENT,
     )
@@ -93,6 +94,13 @@ def official_card(application_id=None) -> tuple[discord.Embed, discord.ui.View]:
         for label, url in row:
             if url:
                 view.add_item(discord.ui.Button(label=label, url=url, row=row_index))
+    if Config.activity_enabled():
+        # The dashboard as a Discord Activity. A plain button with the launch id
+        # (see onboarding.build_view for why it isn't a DynamicItem instance);
+        # if Discord refuses to launch here, the click answers with the web link.
+        from onboarding import LAUNCH_ID
+        view.add_item(discord.ui.Button(label="Open in Discord", style=discord.ButtonStyle.primary,
+                                        custom_id=LAUNCH_ID, row=3))
     return embed, view
 
 
