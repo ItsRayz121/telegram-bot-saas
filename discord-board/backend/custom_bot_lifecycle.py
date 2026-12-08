@@ -58,6 +58,14 @@ def dry_run() -> bool:
     return os.environ.get("CUSTOM_BOT_LIFECYCLE_DRY_RUN", "1") != "0"
 
 
+def delete_enabled() -> bool:
+    """Off by default: a connected custom bot is never removed automatically. At
+    most it is paused (kept, listed, one click to Reactivate). Set
+    CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED=1 to bring back the retention reminder and
+    the day-22 delete."""
+    return os.environ.get("CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED", "0") == "1"
+
+
 def unified_enabled() -> bool:
     """Kill switch: UNIFIED_PRO_CUSTOM_BOTS_ENABLED=0 stops a paid Telegizer plan
     counting as Pro for custom bots (back to 'manage a Pro server' only)."""
@@ -158,6 +166,10 @@ def _message(stage: str, bot, days_left: int) -> tuple[str, str, str]:
         return (f"{name} pauses in {days_left} days",
                 "Renew Pro to keep your custom bot online." + _winback_line() + tail, "warning")
     if stage == "pause":
+        if not delete_enabled():
+            return (f"{name} is paused",
+                    "Pro has ended, so your custom bot was switched off. Nothing was deleted and it stays connected. "
+                    "Renew Pro and press Reactivate to bring it back." + _winback_line() + tail, "error")
         return (f"{name} is paused",
                 "Pro has ended, so your custom bot was switched off. Nothing was deleted. Renew Pro and press Reactivate to bring it back, "
                 f"or it will be removed in {days_left} days." + _winback_line() + tail, "error")
@@ -232,6 +244,8 @@ def _process_bot(db, bot, now, stats) -> None:
     stage = next_stage(started, done, now)
     if stage is None:
         return
+    if stage in ("retention_reminder", "delete") and not delete_enabled():
+        return                      # connected bots stay: pause is the last step
     title, body, kind = _message(stage, bot, _days_left(stage, started, now))
 
     if dry_run():

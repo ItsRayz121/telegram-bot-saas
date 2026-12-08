@@ -193,6 +193,7 @@ def test_kill_switch_stops_the_whole_tick(db, monkeypatch):
 def test_live_run_walks_the_stages_once_each_and_never_skips(db, monkeypatch):
     from models import CustomBot, Guild
     monkeypatch.setenv("CUSTOM_BOT_LIFECYCLE_DRY_RUN", "0")
+    monkeypatch.setenv("CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED", "1")    # opt-in delete
     monkeypatch.delenv("CUSTOM_BOT_LIFECYCLE_ENABLED", raising=False)
     from database import SessionLocal
     s = SessionLocal()
@@ -237,6 +238,34 @@ def test_live_run_walks_the_stages_once_each_and_never_skips(db, monkeypatch):
     SessionLocal.remove()
     names = notifications(OWNER_FREE)[titles_before:]
     assert len(names) == 5 and names[-1].endswith("was removed")
+
+
+def test_by_default_a_lapsed_bot_is_paused_but_never_removed(db, monkeypatch):
+    from models import CustomBot
+    monkeypatch.setenv("CUSTOM_BOT_LIFECYCLE_DRY_RUN", "0")
+    monkeypatch.delenv("CUSTOM_BOT_LIFECYCLE_ENABLED", raising=False)
+    monkeypatch.delenv("CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED", raising=False)
+    from database import SessionLocal
+    s = SessionLocal()
+    for b in s.query(CustomBot).all():
+        s.delete(b)
+    s.commit()
+    s.close()
+    SessionLocal.remove()
+    db = SessionLocal()
+    bid = make_bot(db, OWNER_FREE, 9811).id
+    db.close()
+    SessionLocal.remove()
+
+    before = len(notifications(OWNER_FREE))
+    for day in (0, 5, 7, 17, 22, 60, 400):
+        stats = lc.run_tick(now=d(day))
+        assert stats["delete"] == 0 and stats["retention_reminder"] == 0
+    row = fresh(CustomBot, bid)
+    assert row is not None and row.status == "paused"
+    names = notifications(OWNER_FREE)[before:]
+    assert len(names) == 3                                       # notice, reminder, pause
+    assert not any("removed" in n for n in names)
 
 
 def test_an_owner_with_pro_is_never_touched(db, monkeypatch):

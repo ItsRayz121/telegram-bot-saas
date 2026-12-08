@@ -258,9 +258,10 @@ def discord_add():
     """One click "Add Guildizer": a single Discord screen signs the user in AND adds the
     bot (scopes identify+guilds+bot). The callback then lands on that server's
     dashboard. ?guild_id= preselects a server (from a server's own "Add" button).
-    ?access=full asks for Administrator on top of the normal set (the owner's choice on
-    the dashboard; off with GUILDIZER_FULL_ACCESS_INVITE_ENABLED=0)."""
-    full = (request.args.get("access") or "").strip().lower() == "full"
+    Administrator is asked for by default (on top of the normal set, like Dyno), so the
+    bot works in every channel with nothing to set up. ?access=limited asks for the
+    normal set only. GUILDIZER_FULL_ACCESS_INVITE_ENABLED=0 makes every link limited."""
+    full = (request.args.get("access") or "").strip().lower() != "limited"
     extra = {"permissions": str(discord_api.bot_invite_permissions(full=full))}
     gid = (request.args.get("guild_id") or "").strip()
     if gid.isdigit() and len(gid) <= 20:
@@ -451,6 +452,15 @@ def me():
         user = db.get(User, uid)
         if user is None:
             return jsonify(error="unauthorized"), 401
+        # Keep the unified-plan stamp fresh on every dashboard load (not only the
+        # Custom bots page), so a paid Telegizer owner never looks lapsed to the
+        # custom-bot lifecycle. Cheap: skips the remote lookup when stamped today.
+        try:
+            import custom_bot_lifecycle
+            custom_bot_lifecycle.refresh_unified_pro(db, uid)
+        except Exception:  # noqa: BLE001
+            db.rollback()
+        user = db.get(User, uid)
         data = user.to_dict()
         data["telegizer_linked"] = user.telegizer_user_id is not None
         from admin import is_admin as _is_admin, is_super as _is_super  # env super-admins + DB roles

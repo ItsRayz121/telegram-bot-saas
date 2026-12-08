@@ -41,7 +41,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `MODERATION_PROMO_CONTEXT_GUARD` | `0` | **Discord Bot (worker) only for Guildizer; also Telegizer's web service.** Smart Moderation Layer 2 goes back to removing on any matching promo phrase (no question/warning/link checks). |
 | `KNOWLEDGE_SOURCES_ENABLED` / `KNOWLEDGE_SCHEDULED_SYNC_ENABLED` / `KNOWLEDGE_X_SYNC_ENABLED` | `0` | Guildizer (set on both Discord services) as well as Telegizer: stops all source syncing / only scheduled syncs / only X syncs. See the Guildizer phase 2 entry. |
 | `GUILDIZER_PRIVATE_LOG_CHANNEL_ENABLED` | `0` | **Guildizer (Discord API service).** Hides "Create a private channel for me" and refuses the request. Channels already created stay in their servers and keep working. |
-| `GUILDIZER_FULL_ACCESS_INVITE_ENABLED` | `0` | **Guildizer (Discord API service).** The "Full access (Administrator)" add link asks for the normal limited permissions again, and the dashboard shows a plain "Add" button. Servers that already granted Administrator keep it until their owner removes it. |
+| `GUILDIZER_FULL_ACCESS_INVITE_ENABLED` | `0` | **Guildizer (Discord API service).** Every add link (official and custom bots, including the default one, which now asks for Administrator) asks for the normal limited permissions again, and the dashboard shows a plain "Add" button. Servers that already granted Administrator keep it until their owner removes it. |
+| `CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED` | `1` | **Guildizer (Discord Bot worker).** Turns automatic deletion of lapsed custom bots back ON (retention reminder + day-22 delete). **Default OFF**: a lapsed custom bot is only paused and stays connected. |
 | `GUILDIZER_PRIVACY_DELETE_ENABLED` | `0` | **Guildizer (Discord Bot worker).** Hides the "Delete my data" button on `/privacy`, and a confirm button already on screen answers "paused". `/privacy` still shows the data and links to the contact page. Data already deleted does not come back. |
 | `GUILDIZER_AI_OPTOUT_ENABLED` | `0` | **Guildizer (Discord Bot worker).** Stops checking `/privacy` AI opt-outs: opted-out members get AI replies again. Their choice stays saved and applies again when the switch is back on. |
 | `REPORT_ADMIN_DMS` | `off` | **Telegizer (official and custom bots).** `/report` stops DMing admins. The group notice and the dashboard report still happen. |
@@ -4310,6 +4311,37 @@ git push origin main
 
 ### Safety properties (verified, not assumed)
 - Full backend suite (487) and night-mode / retry-policy tests pass; frontend page tests pass; both edited JSX files compile.
+
+---
+
+## `(Phase 1 commit, see git log "fix(phase1)")` — reports live refresh, custom bots never auto-deleted, timezone in Settings, full CSV export, Administrator invite
+**Date:** 2026-12-08 · **Risk:** medium · **Touches:** data deletion (custom-bot lifecycle) / bot permissions / plan check
+
+### What changed
+- Guildizer custom-bot lifecycle: a lapsed custom bot is now only **paused**. The retention reminder and the day-22 delete are skipped unless `CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED=1`. The paused message no longer says "will be removed".
+- Guildizer `/auth/me` refreshes the paid-Telegizer stamp on every dashboard load, so a Pro/Enterprise owner never looks lapsed to the lifecycle.
+- Guildizer add link asks for **Administrator by default** (`?access=limited` for the smaller set); custom-bot invite links ask for Administrator too. The dashboard menu lists Full access first.
+- Telegizer: Moderation › Reports polls every 20 s while open and the "Reported messages" card opens first; the timezone moved to a new Settings › General tab (removed from Scheduler and Polls); leaderboard CSV exports every ranked member (`export=1`, cap 20,000) instead of the 100 on screen.
+
+### To revert
+```bash
+git revert <phase 1 sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old lifecycle (delete stage active again if `CUSTOM_BOT_LIFECYCLE_DRY_RUN=0`), the limited default invite, the old tabs and the 100-row leaderboard export.
+- ⚠️ Servers that added the bot with Administrator keep it; a revert does not take permissions back. Their owner removes it in Discord's server settings.
+- ⚠️ Nothing is deleted, sent or charged by this change itself.
+
+### Kill switch (if any)
+- `GUILDIZER_FULL_ACCESS_INVITE_ENABLED=0` (Guildizer API): every add link is limited again.
+- `CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED` already defaults OFF; set `1` only to restore deletion.
+- `CUSTOM_BOT_LIFECYCLE_ENABLED=0`: no warnings, pauses or deletes at all.
+
+### Safety properties (verified, not assumed)
+- Guildizer backend suite: 436 passed; the one failure (one-click add expected "never Administrator") was updated to the new default and passes, plus a new test proves a lapsed bot is paused but never removed across 400 days.
+- Telegizer: analytics/command tests pass (new test: export returns every ranked member and honours the cap); frontend unit tests 192/192; production build OK; Playwright check at 375 px and 1440 px: Settings › General shows the timezone, Scheduler has no timezone card, Reports list refreshes on the 20 s poll, no page errors.
 
 ---
 

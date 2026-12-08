@@ -94,7 +94,7 @@ const FAQ = [
   { q: 'Can I manage several groups with one bot?', a: 'Yes. The shared @telegizer_bot can join unlimited groups on every plan. Your own custom bots support 3 groups each on Free and unlimited groups on Pro and Enterprise. Each group keeps its own settings, rules, XP and schedule. Pro includes up to 3 custom bots, Enterprise up to 50.' },
   { q: 'What is the difference between Free, Pro and Enterprise?', a: 'Free: unlimited groups on the shared @telegizer_bot with basic moderation, welcome messages, scheduled messages, custom commands and XP. Pro ($9/month): up to 3 custom bots, advanced AutoMod, analytics, AI knowledge base and AI credits. Enterprise ($49/month): 50 custom bots, everything in Pro, API access, dedicated support and an SLA. Every new account starts with a free 14-day Pro trial.' },
   { q: 'Is my bot token stored securely?', a: 'Bot tokens are encrypted at rest with AES-256 (Fernet) before they are written to the database. They are never stored in plain text and never returned in API responses.' },
-  { q: 'Can I change the timezone for scheduled posts?', a: 'Yes. Set a default timezone per group under Automation › Scheduler, and override it for any single message or poll.' },
+  { q: 'Can I change the timezone for scheduled posts?', a: 'Yes. Set a timezone for each group under Settings › General, and override it for any single message or poll.' },
 ];
 
 // ── Shared pieces ─────────────────────────────────────────────────────────────

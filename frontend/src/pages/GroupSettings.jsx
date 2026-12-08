@@ -77,11 +77,11 @@ function EntBadge() {
 
 function DefaultTimezoneCard({ value, onChange }) {
   return (
-    <CollapsibleCard id="tg.automation.default_timezone" title="Group default timezone" sx={{ mb: 2 }}
-      help="New scheduled posts in this group start in this timezone. Each post can still pick its own.">
+    <CollapsibleCard id="tg.settings.timezone" title="Timezone" defaultOpen sx={{ mb: 2 }}
+      help="The group's timezone. Scheduled posts and polls start in it, and dashboard times are shown in it. Each post can still pick its own.">
       <Grid container spacing={2} alignItems="center">
         <Grid item xs={12} sm={6}>
-          <TimezoneSelect value={value} onChange={onChange} label="Default timezone" size="medium" />
+          <TimezoneSelect value={value} onChange={onChange} label="Timezone" size="medium" />
         </Grid>
         <Grid item xs={12} sm={6}>
           <Typography variant="caption" color="text.secondary">
@@ -492,20 +492,38 @@ function GroupSettingsInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [botId, groupId, memberQuery, membersTimeRange, membersWarnedOnly, membersSearch, exporting]);
 
-  const exportLeaderboardCSV = useCallback(() => {
-    if (!leaderboard.length) return;
-    const xpField = { '1d': 'xp_1d', '7d': 'xp_7d', '30d': 'xp_30d' }[leaderboardTimeRange] || 'xp';
-    const xpLabel = { '1d': 'XP (today)', '7d': 'XP (7d)', '30d': 'XP (30d)' }[leaderboardTimeRange] || 'XP (lifetime)';
-    downloadCsv(
-      exportFilename(groupDisplayName || groupId, 'leaderboard', leaderboardTimeRange),
-      ['Rank', 'Name', 'Username', 'Telegram ID', xpLabel, 'Level', 'Role', 'Wallet address'],
-      leaderboard.map((m, i) => [
-        i + 1, m.first_name || '', m.username ? `@${m.username}` : '', asText(m.telegram_user_id || ''),
-        m[xpField] ?? 0, m.level ?? 0, m.role || '', m.wallet_address || '',
-      ]),
-    );
+  // Exports EVERY ranked member for the current period / filters (export=1 lifts the
+  // 100-row cap on screen; the backend stops at 20,000).
+  const exportLeaderboardCSV = useCallback(async () => {
+    if (exporting) return;
+    setExporting('leaderboard');
+    try {
+      const params = { limit: 20000, export: '1' };
+      if (leaderboardTimeRange && leaderboardTimeRange !== 'all') params.period = leaderboardTimeRange;
+      if (leaderboardWalletOnly) params.has_wallet = 'true';
+      if (leaderboardSearch.trim()) params.q = leaderboardSearch.trim();
+      const res = await settings.getLeaderboard(botId, groupId, params);
+      const rows = res.data.members || [];
+      if (!rows.length) { toast.info('Nothing to export for these filters'); return; }
+      const xpField = { '1d': 'xp_1d', '7d': 'xp_7d', '30d': 'xp_30d' }[leaderboardTimeRange] || 'xp';
+      const xpLabel = { '1d': 'XP (today)', '7d': 'XP (7d)', '30d': 'XP (30d)' }[leaderboardTimeRange] || 'XP (lifetime)';
+      downloadCsv(
+        exportFilename(groupDisplayName || groupId, 'leaderboard', leaderboardTimeRange),
+        ['Rank', 'Name', 'Username', 'Telegram ID', xpLabel, 'Level', 'Role', 'Wallet address'],
+        rows.map((m, i) => [
+          i + 1, m.first_name || '', m.username ? `@${m.username}` : '', asText(m.telegram_user_id || ''),
+          m[xpField] ?? 0, m.level ?? 0, m.role || '', m.wallet_address || '',
+        ]),
+      );
+      const total = res.data.total_ranked ?? rows.length;
+      toast.success(`Exported ${rows.length.toLocaleString()} member${rows.length === 1 ? '' : 's'}${total > rows.length ? ` of ${total.toLocaleString()}` : ''}`);
+    } catch {
+      toast.error('Export failed - nothing was downloaded');
+    } finally {
+      setExporting('');
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [leaderboard, groupId, leaderboardTimeRange]);
+  }, [botId, groupId, leaderboardTimeRange, leaderboardWalletOnly, leaderboardSearch, exporting]);
 
   const fetchLeaderboard = useCallback(async () => {
     setLeaderboardLoading(true);
@@ -566,15 +584,17 @@ function GroupSettingsInner() {
     }
   }, [botId, groupId]);
 
-  const fetchReports = useCallback(async () => {
-    setReportsLoading(true);
+  // silent: background refresh (polling) — no spinner, no error toast.
+  const fetchReports = useCallback(async (opts = {}) => {
+    const silent = opts.silent === true;
+    if (!silent) setReportsLoading(true);
     try {
       const res = await settings.getReports(botId, groupId);
-      setReports(res.data.reports);
+      setReports(res.data.reports || []);
     } catch {
-      toast.error('Failed to load reports');
+      if (!silent) toast.error('Failed to load reports');
     } finally {
-      setReportsLoading(false);
+      if (!silent) setReportsLoading(false);
     }
   }, [botId, groupId]);
 
@@ -718,6 +738,7 @@ function GroupSettingsInner() {
   const escalationSubTabIdx   = getSubTabIndex(CATEGORIES, 'ai', 'Escalation');
   const importExportSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'Import & Export');
   const teamAccessSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'Team Access');
+  const generalSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'General');
   // Telegram chat id of this group — forwarding/workflows key on it.
   const groupChatId = groupData?.telegram_group_id || groupId;
   const isViewer = accessRole === 'viewer';
@@ -729,6 +750,15 @@ function GroupSettingsInner() {
   useEffect(() => { if (cat === 'analytics' && subTab === auditLogSubTabIdx && auditMode === 'events') fetchAuditLogs(auditPage); }, [cat, subTab, auditLogSubTabIdx, auditPage, fetchAuditLogs, auditMode]);
   useEffect(() => { if (cat === 'automation' && subTab === autoReplySubTabIdx) fetchAutoResponses(); }, [cat, subTab, autoReplySubTabIdx, fetchAutoResponses]);
   useEffect(() => { if (cat === 'moderation' && subTab === 2) fetchReports(); }, [cat, subTab, fetchReports]);
+  // Live reports: while Moderation › Reports is open, poll every 20s (only when the
+  // tab is visible) and refresh as soon as the admin comes back to the page.
+  useEffect(() => {
+    if (!(cat === 'moderation' && subTab === 2)) return undefined;
+    const tick = () => { if (document.visibilityState === 'visible') fetchReports({ silent: true }); };
+    const timer = setInterval(tick, 20000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [cat, subTab, fetchReports]);
   useEffect(() => { if (cat === 'moderation' && subTab === 0) fetchProtectionLog(); }, [cat, subTab, fetchProtectionLog]);
   useEffect(() => { if (cat === 'analytics' && subTab === warningsSubTabIdx && warningsMode === 'records') fetchWarnings(); }, [cat, subTab, warningsSubTabIdx, fetchWarnings, warningsMode]);
   useEffect(() => { if (cat === 'analytics' && subTab === digestSubTabIdx) fetchDigest(); }, [cat, subTab, digestSubTabIdx, fetchDigest]);
@@ -917,6 +947,7 @@ function GroupSettingsInner() {
   // #13 — format timestamps in the group's configured timezone (not the browser's),
   // so every screen on this page reads consistently.
   const groupTz = settingsData?.timezone || 'UTC';
+  const openReportCount = reports.filter((r) => r.status !== 'resolved').length;
   const fmtTs = (ts, opts = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) => {
     if (!ts) return '—';
     // The API sends UTC timestamps without a zone suffix; without "Z" the browser
@@ -1025,13 +1056,14 @@ function GroupSettingsInner() {
             {groupData?.group_name || groupData?.title || 'Group Settings'}
           </Typography>
           {settingsData && (
-            <Tooltip title="Group default timezone — change it in Automation › Scheduler">
+            <Tooltip title="Group timezone — change it in Settings › General">
               <Chip
                 icon={<Schedule sx={{ fontSize: 14 }} />}
                 label={settingsData.timezone || 'UTC'}
                 size="small"
                 variant="outlined"
-                sx={{ mr: 1.5, fontSize: 11, color: 'inherit', borderColor: 'rgba(255,255,255,0.4)', cursor: 'default', display: { xs: 'none', sm: 'inline-flex' } }}
+                onClick={() => setSearchParams({ tab: 'settings', sub: 'General' })}
+                sx={{ mr: 1.5, fontSize: 11, color: 'inherit', borderColor: 'rgba(255,255,255,0.4)', display: { xs: 'none', sm: 'inline-flex' } }}
               />
             </Tooltip>
           )}
@@ -1039,7 +1071,7 @@ function GroupSettingsInner() {
             variant="contained"
             startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <Save />}
             onClick={handleSave}
-            disabled={saving || isViewer || cat === 'analytics' || cat === 'settings' || !isDirty}
+            disabled={saving || isViewer || cat === 'analytics' || (cat === 'settings' && subTab !== generalSubTabIdx) || !isDirty}
           >
             {saving ? 'Saving…' : isDirty ? 'Save' : 'Saved'}
           </Button>
@@ -1914,51 +1946,9 @@ function GroupSettingsInner() {
         {/* MODERATION › Reports */}
         {cat === 'moderation' && subTab === 2 && (
           <>
-            <CollapsibleCard id="tg.moderation.reports_settings" title="Reports settings">
-                <FormControlLabel
-                  control={<Switch checked={!!rep.enabled} onChange={(e) => updateSetting('reports.enabled', e.target.checked)} />}
-                  label="Enable /report command"
-                />
-                <Grid container spacing={2} sx={{ mt: 1 }}>
-                  <Grid item xs={12} sm={6}>
-                    <FormControl fullWidth>
-                      <InputLabel>Notify admins</InputLabel>
-                      <Select value={rep.notify_admins || 'all'} label="Notify admins"
-                        onChange={(e) => updateSetting('reports.notify_admins', e.target.value)}>
-                        <MenuItem value="all">All admins</MenuItem>
-                        <MenuItem value="selected">Selected admins only</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                </Grid>
-
-                {rep.notify_admins === 'selected' && (
-                  <Box sx={{ mt: 2 }}>
-                    <AdminMultiSelect
-                      label="Admins to receive report DMs"
-                      buttonLabel="Select Admins"
-                      selectedIds={rep.selected_admin_ids || []}
-                      admins={groupAdmins}
-                      loading={adminsLoading}
-                      requireDm
-                      onChange={(ids) => updateSetting('reports.selected_admin_ids', ids)}
-                      helperText="Selected admins receive reports via private DM from @telegizer_bot. They must have started the bot first."
-                    />
-                  </Box>
-                )}
-
-                {rep.notify_admins === 'all' && (
-                  <Alert severity="info" icon={false} sx={{ mt: 2 }}>
-                    <Typography variant="caption">
-                      Reports are sent as private DMs to all admins who have started @telegizer_bot.
-                      Admins who have not started the bot are silently skipped.
-                    </Typography>
-                  </Alert>
-                )}
-            </CollapsibleCard>
-            <CollapsibleCard id="tg.moderation.reported_messages" title="Reported messages">
+            <CollapsibleCard id="tg.moderation.reported_messages" title={openReportCount ? `Reported messages · ${openReportCount} open` : 'Reported messages'} defaultOpen>
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
-                  <Button size="small" onClick={fetchReports} disabled={reportsLoading}>Refresh</Button>
+                  <Button size="small" onClick={() => fetchReports()} disabled={reportsLoading}>Refresh</Button>
                 </Box>
                 {reportsLoading ? <CircularProgress size={24} /> : (
                   reports.length === 0 ? (
@@ -2029,6 +2019,48 @@ function GroupSettingsInner() {
                       </Table>
                     </TableContainer>
                   )
+                )}
+            </CollapsibleCard>
+            <CollapsibleCard id="tg.moderation.reports_settings" title="Reports settings">
+                <FormControlLabel
+                  control={<Switch checked={!!rep.enabled} onChange={(e) => updateSetting('reports.enabled', e.target.checked)} />}
+                  label="Enable /report command"
+                />
+                <Grid container spacing={2} sx={{ mt: 1 }}>
+                  <Grid item xs={12} sm={6}>
+                    <FormControl fullWidth>
+                      <InputLabel>Notify admins</InputLabel>
+                      <Select value={rep.notify_admins || 'all'} label="Notify admins"
+                        onChange={(e) => updateSetting('reports.notify_admins', e.target.value)}>
+                        <MenuItem value="all">All admins</MenuItem>
+                        <MenuItem value="selected">Selected admins only</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                </Grid>
+
+                {rep.notify_admins === 'selected' && (
+                  <Box sx={{ mt: 2 }}>
+                    <AdminMultiSelect
+                      label="Admins to receive report DMs"
+                      buttonLabel="Select Admins"
+                      selectedIds={rep.selected_admin_ids || []}
+                      admins={groupAdmins}
+                      loading={adminsLoading}
+                      requireDm
+                      onChange={(ids) => updateSetting('reports.selected_admin_ids', ids)}
+                      helperText="Selected admins receive reports via private DM from @telegizer_bot. They must have started the bot first."
+                    />
+                  </Box>
+                )}
+
+                {rep.notify_admins === 'all' && (
+                  <Alert severity="info" icon={false} sx={{ mt: 2 }}>
+                    <Typography variant="caption">
+                      Reports are sent as private DMs to all admins who have started {isOfficial ? '@telegizer_bot' : (groupData?.bot_username ? `@${groupData.bot_username}` : 'your bot')}.
+                      Admins who have not started the bot are silently skipped.
+                    </Typography>
+                  </Alert>
                 )}
             </CollapsibleCard>
           </>
@@ -2449,10 +2481,6 @@ function GroupSettingsInner() {
         {/* AUTOMATION › Scheduler */}
         {cat === 'automation' && subTab === 0 && (
           <>
-            <DefaultTimezoneCard
-              value={settingsData?.timezone || 'UTC'}
-              onChange={tz => updateSetting('timezone', tz)}
-            />
             <ScheduledMessages botId={botId} groupId={groupId} defaultTimezone={settingsData?.timezone || 'UTC'} />
           </>
         )}
@@ -2568,10 +2596,6 @@ function GroupSettingsInner() {
         {/* AUTOMATION › Polls */}
         {cat === 'automation' && subTab === pollsSubTabIdx && (
           <>
-            <DefaultTimezoneCard
-              value={settingsData?.timezone || 'UTC'}
-              onChange={tz => updateSetting('timezone', tz)}
-            />
             <PollCreator botId={botId} groupId={groupId} defaultTimezone={settingsData?.timezone || 'UTC'} />
           </>
         )}
@@ -3619,6 +3643,16 @@ function GroupSettingsInner() {
               <AIActivityPanel botId={botId} groupId={groupId} fmt={fmtTs} refreshKey={insightsKey} />
             </>
           )
+        )}
+
+        {/* ── Settings › General (group-wide preferences) ── */}
+        {cat === 'settings' && subTab === generalSubTabIdx && generalSubTabIdx >= 0 && (
+          <Box>
+            <DefaultTimezoneCard
+              value={settingsData?.timezone || 'UTC'}
+              onChange={tz => updateSetting('timezone', tz)}
+            />
+          </Box>
         )}
 
         {/* ── Settings › Team Access (group-scoped; whole-bot sharing stays on My Groups) ── */}

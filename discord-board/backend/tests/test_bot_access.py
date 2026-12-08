@@ -283,8 +283,11 @@ def test_full_access_invite(world, monkeypatch):
     monkeypatch.setattr(Config, "DISCORD_CLIENT_ID", "123")
     c = world[OWNER]
     limited = discord_api.bot_invite_permissions()
-    assert _invite_perms(c) == limited and not limited & ca.ADMINISTRATOR
+    assert not limited & ca.ADMINISTRATOR
+    assert _invite_perms(c, "?access=limited") == limited
     full = _invite_perms(c, "?access=full")
     assert full & ca.ADMINISTRATOR and full & limited == limited        # unticking Admin keeps the rest
+    assert _invite_perms(c) == full                                     # Administrator is the default
     monkeypatch.setenv("GUILDIZER_FULL_ACCESS_INVITE_ENABLED", "0")
     assert _invite_perms(c, "?access=full") == limited
+    assert _invite_perms(c) == limited

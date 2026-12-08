@@ -91,6 +91,7 @@ export const FEATURE_TABS = [
     label: 'Settings',
     icon: SettingsIcon,
     subTabs: [
+      { label: 'General',         officialOnly: false },
       { label: 'Team Access',     officialOnly: false },
       { label: 'Import & Export', officialOnly: false },
     ],

@@ -31,6 +31,8 @@ from ..group_defaults import apply_group_defaults, fill_missing_defaults
 
 tg_groups_bp = Blueprint("telegram_groups", __name__, url_prefix="/api/telegram-groups")
 
+LEADERBOARD_EXPORT_MAX = 20000
+
 
 def _current_user():
     return User.query.get(int(get_jwt_identity()))
@@ -1068,7 +1070,9 @@ def get_leaderboard(group_id):
     if not tg:
         return jsonify({"error": "Group not found"}), 404
 
-    limit = min(request.args.get("limit", 20, type=int), 100)
+    # export=1 (CSV download) returns every ranked member, not just the top 100.
+    limit = min(request.args.get("limit", 20, type=int),
+                LEADERBOARD_EXPORT_MAX if request.args.get("export") == "1" else 100)
     period = request.args.get("period", "all")
     has_wallet = request.args.get("has_wallet")
     search = (request.args.get("q") or "").strip().lower()

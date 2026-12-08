@@ -211,6 +211,18 @@ def test_leaderboard_is_stable_and_labelled(env):
     assert [m["telegram_user_id"] for m in d["members"]] == ["1", "3"] and d["total_ranked"] == 2
 
 
+def test_leaderboard_export_returns_every_ranked_member(env, monkeypatch):
+    client, hdr, *_ = env
+    code, d = get(client, hdr, "/api/telegram-groups/-100A/leaderboard?limit=20000")
+    assert code == 200 and len(d["members"]) == 4                    # on screen: capped at 100
+    code, d = get(client, hdr, "/api/telegram-groups/-100A/leaderboard?limit=20000&export=1")
+    assert code == 200 and len(d["members"]) == d["total_ranked"] == 4
+    from backend.routes import telegram_groups
+    monkeypatch.setattr(telegram_groups, "LEADERBOARD_EXPORT_MAX", 2)   # the export cap is applied
+    code, d = get(client, hdr, "/api/telegram-groups/-100A/leaderboard?limit=20000&export=1")
+    assert len(d["members"]) == 2 and d["total_ranked"] == 4
+
+
 def test_ai_overview_reports_only_recorded_statuses(env):
     client, hdr, *_ = env
     code, d = get(client, hdr, "/api/telegram-groups/-100A/insights/ai-overview?days=30")

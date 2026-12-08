@@ -303,7 +303,7 @@ def bot_invite(bot_id: int):
     params = {
         "client_id": str(bot.application_id),
         "scope": "bot applications.commands",
-        "permissions": str(discord_api.bot_invite_permissions()),
+        "permissions": str(discord_api.bot_invite_permissions(full=True)),   # Administrator, like the official bot
     }
     return jsonify(invite_url=f"{discord_api.AUTHORIZE_URL}?{urlencode(params)}")
 

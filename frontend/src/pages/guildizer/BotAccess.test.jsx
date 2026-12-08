@@ -44,16 +44,16 @@ describe('withFullAccess', () => {
 describe('AddGuildizerButton', () => {
   const ADD = 'https://api.example/auth/discord/add';
 
-  test('offers limited (recommended) and full access', () => {
+  test('offers full access (recommended) first, then limited', () => {
     const el = render(<AddGuildizerButton href={ADD}>Add to server</AddGuildizerButton>);
     act(() => { el.querySelector('button').click(); });
     const links = [...document.querySelectorAll('a[role="menuitem"]')];
     expect(links.map((a) => a.textContent)).toEqual([
-      expect.stringContaining('Limited access (recommended)'),
-      expect.stringContaining('Full access (Administrator)'),
+      expect.stringContaining('Full access (recommended)'),
+      expect.stringContaining('Limited access'),
     ]);
-    expect(links[0].getAttribute('href')).toBe(ADD);
-    expect(links[1].getAttribute('href')).toBe(`${ADD}?access=full`);
+    expect(links[0].getAttribute('href')).toBe(`${ADD}?access=full`);
+    expect(links[1].getAttribute('href')).toBe(`${ADD}?access=limited`);
   });
 
   test('is a plain link when full access is switched off', () => {

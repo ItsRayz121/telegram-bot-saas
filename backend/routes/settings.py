@@ -38,6 +38,8 @@ _ALLOWED_SETTING_KEYS = {
 # and on the official board it used to fail the whole save as an unknown key.
 _SERVER_MANAGED_KEYS = {"command_table"}
 
+LEADERBOARD_EXPORT_MAX = 20000
+
 
 def clean_settings_payload(data, current):
     """Remove server-managed sections and unknown sections the client is only
@@ -846,7 +848,9 @@ def get_custom_bot_leaderboard(bot_id, group_id):
         bot, group, err = _get_bot_and_group(user, bot_id, group_id)
         if err:
             return err
-        limit = min(request.args.get("limit", 20, type=int), 100)
+        # export=1 (CSV download) returns every ranked member, not just the top 100.
+        limit = min(request.args.get("limit", 20, type=int),
+                    LEADERBOARD_EXPORT_MAX if request.args.get("export") == "1" else 100)
         period = request.args.get("period", "all")
         has_wallet_filter = request.args.get("has_wallet")
         search = (request.args.get("q") or "").strip().lower()

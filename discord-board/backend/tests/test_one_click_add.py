@@ -43,7 +43,9 @@ def test_add_asks_for_login_and_bot_in_one_screen(app):
     q = _authorize_params(app.test_client().get("/auth/discord/add"))
     assert set(q["scope"].split()) == {"identify", "guilds", "bot", "applications.commands"}
     assert q["response_type"] == "code" and q["redirect_uri"] == "https://guild-api.example/auth/discord/callback"
-    assert q["state"] and q["permissions"].isdigit() and int(q["permissions"]) & (1 << 3) == 0   # never Administrator
+    assert q["state"] and q["permissions"].isdigit() and int(q["permissions"]) & (1 << 3)        # Administrator by default
+    limited = _authorize_params(app.test_client().get("/auth/discord/add?access=limited"))
+    assert int(limited["permissions"]) & (1 << 3) == 0                                              # opt-out: no Administrator
     assert "guild_id" not in q
 
 
