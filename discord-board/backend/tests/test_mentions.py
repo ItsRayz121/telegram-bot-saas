@@ -38,3 +38,16 @@ def test_command_helper_and_other_bot_keys():
 def test_kill_switch(monkeypatch):
     monkeypatch.setenv("MENTION_LINKIFY_ENABLED", "0")
     assert mentions.linkify("#general", GUILD, 0) == "#general"
+
+
+def test_plain_text_never_turns_roles_into_pings():
+    out = mentions.linkify("Ask @Mods in #general", GUILD, 0, roles=False)
+    assert out == "Ask @Mods in <#1>"
+
+
+def test_welcome_render_does_not_ping_roles():
+    import settings as settings_mod
+    member = N(mention="<@5>", name="m", display_name="m", id=5, guild=GUILD)
+    text = settings_mod.render_message("Hi {user}, ask @Mods in #rules", member=member,
+                                       guild=N(name="G", member_count=3, **vars(GUILD)))
+    assert "<@&" not in text and "<#2>" in text

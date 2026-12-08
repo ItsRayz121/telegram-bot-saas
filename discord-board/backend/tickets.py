@@ -433,7 +433,7 @@ async def open_ticket(interaction: discord.Interaction, cfg: dict, topic: dict,
         colour=ACCENT,
     )
     for question, answer in answers:
-        embed.add_field(name=question[:256], value=(answer or "-")[:1024], inline=False)
+        embed.add_field(name=question[:256], value=(answer or "-")[:700], inline=False)  # 5x700 + 1500 < 6000
     embed.set_footer(text="Close the ticket when you're done.")
     view = discord.ui.View(timeout=None)
     view.add_item(TicketClaimButton(guild.id))
@@ -471,7 +471,7 @@ class TicketIntakeModal(discord.ui.Modal):
         self.inputs = []
         for q in questions:
             field = discord.ui.TextInput(label=q[:45], style=discord.TextStyle.paragraph,
-                                         required=True, max_length=1000)
+                                         required=True, max_length=700)
             self.add_item(field)
             self.inputs.append(field)
 

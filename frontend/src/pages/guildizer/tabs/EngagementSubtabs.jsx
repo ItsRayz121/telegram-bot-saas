@@ -209,7 +209,8 @@ const AUTO_CLOSE_CHOICES = [
 const MAX_TICKET_TYPES = 5;
 
 // Intake questions: one per line, up to 5, 45 characters each (Discord form limit).
-function QuestionsField({ value = [], onChange, label = 'Questions asked before the ticket opens (optional)' }) {
+const NO_QUESTIONS = [];
+function QuestionsField({ value = NO_QUESTIONS, onChange, label = 'Questions asked before the ticket opens (optional)' }) {
   const [text, setText] = useState((value || []).join('\n'));
   useEffect(() => { setText((value || []).join('\n')); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);

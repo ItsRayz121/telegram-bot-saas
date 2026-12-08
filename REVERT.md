@@ -4454,6 +4454,28 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - The button reuses the existing `gz:launch` handler, which never leaves an interaction unanswered.
 
+## `PHASE9_SHA` — Final cross-check fixes: no role pings in plain text, ticket embed size
+**Date:** 2026-12-08 · **Risk:** low · **Touches:** hot path (welcome/leave/scheduled messages, ticket opening)
+
+### What changed
+- `@Role` names in welcome, leave, welcome-DM and scheduled message **text** stay plain text again (a `<@&id>` there would ping the whole role on every join). Channels and commands are still clickable; roles are still linked inside embeds, which never ping.
+- Ticket intake answers are capped at 700 characters so the first ticket message stays under Discord's 6000-character embed limit (it used to fail and leave the ticket without Claim/Close buttons).
+
+### To revert
+```bash
+git revert PHASE9_SHA
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Previous behaviour. ⚠️ A revert brings back the role-ping risk; prefer `MENTION_LINKIFY_ENABLED=0` instead if mentions misbehave.
+
+### Kill switch (if any)
+`MENTION_LINKIFY_ENABLED=0`.
+
+### Safety properties (verified, not assumed)
+- Regression tests: `test_plain_text_never_turns_roles_into_pings`, `test_welcome_render_does_not_ping_roles`.
+
 ## Template — copy this for the next change
 
 ```markdown

@@ -2477,7 +2477,7 @@ class CoreMixin:
                 bot_key = self.custom_bot_id or 0
                 embed = _build_scheduled_embed(item["embed"], guild, bot_key) if item["embed"] else None
                 view = _link_buttons_view((item["embed"] or {}).get("buttons"))
-                content = mentions.linkify(item["content"] or "", guild, bot_key) or None
+                content = mentions.linkify(item["content"] or "", guild, bot_key, roles=False) or None
                 kwargs = {"embed": embed}
                 if view is not None:
                     kwargs["view"] = view

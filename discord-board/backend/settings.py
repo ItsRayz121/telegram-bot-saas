@@ -219,7 +219,7 @@ def render_message(template: str, *, member, guild, bot_key: int = 0) -> str:
         return ""
     import mentions
     name = getattr(member, "mention", None) or getattr(member, "display_name", "")
-    text = mentions.linkify(template, guild, bot_key)
+    text = mentions.linkify(template, guild, bot_key, roles=False)  # plain text: no role pings
     return (
         text.replace("{user}", str(name))
         .replace("{server}", getattr(guild, "name", ""))

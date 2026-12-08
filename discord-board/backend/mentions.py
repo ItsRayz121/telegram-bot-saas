@@ -57,8 +57,12 @@ def role(role_id) -> str:
     return f"<@&{int(role_id)}>"
 
 
-def linkify(text: str, guild=None, bot_key: int = 0) -> str:
+def linkify(text: str, guild=None, bot_key: int = 0, roles: bool = True) -> str:
     """Turn `#channel`, `@Role` and `/command` names into clickable mentions.
+
+    roles=False for plain message text: a `<@&id>` there would really ping the
+    role (every join/leave would ping @Moderators). Embeds never ping, so
+    campaign cards and scheduled-post embeds keep roles=True.
 
     `guild` is a discord.Guild (or anything with .text_channels/.channels and
     .roles). Matching is case-insensitive on the exact name. @everyone/@here are
@@ -66,6 +70,7 @@ def linkify(text: str, guild=None, bot_key: int = 0) -> str:
     """
     if not text or not enabled():
         return text
+    link_roles = roles
     channels = {}
     roles = {}
     if guild is not None:
@@ -103,7 +108,7 @@ def linkify(text: str, guild=None, bot_key: int = 0) -> str:
             out.append(part)
             continue
         part = _CHANNEL_RE.sub(_ch, part)
-        if roles:
+        if roles and link_roles:
             part = _ROLE_RE.sub(_role, part)
         if commands:
             part = _COMMAND_RE.sub(_cmd, part)
