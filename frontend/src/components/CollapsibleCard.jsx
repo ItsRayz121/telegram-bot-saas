@@ -9,6 +9,7 @@ import {
 import { ExpandMore } from '@mui/icons-material';
 import { useUiPrefs } from '../context/UiPrefsContext';
 import HelpTip from './HelpTip';
+import StatusChip from './StatusChip';
 
 /**
  * A settings card that collapses/expands like the existing "Extended Rules" and
@@ -20,6 +21,8 @@ import HelpTip from './HelpTip';
  *   title       string or node shown in the header
  *   badge       optional node rendered after the title (e.g. a Pro badge)
  *   icon        optional icon node shown before the title
+ *   status      optional On/Off chip in the header (see StatusChip): true, false,
+ *               a count of rules on, or a short string. Visible while collapsed.
  *   help        optional explanation behind a "?" next to the title. Use it
  *               instead of a paragraph of instructions inside the card.
  *   defaultOpen start expanded the very first time (default: false = closed)
@@ -32,6 +35,7 @@ export default function CollapsibleCard({
   badge = null,
   icon = null,
   help = null,
+  status = null,
   action = null,
   defaultOpen = false,
   sx,
@@ -74,6 +78,7 @@ export default function CollapsibleCard({
             title
           )}
           {help && <HelpTip title={typeof title === 'string' ? title : undefined}>{help}</HelpTip>}
+          <StatusChip status={status} />
           {badge}
           {action && (
             <Box

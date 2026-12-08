@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { IconButton, Popover, Typography, Box } from '@mui/material';
-import { HelpOutline } from '@mui/icons-material';
+import { HelpOutline, InfoOutlined } from '@mui/icons-material';
 
 /**
  * A small "?" that opens a short explanation on tap or click.
@@ -15,8 +15,9 @@ import { HelpOutline } from '@mui/icons-material';
  *   size      'small' (default) | 'medium'
  *   icon      optional element to show instead of the "?" (e.g. a status check)
  *   label     accessible name when `icon` is given (default "Help: <title>")
+ *   kind      'help' (default, a "?") | 'info' (an "i", for facts like counts or notes)
  */
-export default function HelpTip({ title = 'More info', children, size = 'small', sx, icon = null, label }) {
+export default function HelpTip({ title = 'More info', children, size = 'small', sx, icon = null, label, kind = 'help' }) {
   const [anchor, setAnchor] = useState(null);
   const open = Boolean(anchor);
   const stop = (e) => e.stopPropagation();
@@ -24,7 +25,7 @@ export default function HelpTip({ title = 'More info', children, size = 'small',
     <>
       <IconButton
         size={size}
-        aria-label={label || `Help: ${title}`}
+        aria-label={label || `${kind === 'info' ? 'Info' : 'Help'}: ${title}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={(e) => { e.stopPropagation(); setAnchor(open ? null : e.currentTarget); }}
@@ -32,7 +33,9 @@ export default function HelpTip({ title = 'More info', children, size = 'small',
         onMouseDown={stop}
         sx={{ p: 0.5, color: 'text.secondary', '&:hover': { color: 'primary.main' }, ...sx }}
       >
-        {icon || <HelpOutline sx={{ fontSize: size === 'small' ? 18 : 22 }} />}
+        {icon || (kind === 'info'
+          ? <InfoOutlined sx={{ fontSize: size === 'small' ? 18 : 22 }} />
+          : <HelpOutline sx={{ fontSize: size === 'small' ? 18 : 22 }} />)}
       </IconButton>
       <Popover
         open={open}

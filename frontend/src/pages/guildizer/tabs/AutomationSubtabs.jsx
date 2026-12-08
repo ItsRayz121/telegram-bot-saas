@@ -59,7 +59,7 @@ function AutoPublishCard({ guildId, channels = [] }) {
 
   if (!cfg) return error ? <Alert severity="warning" sx={{ mt: 2 }}>{error}</Alert> : null;
   return (
-    <GuildizerCollapsibleCard id="automation.auto_publish_announcements" title="Auto-publish announcements">
+    <GuildizerCollapsibleCard id="automation.auto_publish_announcements" status={!!cfg.enabled} title="Auto-publish announcements">
       <FormControlLabel control={<Switch checked={!!cfg.enabled} onChange={(e) => setCfg((c) => ({ ...c, enabled: e.target.checked }))} />}
         label="Publish posts in announcement channels to follower servers automatically" />
       <Typography variant="caption" color="text.secondary" display="block" mb={1}>
@@ -134,7 +134,7 @@ export function ThreadsSubtab({ guildId, channels = [] }) {
 
   if (!cfg) return error ? <Alert severity="warning">{error}</Alert> : <Loading />;
   return (
-    <GuildizerCollapsibleCard id="automation.thread_auto_management" title="Thread auto-management">
+    <GuildizerCollapsibleCard id="automation.thread_auto_management" status={!!cfg.enabled} title="Thread auto-management">
       <FormControlLabel control={<Switch checked={!!cfg.enabled} onChange={(e) => setCfg((c) => ({ ...c, enabled: e.target.checked }))} />}
         label="Open a discussion thread on every new post in the channels below" />
       <Typography variant="caption" color="text.secondary" display="block" mb={1}>

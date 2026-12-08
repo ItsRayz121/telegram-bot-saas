@@ -366,7 +366,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </GuildizerCollapsibleCard>
 
           {/* 1b ── Anti-Spam / Flood ───────────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.anti_spam_flood" title="Anti-spam and flood" sx={{ mb: 2 }}>
+          <GuildizerCollapsibleCard id="gz.moderation.anti_spam_flood" status={!!am.flood?.enabled} title="Anti-spam and flood" sx={{ mb: 2 }}>
               <Typography variant="body2" color="text.secondary" mb={2}>
                 Catches a single member firing off messages too fast. (Coordinated multi-user
                 raids are handled separately under <b>Behavior → Raid Protection</b>.)
@@ -417,7 +417,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </GuildizerCollapsibleCard>
 
           {/* 1c ── Message Rate Limits (native per-channel + bot-managed server-wide) ── */}
-          <GuildizerCollapsibleCard id="gz.moderation.slow_mode" title="Message rate limits" sx={{ mb: 2 }}>
+          <GuildizerCollapsibleCard id="gz.moderation.slow_mode" status={!!am.slow_mode?.enabled} title="Message rate limits" sx={{ mb: 2 }}>
               <NativeSlowmode guildId={guildId}
                 botPaced={am.slow_mode?.enabled ? { excluded: (am.slow_mode?.exclude_channel_ids || []).map(String) } : null} />
 
@@ -501,7 +501,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </GuildizerCollapsibleCard>
 
           {/* 2 ── Bot Protection ───────────────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.bot_protection" title="Bot protection" sx={{ mb: 2 }}>
+          <GuildizerCollapsibleCard id="gz.moderation.bot_protection" status={!!cfg.bot_policy?.enabled} title="Bot protection" sx={{ mb: 2 }}>
               <Typography variant="body2" color="text.secondary" mb={2}>
                 Guards against unknown bots being added to your server. New bots can be kicked
                 on join or simply flagged to admins — the alert message has a one-click Trust button.
@@ -525,7 +525,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </GuildizerCollapsibleCard>
 
           {/* 3 ── Raid Mode + Emergency lockdown ───────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.raid_mode" title="Raid mode" sx={{ mb: 2 }}>
+          <GuildizerCollapsibleCard id="gz.moderation.raid_mode" status={!!cfg.rg_enabled} title="Raid mode" sx={{ mb: 2 }}>
               <Typography variant="body2" color="text.secondary" mb={2}>
                 Detects <b>coordinated</b> spam — many distinct accounts tripping the filters or
                 posting identical text in a short burst. It does <b>not</b> lock on raw join rate.
@@ -577,7 +577,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </GuildizerCollapsibleCard>
 
           {/* 4 ── Anti-nuke guard (Discord-native extra) ───────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.anti_nuke_guard" title="Anti-nuke guard" sx={{ mb: 2 }}>
+          <GuildizerCollapsibleCard id="gz.moderation.anti_nuke_guard" status={!!cfg.anti_nuke?.enabled} title="Anti-nuke guard" sx={{ mb: 2 }}>
               <Typography variant="body2" color="text.secondary" mb={2}>
                 Contains a compromised admin account. Counts destructive actions per admin from the
                 audit log; crossing a threshold inside the window triggers the response below. Needs
@@ -619,7 +619,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </GuildizerCollapsibleCard>
 
           {/* 6 ── Smart Moderation — 3-layer system (Pro) ─────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.smart_moderation" title="Smart moderation" badge={<ProBadge />} sx={{ mt: 2, mb: 2 }}>
+          <GuildizerCollapsibleCard id="gz.moderation.smart_moderation" status={!!am.smart_mod?.enabled} title="Smart moderation" badge={<ProBadge />} sx={{ mt: 2, mb: 2 }}>
               <Box sx={{ mb: 1 }}>
                 <Chip
                   label={am.smart_mod?.ai_enabled ? 'AI active' : 'Rule-based · AI optional'}
@@ -785,7 +785,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </GuildizerCollapsibleCard>
 
           {/* 8 ── Language Filter accordion ────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.language_filter" title="Language filter" badge={<ProBadge />} sx={{ mt: 1 }}>
+          <GuildizerCollapsibleCard id="gz.moderation.language_filter" status={!!am.language_filter?.enabled} title="Language filter" badge={<ProBadge />} sx={{ mt: 1 }}>
               <FormControlLabel
                 control={<Switch checked={!!am.language_filter?.enabled} onChange={(e) => setAm('language_filter', { enabled: e.target.checked })} />}
                 label="Enable language filter"
@@ -811,7 +811,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </GuildizerCollapsibleCard>
 
           {/* 9 ── Emoji Reactions ──────────────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.emoji_reactions" title="Emoji reactions" sx={{ mt: 2, mb: 2 }}>
+          <GuildizerCollapsibleCard id="gz.moderation.emoji_reactions" status={!!cfg.emoji_reactions?.enabled} title="Emoji reactions" sx={{ mt: 2, mb: 2 }}>
               <Typography variant="body2" color="text.secondary" mb={2}>
                 The bot reacts to messages to keep the community warm. Admin messages always get 👍.
                 Member messages get ❤️ 🔥 😂 👍 🎉 based on tone, with the cooldown below.
@@ -836,7 +836,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </GuildizerCollapsibleCard>
 
           {/* 9b ── Social Replies ──────────────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.social_replies" title="Social replies" sx={{ mt: 2, mb: 2 }}>
+          <GuildizerCollapsibleCard id="gz.moderation.social_replies" status={!!cfg.social_replies?.enabled} title="Social replies" sx={{ mt: 2, mb: 2 }}>
               <Typography variant="body2" color="text.secondary" mb={2}>
                 The bot replies warmly when a member says thanks ("that helped!", "you rock").
                 No AI cost — friendly canned responses, with a per-member cooldown.
@@ -1000,7 +1000,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
 
           {/* Warning Escalation sits right after Thresholds to match Telegizer's Behavior order. */}
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.warning_escalation" title="Warning escalation">
+            <GuildizerCollapsibleCard id="gz.moderation.warning_escalation" status={!!cfg.warn_ladder?.enabled} title="Warning escalation">
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <FormControlLabel sx={{ mr: 0 }} control={<Switch checked={!!cfg.warn_ladder?.enabled} onChange={(e) => setWl({ enabled: e.target.checked })} />} label={cfg.warn_ladder?.enabled ? 'On' : 'Off'} />
                 <TextField select size="small" label="Count warnings from" sx={{ minWidth: 170 }}
@@ -1074,7 +1074,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </Grid>
 
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.mod_action_log" title="Mod-action log">
+            <GuildizerCollapsibleCard id="gz.moderation.mod_action_log" status={!!cfg.mod_log?.enabled} title="Mod-action log">
               <Typography variant="caption" color="text.secondary" display="block" mb={1}>
                 Mirror every moderation action — automod removals plus /warn, /mute, /kick, /ban,
                 /tempban, /unban and /purge — into a private channel as an embed.
@@ -1095,7 +1095,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </Grid>
 
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.critical_alerts" title="Critical alerts">
+            <GuildizerCollapsibleCard id="gz.moderation.critical_alerts" status={!!cfg.admin_alerts?.enabled} title="Critical alerts">
               <Typography variant="caption" color="text.secondary" display="block" mb={1}>
                 One channel for the high-signal safety events, so you don't have to watch the full
                 mod-log. Pick which events should ping here.
@@ -1156,7 +1156,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
       {section === 'reports' && (
         <Grid container spacing={2}>
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.reports_settings" title="Reports settings">
+            <GuildizerCollapsibleCard id="gz.moderation.reports_settings" status={cfg.reports?.enabled !== false} title="Reports settings">
               <Typography variant="caption" color="text.secondary" display="block" mb={1}>
                 Members use /report to flag messages or members. Reports land here and (optionally) in a channel.
               </Typography>
@@ -1199,7 +1199,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
       {section === 'verification' && (
         <Grid container spacing={2}>
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.members.join_verification_captcha" title="Join verification (captcha)">
+            <GuildizerCollapsibleCard id="gz.members.join_verification_captcha" status={!!cfg.verification?.enabled} title="Join verification (captcha)">
               <FormControlLabel control={<Switch checked={!!cfg.verification?.enabled} onChange={(e) => setV({ enabled: e.target.checked })} />} label="Require new members to verify before they can see the server" />
               <Typography variant="caption" color="text.secondary" display="block" mb={1}>
                 On first use the bot creates an Unverified role and a #verify channel, and hides

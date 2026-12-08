@@ -263,7 +263,7 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
 
       <Grid item xs={12}>
         <GuildizerCollapsibleCard
-          id="gz.engagement.ticket_system"
+          id="gz.engagement.ticket_system" status={!!cfg.enabled}
           title="Ticket system"
           action={(
             <FormControlLabel sx={{ mr: 0 }} label="Enabled"
@@ -389,7 +389,7 @@ export function StarboardSubtab({ guildId, channels = [] }) {
       {cfg && (
         <Grid item xs={12}>
           <GuildizerCollapsibleCard
-            id="gz.engagement.starboard"
+            id="gz.engagement.starboard" status={!!cfg.enabled}
             title="Starboard"
             action={(
               <FormControlLabel sx={{ mr: 0 }} label="Enabled"
@@ -625,7 +625,7 @@ export function BoostsSubtab({ guildId, channels = [], roles = [] }) {
       {cfg && (
         <Grid item xs={12}>
           <GuildizerCollapsibleCard
-            id="gz.engagement.boost_tracking"
+            id="gz.engagement.boost_tracking" status={!!cfg.enabled}
             title="Boost tracking"
             action={(
               <FormControlLabel sx={{ mr: 0 }} label="Enabled"

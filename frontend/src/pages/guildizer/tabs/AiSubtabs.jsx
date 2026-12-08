@@ -68,7 +68,7 @@ function ImageUnderstandingCard({ guildId }) {
   if (!cfg) return null;
   const conf = Math.round((cfg.confidence_threshold ?? 0.65) * 100);
   return (
-    <GuildizerCollapsibleCard id="ai.image_understanding" title="Image understanding (multimodal AI)">
+    <GuildizerCollapsibleCard id="ai.image_understanding" status={!!cfg.enabled} title="Image understanding (multimodal AI)">
       <Typography variant="caption" color="text.secondary" display="block" mb={1}>
         The bot analyzes screenshots, error messages and charts shared with a question, and replies.
         Smart gating keeps most images off the API. Low-confidence results escalate to admins (via the Escalation settings).
@@ -176,7 +176,7 @@ function HumanLikeCard({ guildId }) {
   }
   if (!cfg) return null;
   return (
-    <GuildizerCollapsibleCard id="ai.human_like" title="Human-like community interaction">
+    <GuildizerCollapsibleCard id="ai.human_like" status={!!cfg.enabled} title="Human-like community interaction">
       <Typography variant="caption" color="text.secondary" display="block" mb={1}>
         Bot reacts and replies naturally to appreciation ("thanks", "helpful", "solved") — no AI
         cost, personality-aware, with spam protection.
@@ -246,7 +246,7 @@ function AutoKnowledgeRepliesCard({ guildId }) {
   if (!cfg) return null;
 
   return (
-    <GuildizerCollapsibleCard id="ai.auto_knowledge_replies" title="Automatic knowledge replies"
+    <GuildizerCollapsibleCard id="ai.auto_knowledge_replies" status={!!cfg.enabled} title="Automatic knowledge replies"
       badge={<Chip label="AI" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.6875rem' }} />}>
       <Typography variant="caption" color="text.secondary" display="block" mb={1}>
         Controls how the bot answers from the knowledge base. /ask always works; automatic

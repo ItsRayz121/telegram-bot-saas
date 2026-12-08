@@ -103,7 +103,7 @@ export function DigestCard({ guildId, channels }) {
   const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const cadence = cfg.cadence || 'daily';
   return (
-    <GuildizerCollapsibleCard id="members.content.activity_digest" title="Activity digest">
+    <GuildizerCollapsibleCard id="members.content.activity_digest" status={!!cfg.enabled} title="Activity digest">
       <Typography variant="caption" color="text.secondary" display="block" mb={1}>
         Posts an activity summary on your chosen cadence (AI-polished when an AI key is configured).
       </Typography>

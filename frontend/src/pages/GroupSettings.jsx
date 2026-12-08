@@ -1153,7 +1153,7 @@ function GroupSettingsInner() {
         {/* MODERATION › AutoMod */}
         {cat === 'moderation' && subTab === 0 && (
           <>
-            <CollapsibleCard id="tg.moderation.automod" title="AutoMod">
+            <CollapsibleCard id="tg.moderation.automod" status={!!am.enabled} title="AutoMod">
                 <FormControlLabel
                   control={<Switch checked={!!am.enabled} onChange={(e) => updateSetting('automod.enabled', e.target.checked)} />}
                   label="Enable AutoMod globally"
@@ -1205,7 +1205,7 @@ function GroupSettingsInner() {
             </CollapsibleCard>
 
             {/* Bot Protection — controls bots added to the group (Phase 1) */}
-            <CollapsibleCard id="tg.moderation.bot_protection" title="Bot protection">
+            <CollapsibleCard id="tg.moderation.bot_protection" status={bp.enabled !== false} title="Bot protection">
                 <Typography variant="body2" color="text.secondary" mb={2}>
                   Telegram never delivers another bot's <i>messages</i> to us, so bot spam
                   (adult content, link-farm buttons, scam bots) can only be stopped when the
@@ -1307,9 +1307,8 @@ function GroupSettingsInner() {
 
             {/* Raid Mode — behaviour-based coordinated-spam lockdown (Phase 3) */}
             <CollapsibleCard
-              id="tg.moderation.raid_mode"
+              id="tg.moderation.raid_mode" status={!!rg.enabled}
               title="Raid mode"
-              badge={<Chip label={rg.enabled ? 'On' : 'Off'} size="small" color={rg.enabled ? 'success' : 'default'} variant="outlined" />}
               help="Spots coordinated spam: several different accounts tripping filters, or posting the same message, within the window. Join spikes alone never trigger it. During a raid the bot mutes people for the lockdown time only; joining stays open. People who join mid-raid skip verification and are muted until the lockdown ends."
             >
 
@@ -1441,7 +1440,7 @@ function GroupSettingsInner() {
 
             {/* Smart Moderation — 3-layer AI-powered system (Pro only) */}
             <CollapsibleCard
-              id="tg.moderation.smart_moderation"
+              id="tg.moderation.smart_moderation" status={!!(am.smart_mod || {}).enabled}
               title="Smart moderation"
               help="Each message is checked in order: fast rules, then hidden or disguised links, then an optional AI relevance check. The AI step only runs when you turn on Layer 3 and AI is available; otherwise moderation stays rule-based."
               badge={<>
@@ -1601,7 +1600,7 @@ function GroupSettingsInner() {
             </CollapsibleCard>
 
             <CollapsibleCard
-              id="tg.moderation.automod.extended_rules"
+              id="tg.moderation.automod.extended_rules" status={AUTOMOD_EXTENDED_RULES.filter(({ key }) => (am[key] || {}).enabled).length}
               title="Extended Rules — Media & Content"
               badge={<ProBadge />}
             >
@@ -1694,7 +1693,7 @@ function GroupSettingsInner() {
             </CollapsibleCard>
 
             <CollapsibleCard
-              id="tg.moderation.automod.language_filter"
+              id="tg.moderation.automod.language_filter" status={!!(am.language_filter || {}).enabled}
               title="Language filter"
               badge={<ProBadge />}
             >
@@ -1735,7 +1734,7 @@ function GroupSettingsInner() {
             </CollapsibleCard>
 
             {/* Emoji Reactions */}
-            <CollapsibleCard id="tg.moderation.automod.emoji_reactions" title="Emoji reactions">
+            <CollapsibleCard id="tg.moderation.automod.emoji_reactions" status={!!(settingsData.reactions || {}).enabled} title="Emoji reactions">
                 <Typography variant="body2" color="text.secondary" mb={2}>
                   React to messages with emojis based on their sentiment. Admin messages always get 👍. Member messages get ❤️ 🔥 😂 👍 🎉 🫂 based on tone.
                 </Typography>
@@ -1873,7 +1872,7 @@ function GroupSettingsInner() {
               </Box>
             </CollapsibleCard>
 
-            <CollapsibleCard id="tg.moderation.auto_clean" title="Auto clean system messages">
+            <CollapsibleCard id="tg.moderation.auto_clean" status={!!ac.enabled} title="Auto clean system messages">
                 <Typography variant="body2" color="text.secondary" mb={2}>
                   Automatically delete Telegram system messages to keep your chat clean.
                 </Typography>
@@ -2021,7 +2020,7 @@ function GroupSettingsInner() {
                   )
                 )}
             </CollapsibleCard>
-            <CollapsibleCard id="tg.moderation.reports_settings" title="Reports settings">
+            <CollapsibleCard id="tg.moderation.reports_settings" status={!!rep.enabled} title="Reports settings">
                 <FormControlLabel
                   control={<Switch checked={!!rep.enabled} onChange={(e) => updateSetting('reports.enabled', e.target.checked)} />}
                   label="Enable /report command"
@@ -2073,7 +2072,7 @@ function GroupSettingsInner() {
         {/* MEMBERS › Verification */}
         {cat === 'members' && subTab === 0 && (
           <>
-          <CollapsibleCard id="tg.members.verification" title="Verification settings">
+          <CollapsibleCard id="tg.members.verification" status={!!v.enabled} title="Verification settings">
               <FormControlLabel
                 control={<Switch checked={!!v.enabled} onChange={(e) => updateSetting('verification.enabled', e.target.checked)} />}
                 label="Enable verification for new members"
@@ -2205,7 +2204,7 @@ function GroupSettingsInner() {
         {/* MEMBERS › Welcome */}
         {cat === 'members' && subTab === 1 && (
           <>
-            <CollapsibleCard id="tg.members.welcome_message" title="Welcome message">
+            <CollapsibleCard id="tg.members.welcome_message" status={!!w.enabled} title="Welcome message">
                 <FormControlLabel
                   control={<Switch checked={!!w.enabled} onChange={(e) => updateSetting('welcome.enabled', e.target.checked)} />}
                   label="Send welcome message to new members"
@@ -2275,7 +2274,7 @@ function GroupSettingsInner() {
             </CollapsibleCard>
 
             {!isOfficial && (
-              <CollapsibleCard id="tg.members.private_welcome_dm" title="Private welcome DM">
+              <CollapsibleCard id="tg.members.private_welcome_dm" status={!!w.dm_enabled} title="Private welcome DM">
                   <Typography variant="body2" color="text.secondary" mb={2}>
                     Send a private message to each new member in addition to the group welcome.
                   </Typography>
@@ -2306,7 +2305,7 @@ function GroupSettingsInner() {
         {/* MEMBERS › XP & Roles */}
         {cat === 'members' && subTab === 2 && (
           <>
-            <CollapsibleCard id="tg.members.xp_level_system" title="XP & level system">
+            <CollapsibleCard id="tg.members.xp_level_system" status={!!l.enabled} title="XP & level system">
                 <FormControlLabel
                   control={<Switch checked={!!l.enabled} onChange={(e) => updateSetting('levels.enabled', e.target.checked)} />}
                   label="Enable XP and leveling system"
@@ -2686,9 +2685,8 @@ function GroupSettingsInner() {
           return (
             <>
               <CollapsibleCard
-                id="tg.ai.global_escalation"
+                id="tg.ai.global_escalation" status={!!esc.enabled}
                 title="Global escalation"
-                badge={<Chip label={esc.enabled ? 'On' : 'Off'} size="small" color={esc.enabled ? 'success' : 'default'} variant="outlined" />}
                 help="When the bot is unsure (e.g. /ask finds no good answer in the Knowledge Base), it stays quiet in the group and DMs the admins you pick here. An admin replies to that DM and the bot posts the answer."
                 sx={{ mb: 2 }}
               >
@@ -2814,7 +2812,7 @@ function GroupSettingsInner() {
               </CollapsibleCard>
 
               <CollapsibleCard
-                id="tg.ai.escalation_auto_learn"
+                id="tg.ai.escalation_auto_learn" status={esc.auto_learn !== false}
                 title="Auto-learn"
                 help="Saves each admin reply to an escalation as a Knowledge Base auto-reply, so the same question is answered automatically next time. See what was learned below."
                 sx={{ mb: 2 }}
@@ -3358,7 +3356,7 @@ function GroupSettingsInner() {
                 botId={botId} groupId={groupId} config={digestConfig} fmt={fmtTs} refreshKey={insightsKey}
                 botLabel={isOfficial ? 'Telegizer' : (groupData?.bot_username ? `@${groupData.bot_username}` : 'Your bot')}
               />
-              <CollapsibleCard id="tg.analytics.report_digest" title="Telegram report digest" sx={{ mb: 2 }}>
+              <CollapsibleCard id="tg.analytics.report_digest" status={['daily', 'weekly', 'monthly'].filter((k) => digestConfig[k]).length} title="Telegram report digest" sx={{ mb: 2 }}>
                   <Typography variant="body2" color="text.secondary" mb={3}>
                     Automatically send a summary report to this Telegram group on your chosen schedule.
                     The report includes spam removed, members warned/banned, scheduled posts sent, polls created, and growth stats.
@@ -3528,7 +3526,7 @@ function GroupSettingsInner() {
               {/* AI Summary — official-bot groups only */}
               {isOfficial && (
                 <CollapsibleCard
-                  id="tg.analytics.ai_summary"
+                  id="tg.analytics.ai_summary" status={!!(settingsData?.assistant?.ai_digest_enabled)}
                   title="AI summary"
                   badge={<Box sx={{ display: 'inline-flex', alignItems: 'center' }}>
                     <Chip size="small" label="Beta" variant="outlined" sx={{ height: 20, fontSize: '0.7rem' }} />

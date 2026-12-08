@@ -54,7 +54,7 @@ export default function SettingsTab({ guildId, channels = [], roles = [] }) {
   return (
     <Grid container spacing={2}>
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="members.welcome.welcome_message" title="Welcome message">
+        <GuildizerCollapsibleCard id="members.welcome.welcome_message" status={!!cfg.welcome_enabled} title="Welcome message">
           <FormControlLabel
             control={<Switch checked={cfg.welcome_enabled} onChange={(e) => set({ welcome_enabled: e.target.checked })} />}
             label="Send a message when a member joins"
@@ -113,7 +113,7 @@ export default function SettingsTab({ guildId, channels = [], roles = [] }) {
       </Grid>
 
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="members.welcome.dm_new_members" title="DM new members">
+        <GuildizerCollapsibleCard id="members.welcome.dm_new_members" status={!!cfg.welcome2?.dm_enabled} title="DM new members">
           <FormControlLabel
             control={<Switch checked={!!cfg.welcome2?.dm_enabled} onChange={(e) => setW2({ dm_enabled: e.target.checked })} />}
             label="Send a private DM when a member joins"
@@ -132,7 +132,7 @@ export default function SettingsTab({ guildId, channels = [], roles = [] }) {
       </Grid>
 
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="members.welcome.leave_message" title="Leave message">
+        <GuildizerCollapsibleCard id="members.welcome.leave_message" status={!!cfg.leave_enabled} title="Leave message">
           <FormControlLabel
             control={<Switch checked={cfg.leave_enabled} onChange={(e) => set({ leave_enabled: e.target.checked })} />}
             label="Send a message when a member leaves"
@@ -153,7 +153,7 @@ export default function SettingsTab({ guildId, channels = [], roles = [] }) {
       </Grid>
 
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="members.welcome.auto_roles" title="Auto-roles">
+        <GuildizerCollapsibleCard id="members.welcome.auto_roles" status={!!cfg.autorole_enabled} title="Auto-roles">
           <FormControlLabel
             control={<Switch checked={cfg.autorole_enabled} onChange={(e) => set({ autorole_enabled: e.target.checked })} />}
             label="Assign roles automatically on join"

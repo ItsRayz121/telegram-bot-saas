@@ -97,7 +97,7 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
   return (
     <Grid container spacing={2}>
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="members.leveling.xp_level_system" title="XP & level system">
+        <GuildizerCollapsibleCard id="members.leveling.xp_level_system" status={!!cfg.levels_enabled} title="XP & level system">
           <FormControlLabel control={<Switch checked={cfg.levels_enabled} onChange={(e) => set({ levels_enabled: e.target.checked })} />} label="Award XP for chatting (100 XP per level)" />
           <TextField type="number" size="small" margin="dense" fullWidth label="XP per message"
             value={cfg.xp_per_message} inputProps={{ min: 0, max: 1000 }} onChange={(e) => set({ xp_per_message: Number(e.target.value) })} />

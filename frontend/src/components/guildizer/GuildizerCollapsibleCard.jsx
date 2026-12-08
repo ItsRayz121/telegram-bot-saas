@@ -10,6 +10,7 @@ import { ExpandMore } from '@mui/icons-material';
 import { useSearchParams } from 'react-router-dom';
 import { useGuildizerUiPrefs } from '../../context/GuildizerUiPrefsContext';
 import HelpTip from '../HelpTip';
+import StatusChip from '../StatusChip';
 
 /**
  * Guildizer settings card that collapses/expands like the existing accordions,
@@ -17,7 +18,7 @@ import HelpTip from '../HelpTip';
  * CollapsibleCard (same API, Guildizer context).
  *
  * Props: id (required), title, badge, icon, help (text behind a "?" next to the
- * title), defaultOpen (default false), sx, children.
+ * title), status (On/Off chip, see StatusChip), defaultOpen (default false), sx, children.
  */
 export default function GuildizerCollapsibleCard({
   id,
@@ -25,6 +26,7 @@ export default function GuildizerCollapsibleCard({
   badge = null,
   icon = null,
   help = null,
+  status = null,
   action = null,
   defaultOpen = false,
   sx,
@@ -81,6 +83,7 @@ export default function GuildizerCollapsibleCard({
             title
           )}
           {help && <HelpTip title={typeof title === 'string' ? title : undefined}>{help}</HelpTip>}
+          <StatusChip status={status} />
           {badge}
           {action && (
             <Box
