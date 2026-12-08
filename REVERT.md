@@ -4454,7 +4454,7 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - The button reuses the existing `gz:launch` handler, which never leaves an interaction unanswered.
 
-## `PHASE9_SHA` — Final cross-check fixes: no role pings in plain text, ticket embed size
+## `f8095a4` — Final cross-check fixes: no role pings in plain text, ticket embed size
 **Date:** 2026-12-08 · **Risk:** low · **Touches:** hot path (welcome/leave/scheduled messages, ticket opening)
 
 ### What changed
@@ -4463,7 +4463,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert PHASE9_SHA
+git revert f8095a4
 git push origin main
 ```
 
