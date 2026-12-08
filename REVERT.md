@@ -4525,6 +4525,33 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - Return paths are allow-listed (`session.test.js`: `//evil.com`, full URLs, `/admin` and `..` are rejected).
 
+## `feat(alerts)` — tell owners when the Discord bot is removed or loses permissions
+**Date:** 2026-12-08 · **Risk:** low · **Touches:** bot hot path (guild remove, role update, member update events)
+
+### What changed
+- Official bot removed from a server: the owner gets a dashboard notification (+ web push) and one DM with a "Re-add Guildizer" button. The server stays on Manage servers for 30 days with a red "Bot removed" badge.
+- Custom bot removed from a server: its owner gets a dashboard notification.
+- The bot loses a server permission it needs (role edited or taken away): a dashboard notification naming what stopped, at most one DM per 6 hours. Server cards show "N missing" instead of "Full access".
+- Three new nullable columns on `guilds` (`bot_removed_at`, `perm_alert_missing`, `perm_alert_dm_at`), added by the startup self-heal.
+
+### To revert
+```bash
+git revert $(git log --format=%h --grep='^feat(alerts)' -1)
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ No alerts, no badge, old event handlers.
+- ⚠️ Notifications and DMs already sent stay sent. The three columns stay in the database (unused, harmless).
+
+### Kill switch (if any)
+`GUILDIZER_REMOVAL_ALERTS_ENABLED=0` on the **Discord Bot (worker)** service: no notifications or DMs. The badge data is still recorded.
+
+### Safety properties (verified, not assumed)
+- One DM try per person, never retried; custom bots never DM (`test_removal_alerts.py`).
+- Only the server owner is told; if the owner never signed in, at most 3 managers.
+- A permission alert fires only when something NEW goes missing; repeat role edits stay quiet.
+
 ## Template — copy this for the next change
 
 ```markdown

@@ -113,6 +113,11 @@ class Guild(Base):
     sync_status = Column(String(12), nullable=True)
     sync_error_code = Column(String(12), nullable=True)
     sync_error_detail = Column(String(300), nullable=True)
+    # Owner alerts (removal_alerts.py): when the official bot was removed (red badge),
+    # the server permissions last reported missing, and the last permission DM.
+    bot_removed_at = Column(DateTime, nullable=True)
+    perm_alert_missing = Column(String(300), nullable=True)
+    perm_alert_dm_at = Column(DateTime, nullable=True)
 
     owner = relationship("User", back_populates="owned_guilds")
     memberships = relationship(
@@ -160,7 +165,14 @@ class Guild(Base):
             "is_pro": self.is_pro,
             "plan_expires_at": self.plan_expires_at.isoformat() + "Z" if self.plan_expires_at else None,
             "sync": self.sync_info(),
+            "bot_removed_at": self._removed_badge(),
+            "missing_permissions": [n for n in (self.perm_alert_missing or "").split(",") if n]
+            if self.is_served else [],
         }
+
+    def _removed_badge(self):
+        import removal_alerts
+        return removal_alerts.removed_badge(self)
 
     def sync_info(self) -> dict:
         import sync_errors

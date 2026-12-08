@@ -41,6 +41,7 @@ def upsert_guild(db, dguild) -> Guild:
     guild.name = dguild.name
     guild.icon = dguild.icon.key if dguild.icon else None
     guild.bot_present = True
+    guild.bot_removed_at = None          # back in: no "Bot removed" badge
     guild.member_count = getattr(dguild, "member_count", 0) or 0
     # guilds.owner_id is a FK to users — the Discord owner often has never logged
     # in to the dashboard. Setting it blindly aborted the whole sync (no channels,

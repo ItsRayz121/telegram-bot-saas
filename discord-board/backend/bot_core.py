@@ -182,6 +182,11 @@ def refresh_routing_if_stale() -> None:
             log.exception("Routing refresh failed; keeping previous map")
 
 
+def _dashboard_url(guild_id: int) -> str:
+    import onboarding
+    return onboarding.dashboard_url(guild_id)
+
+
 def serves(client, guild_id: int) -> bool:
     """True if `client` is the bot identity responsible for this guild."""
     linked = _routing_map.get(int(guild_id))
@@ -523,9 +528,70 @@ class CoreMixin:
             # Guild reverts to the official bot; don't flip bot_present (the
             # official bot may still be in it).
             await asyncio.to_thread(self._unlink_guild, dguild.id)
+            await asyncio.to_thread(self._alert_custom_removed, dguild.id, dguild.name)
             await asyncio.to_thread(_load_routing)
         else:
-            await asyncio.to_thread(self._mark_left, dguild.id)
+            to_dm = await asyncio.to_thread(self._mark_left, dguild.id, dguild.name)
+            # One DM per owner with a Re-add button (removal_alerts.py). Never raises.
+            import removal_alerts
+            msg = removal_alerts.removed_embed_payload(dguild.name or "a server", dguild.id)
+            await removal_alerts.dm_users(self, to_dm, msg["title"], msg["description"],
+                                          msg["url"], "Re-add Guildizer")
+
+    async def on_guild_role_update(self, before: discord.Role, after: discord.Role) -> None:
+        # Only the bot's own roles matter here: a permission taken off them is a
+        # feature that silently stops (removal_alerts.py).
+        me = after.guild.me
+        if me is None or after not in me.roles or before.permissions == after.permissions:
+            return
+        await self._check_own_permissions(after.guild)
+
+    async def _check_own_permissions(self, guild) -> None:
+        """Alert the owner once when the bot loses a server permission it needs."""
+        if not serves(self, guild.id) or guild.me is None:
+            return
+        import removal_alerts
+        value = int(guild.me.guild_permissions.value)
+        try:
+            to_dm, missing = await asyncio.to_thread(self._record_permissions, guild.id, value)
+        except Exception:  # noqa: BLE001 - an alert must never break the event loop
+            log.warning("permission check failed for guild %s", guild.id, exc_info=True)
+            return
+        if to_dm and missing:
+            lines = "\n".join(f"- **{m['name']}**: {m['used_for']}" for m in missing)
+            await removal_alerts.dm_users(
+                self, to_dm, f"Guildizer lost permissions in {guild.name}",
+                f"These stopped working:\n{lines}\n\nGive them back in Server Settings > Roles > Guildizer.",
+                _dashboard_url(guild.id), "Open the dashboard")
+
+    @staticmethod
+    def _record_permissions(guild_id, value):
+        import removal_alerts
+        db = SessionLocal()
+        try:
+            out = removal_alerts.record_permissions(db, guild_id, value)
+            db.commit()
+            return out
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            raise
+        finally:
+            db.close()
+            SessionLocal.remove()
+
+    def _alert_custom_removed(self, guild_id, name) -> None:
+        import removal_alerts
+        from models import CustomBot
+        db = SessionLocal()
+        try:
+            removal_alerts.record_custom_removed(db, db.get(CustomBot, self.custom_bot_id), guild_id, name)
+            db.commit()
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            log.warning("custom-bot removal alert failed for guild %s", guild_id, exc_info=True)
+        finally:
+            db.close()
+            SessionLocal.remove()
 
     # --- moderation: message-level content filter + raid signals ---------------
     async def on_message(self, message: discord.Message) -> None:
@@ -1721,6 +1787,11 @@ class CoreMixin:
                                after: discord.Member) -> None:
         if not serves(self, after.guild.id):
             return
+        if self.user is not None and after.id == self.user.id:
+            # A role was taken off (or given to) the bot itself.
+            if {r.id for r in before.roles} != {r.id for r in after.roles}:
+                await self._check_own_permissions(after.guild)
+            return
         # Role changes made OUTSIDE Guildizer (in Discord, or by another bot) join the award
         # history. We wait a few seconds so a change Guildizer made itself has time to write its
         # own row first; audit_external then skips anything already recorded with a real source.
@@ -2702,14 +2773,19 @@ class CoreMixin:
             SessionLocal.remove()
 
     @staticmethod
-    def _mark_left(guild_id) -> None:
+    def _mark_left(guild_id, name=None) -> list:
+        """Mark the official bot gone and queue owner alerts. Returns user ids to DM."""
+        import removal_alerts
         db = SessionLocal()
         try:
             guild_sync.mark_bot_left(db, guild_id)
+            to_dm = removal_alerts.record_removed(db, guild_id, name)
             db.commit()
+            return to_dm
         except Exception:  # noqa: BLE001
             db.rollback()
             log.exception("mark_bot_left failed for %s", guild_id)
+            return []
         finally:
             db.close()
             SessionLocal.remove()

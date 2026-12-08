@@ -37,6 +37,10 @@ _HEAL_COLUMNS = [
     ("guilds", "sync_status", "VARCHAR(12)"),
     ("guilds", "sync_error_code", "VARCHAR(12)"),
     ("guilds", "sync_error_detail", "VARCHAR(300)"),
+    # Owner alerts when the bot is removed or loses permissions (removal_alerts.py)
+    ("guilds", "bot_removed_at", "TIMESTAMP"),
+    ("guilds", "perm_alert_missing", "VARCHAR(300)"),
+    ("guilds", "perm_alert_dm_at", "TIMESTAMP"),
     # Custom-bot lifecycle after Pro lapses
     ("custom_bots", "lapse_started_at", "TIMESTAMP"),
     ("custom_bots", "paused_at", "TIMESTAMP"),

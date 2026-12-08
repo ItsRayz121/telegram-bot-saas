@@ -57,7 +57,8 @@ export default function GuildizerManageServers() {
   }, []);
 
   const visibleGuilds = useMemo(
-    () => (state.guilds || []).filter((g) => g.bot_present && !g.custom_bot_id),
+    // Recently removed servers stay listed with a red "Bot removed" badge and Re-add.
+    () => (state.guilds || []).filter((g) => (g.bot_present || g.bot_removed_at) && !g.custom_bot_id),
     [state.guilds],
   );
   // Servers run by the user's own bot live under My Bots, not here.

@@ -18,6 +18,7 @@ import guildizerApi, {
 } from '../../services/guildizerApi';
 import { ConnectWizard } from './GuildizerBots';
 import AddGuildizerButton from './AddGuildizerButton';
+import DiscordAccount from './DiscordAccount';
 import NotificationBell from '../../components/NotificationBell';
 import AnnouncementBanner from '../../components/AnnouncementBanner';
 import PushNudge from '../../components/PushNudge';
@@ -73,6 +74,7 @@ export default function GuildizerServers() {
   const [botsEntitled, setBotsEntitled] = useState(false);
   const [error, setError] = useState(OAUTH_ERRORS[params.get('error')] || null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [me, setMe] = useState(null);
   const [redeemOpen, setRedeemOpen] = useState(false);
   const [addBotOpen, setAddBotOpen] = useState(false);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
@@ -114,6 +116,7 @@ export default function GuildizerServers() {
           guildListCache.save(guilds);
           setState({ loading: false, connected: true, guilds, inviteUrl: data?.invite_url || null, fullAccess: data?.full_access_invite !== false });
           setIsAdmin(!!me.is_admin);
+          setMe(me);
         }
         await botsDone;
       } catch (e) {
@@ -159,6 +162,10 @@ export default function GuildizerServers() {
     () => state.guilds.filter((g) => g.bot_present).length,
     [state.guilds],
   );
+  const removedCount = useMemo(
+    () => state.guilds.filter((g) => !g.bot_present && g.bot_removed_at).length,
+    [state.guilds],
+  );
 
   // Custom bots are a Pro feature (custom_bots_api.py): gate "Add Bot" on owning
   // at least one Pro server, mirroring the backend's pro_required guard.
@@ -201,6 +208,13 @@ export default function GuildizerServers() {
           (official bot + community bots) renders below it either way. */}
       {!state.connected && <ConnectBanner onConnect={connect} />}
 
+      {state.connected && removedCount > 0 && (
+        <Alert severity="error" sx={{ mb: 2 }}
+          action={<Button color="inherit" size="small" onClick={() => navigate('/guildizer/servers')}>Review</Button>}>
+          Guildizer was removed from {removedCount} server{removedCount !== 1 ? 's' : ''}. Re-add it from Manage servers.
+        </Alert>
+      )}
+
       {/* ── Official Guildizer Bot hero card (always visible) ── */}
       <OfficialBotCard
         connected={state.connected}
@@ -213,7 +227,8 @@ export default function GuildizerServers() {
 
       {/* Secondary controls row — only meaningful once connected (all auth-gated). */}
       {state.connected && (
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+          <Box sx={{ mr: 'auto', minWidth: 0 }}><DiscordAccount me={me} /></Box>
           {isAdmin && (
             <Button size="small" variant="outlined" startIcon={<AdminPanelSettings />} onClick={() => navigate('/guildizer/admin')}>
               Admin
@@ -736,6 +751,8 @@ function RedeemDialog({ open, onClose }) {
 export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unlinkTitle = 'How to remove Guildizer', botName, statusChip, fullAccess = true }) {
   const initials = (guild.name || '?').slice(0, 2).toUpperCase();
   const installed = guild.bot_present;
+  const removedAt = !installed && guild.bot_removed_at ? new Date(guild.bot_removed_at) : null;
+  const missing = installed ? (guild.missing_permissions || []) : [];
   const isCustomBot = !!guild.custom_bot_id;
 
   return (
@@ -767,8 +784,17 @@ export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unli
             </Stack>
             {installed
               ? <Chip label={statusChip?.label || 'Active'} color={statusChip?.color || 'success'} size="small" />
-              : <Chip label="Not installed" size="small" />}
+              : removedAt
+                ? <Chip label="Bot removed" color="error" size="small" />
+                : <Chip label="Not installed" size="small" />}
           </Box>
+
+          {removedAt && (
+            <Alert severity="error" variant="outlined" sx={{ py: 0, mb: 1 }}>
+              Guildizer was removed from this server on {removedAt.toLocaleDateString()}.
+              Re-add it to switch everything back on. Your settings are kept.
+            </Alert>
+          )}
 
           <Divider sx={{ my: 1.5 }} />
 
@@ -785,7 +811,11 @@ export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unli
                 Permissions
               </Typography>
               <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center', justifyContent: 'flex-end', mt: 0.25 }}>
-                {installed
+                {installed && missing.length > 0 ? (
+                  <Tooltip title={`Missing: ${missing.join(', ')}. Give them back in Server Settings > Roles > Guildizer.`}>
+                    <Chip label={`${missing.length} missing`} color="warning" size="small" />
+                  </Tooltip>
+                ) : installed
                   ? <Chip label="Full access" color="success" size="small" icon={<CheckCircle sx={{ fontSize: '14px !important' }} />} />
                   : <Chip label="Not installed" size="small" />}
                 <Tooltip title="View Guildizer's permissions">
@@ -845,8 +875,8 @@ export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unli
               </Tooltip>
             </Box>
           ) : (
-            <AddGuildizerButton fullWidth variant="contained" href={guild.invite_url} fullAccess={fullAccess}>
-              Add Guildizer
+            <AddGuildizerButton fullWidth variant="contained" color={removedAt ? 'error' : 'primary'} href={guild.invite_url} fullAccess={fullAccess}>
+              {removedAt ? 'Re-add Guildizer' : 'Add Guildizer'}
             </AddGuildizerButton>
           )}
         </CardContent>
