@@ -4476,7 +4476,7 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - Regression tests: `test_plain_text_never_turns_roles_into_pings`, `test_welcome_render_does_not_ping_roles`.
 
-## `XCHECK_SHA` — Cross-check of all phases: Telegram custom bots never auto-deleted, full Discord CSV, stable ticket types
+## `c2948ab` — Cross-check of all phases: Telegram custom bots never auto-deleted, full Discord CSV, stable ticket types
 **Date:** 2026-12-08 · **Risk:** medium · **Touches:** data deletion (Telegram custom-bot lifecycle) / plan limits (lapsed bots)
 
 ### What changed
@@ -4487,7 +4487,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert XCHECK_SHA
+git revert c2948ab
 git push origin main
 ```
 
