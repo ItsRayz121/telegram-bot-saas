@@ -4502,7 +4502,7 @@ git push origin main
 - `backend/tests/test_custom_bot_never_auto_deleted.py`: a bot paused 30 days is kept, gets no deletion warning and shows no deadline; it is deleted only with the switch on; pause messages carry no deadline.
 - `_fire_stage` refuses to delete while the switch is off even if a delete stage is reached.
 
-## `WEBLINK_SHA` — DM card opens the website; sign-in returns to the Guildizer page
+## `a8cb310` — DM card opens the website; sign-in returns to the Guildizer page
 **Date:** 2026-12-08 · **Risk:** low · **Touches:** hot path (DM welcome card text/links only)
 
 ### What changed
@@ -4511,7 +4511,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert WEBLINK_SHA
+git revert a8cb310
 git push origin main
 ```
 
