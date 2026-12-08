@@ -463,4 +463,6 @@ def validate_bot_token(token: str) -> dict:
         "intents_message_content": bool(
             flags & (APP_FLAG_GATEWAY_MESSAGE_CONTENT | APP_FLAG_GATEWAY_MESSAGE_CONTENT_LIMITED)
         ),
+        # "Requires OAuth2 Code Grant" ON makes a plain invite link fail.
+        "require_code_grant": bool(app.get("bot_require_code_grant")),
     }

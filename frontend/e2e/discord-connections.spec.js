@@ -70,3 +70,31 @@ test('Settings: one Connections section for Telegram and Discord', async ({ page
   await page.locator('#telegram').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(OUT, `discord-settings-${test.info().project.name}.png`) });
 });
+
+test('Server page without the bot offers Re-add with the server preselected', async ({ page }) => {
+  await setup(page);
+  const guild = { ...GUILDS[1], channels: [], roles: [], your_role: 'owner', full_access_invite: false };
+  await page.route('**/api/guilds/102', (r) => json(r, guild));
+  await page.goto('/guildizer/servers/102');
+  const alert = page.getByRole('alert').filter({ hasText: 'Guildizer was removed from Night Owls' });
+  await expect(alert).toBeVisible({ timeout: 20000 });
+  await expect(alert.getByRole('link', { name: 'Re-add Guildizer' })).toHaveAttribute('href', /guild_id=102/);
+});
+
+test('Custom bot wizard names the Developer Portal switch to fix', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/custom-bots', (r) => (r.request().method() === 'POST'
+    ? json(r, { bot: { id: 3, bot_username: 'mybot', application_id: '42', intents_ok: false, intents_members: true, intents_message_content: false },
+      setup_issues: [{ key: 'message_content_intent', title: 'Message Content Intent is off',
+        fix: 'On the Bot page, under Privileged Gateway Intents, turn on Message Content Intent and press Save Changes.',
+        url: 'https://discord.com/developers/applications/42/bot' }] }, 201)
+    : json(r, { bots: [], entitled: true })));
+  await page.goto('/guildizer');
+  await page.getByRole('button', { name: /Add bot/ }).first().click();
+  await page.getByRole('button', { name: 'I have my token' }).click();
+  await page.getByLabel('Bot token').fill('abc.def.ghi');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Message Content Intent is off');
+  await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
+  await page.screenshot({ path: path.join(OUT, `discord-wizard-${test.info().project.name}.png`) });
+});

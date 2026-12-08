@@ -22,6 +22,7 @@ import CommandsTab from './tabs/CommandsTab';
 import ProtectionTab from './tabs/ProtectionTab';
 import BotAccessBanner from './BotAccessBanner';
 import SetupChecklist from './SetupChecklist';
+import AddGuildizerButton from './AddGuildizerButton';
 import LevelingTab from './tabs/LevelingTab';
 import GuildizerCampaignsEntry from './campaigns/GuildizerCampaignsEntry';
 import BillingTab from './tabs/BillingTab';
@@ -275,6 +276,20 @@ function GuildizerServerDetailInner() {
         <Alert severity="warning" sx={{ mt: 2 }} onClose={() => setJoining(null)}
           action={<Button color="inherit" size="small" onClick={() => setJoining('waiting')}>Check again</Button>}>
           Guildizer hasn't shown up in {state.guild?.name || 'this server'} yet. If you closed Discord's screen early, use Add to server again.
+        </Alert>
+      )}
+
+      {/* Bot not in this server (removed, or an old link): offer Add with the server preselected. */}
+      {guild && !guild.bot_present && !joining && guild.invite_url && !IN_ACTIVITY && (
+        <Alert severity={guild.bot_removed_at ? 'error' : 'info'} sx={{ mt: 2 }}
+          action={(
+            <AddGuildizerButton size="small" color="inherit" href={guild.invite_url} fullAccess={guild.full_access_invite !== false}>
+              {guild.bot_removed_at ? 'Re-add Guildizer' : 'Add Guildizer'}
+            </AddGuildizerButton>
+          )}>
+          {guild.bot_removed_at
+            ? `Guildizer was removed from ${guild.name}. Re-add it to switch everything back on. Your settings are kept.`
+            : `Guildizer isn't in ${guild.name} yet. Add it to start using these settings.`}
         </Alert>
       )}
 

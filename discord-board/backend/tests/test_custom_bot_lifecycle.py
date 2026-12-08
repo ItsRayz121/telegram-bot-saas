@@ -559,3 +559,43 @@ def test_replacing_the_token_does_not_restart_a_stopped_bot(client_free, monkeyp
     r = client_free.post(f"/api/custom-bots/{bid}/token", json={"token": "abc.def.ghi"})
     assert r.status_code == 200
     assert fresh(CustomBot, bid).status == "disabled"          # still stopped: Start is the only way back
+
+
+def test_dashboard_unlinks_before_leaving_so_owner_gets_no_removed_alert(client_free, monkeypatch):
+    """The bot's own 'removed from server' event must find the server already unlinked
+    (removal_alerts: the owner chose this, so no 'your bot was removed' notification)."""
+    import discord_api
+    from models import Guild
+    seen = []
+    monkeypatch.setattr(discord_api, "official_bot_in_guild", lambda gid: False)
+    monkeypatch.setattr(discord_api, "leave_guilds",
+                        lambda tok, ids: seen.extend(fresh(Guild, gid).custom_bot_id for gid in ids) or (1, 0))
+    bid = _disconnect_setup(9975, 99751)
+    client_free.delete(f"/api/custom-bots/{bid}/guilds/99751?leave=1")
+    bid = _disconnect_setup(9976, 99761)
+    client_free.delete(f"/api/custom-bots/{bid}?leave=1")
+    assert seen == [None, None]
+
+
+def test_setup_issues_name_the_exact_portal_switch():
+    import custom_bots_api
+    ok = {"intents_members": True, "intents_message_content": True, "require_code_grant": False}
+    assert custom_bots_api.setup_issues(ok, 42) == []
+    bad = custom_bots_api.setup_issues({"intents_members": False, "intents_message_content": True,
+                                        "require_code_grant": True}, 42)
+    assert [i["key"] for i in bad] == ["members_intent", "code_grant"]
+    assert all(i["url"] == "https://discord.com/developers/applications/42/bot" for i in bad)
+
+
+def test_replace_token_reports_setup_issues(client_free, monkeypatch):
+    import custom_bots_api
+    from database import SessionLocal
+    s = SessionLocal()
+    bid = make_bot(s, OWNER_FREE, 9871).id
+    s.close()
+    SessionLocal.remove()
+    monkeypatch.setattr(custom_bots_api.discord_api, "validate_bot_token", lambda t: {
+        "bot_user_id": 9871, "application_id": 9871, "bot_username": "bot9871", "bot_avatar": None,
+        "intents_members": True, "intents_message_content": False})
+    r = client_free.post(f"/api/custom-bots/{bid}/token", json={"token": "abc.def.ghi"})
+    assert [i["key"] for i in r.get_json()["setup_issues"]] == ["message_content_intent"]

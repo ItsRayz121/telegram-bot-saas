@@ -216,6 +216,34 @@ function BotsList({ bots, entitled, onChanged, navigate, onAdd }) {
   );
 }
 
+// Each Developer Portal switch that will stop the bot, with the exact fix and a
+// re-check, so a setup problem is fixed inside the wizard instead of found later.
+export function SetupIssues({ issues, checking, onCheck }) {
+  if (!issues) return null;
+  if (issues.length === 0) {
+    return <Alert severity="success" sx={{ mb: 2 }}>Developer Portal settings look right.</Alert>;
+  }
+  return (
+    <Alert severity="warning" sx={{ mb: 2 }}>
+      <Typography variant="body2" fontWeight={600} mb={0.5}>
+        Fix {issues.length === 1 ? 'this' : 'these'} in the Developer Portal, or the bot won't work:
+      </Typography>
+      <Box component="ol" sx={{ m: 0, pl: 2.5 }}>
+        {issues.map((i) => (
+          <li key={i.key}>
+            <Typography variant="body2"><b>{i.title}.</b> {i.fix}{' '}
+              <Link href={i.url} target="_blank" rel="noreferrer">Open the Bot page</Link>
+            </Typography>
+          </li>
+        ))}
+      </Box>
+      <Button color="inherit" size="small" variant="outlined" onClick={onCheck} disabled={checking} sx={{ mt: 1 }}>
+        {checking ? 'Checking…' : 'Check again'}
+      </Button>
+    </Alert>
+  );
+}
+
 function IntentRow({ ok, label }) {
   return (
     <Stack direction="row" spacing={0.75} alignItems="center">
@@ -495,14 +523,30 @@ export function ConnectWizard({ open, onClose, onConnected }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const [bot, setBot] = useState(null);
+  const [issues, setIssues] = useState(null);
+  const [checking, setChecking] = useState(false);
 
-  const reset = () => { setStep(0); setToken(''); setErr(null); setBot(null); };
+  const reset = () => { setStep(0); setToken(''); setErr(null); setBot(null); setIssues(null); };
+
+  // Re-read the Developer Portal switches after the owner flips them.
+  const checkAgain = async () => {
+    setChecking(true); setErr(null);
+    try {
+      const { data } = await guildizerApi.post(`/api/custom-bots/${bot.id}/recheck`);
+      setBot(data.bot);
+      setIssues(data.setup_issues || null);
+    } catch (e) {
+      setErr(errMessage(e, "Couldn't reach Discord to check. Try again in a moment."));
+    }
+    setChecking(false);
+  };
 
   const connect = async () => {
     setBusy(true); setErr(null);
     try {
       const { data } = await guildizerApi.post('/api/custom-bots', { token: token.trim() });
       setBot(data.bot);
+      setIssues(data.setup_issues || null);
       setToken('');
       setStep(2);
     } catch (e) {
@@ -574,15 +618,15 @@ export function ConnectWizard({ open, onClose, onConnected }) {
               <IntentRow ok={bot.intents_members} label="Server Members intent" />
               <IntentRow ok={bot.intents_message_content} label="Message Content intent" />
             </Stack>
-            {!bot.intents_ok && (
-              <Alert severity="warning" sx={{ mb: 2 }}>
-                Both privileged intents must be ON or the bot cannot connect. Toggle them in the{' '}
-                <Link href={`https://discord.com/developers/applications/${bot.application_id}/bot`} target="_blank" rel="noreferrer">
-                  Developer portal
-                </Link>{' '}
-                and press Re-check on the bot card.
-              </Alert>
-            )}
+            <SetupIssues
+              issues={issues || (bot.intents_ok ? [] : [{
+                key: 'intents', title: 'A privileged intent is off',
+                fix: 'On the Bot page, turn on Server Members Intent and Message Content Intent, then press Save Changes.',
+                url: `https://discord.com/developers/applications/${bot.application_id}/bot`,
+              }])}
+              checking={checking}
+              onCheck={checkAgain}
+            />
             <Typography variant="body2" color="text.secondary">
               Last step: invite your bot to your server. The server then automatically switches
               from the official Guildizer bot to yours.

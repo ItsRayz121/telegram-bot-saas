@@ -491,16 +491,21 @@ class CoreMixin:
             db.close()
             SessionLocal.remove()
 
-    def _unlink_guild(self, guild_id) -> None:
+    def _unlink_guild(self, guild_id) -> bool:
+        """Returns True when the guild was still linked to this bot (an unexpected
+        removal); False when the dashboard had already unlinked it (owner's choice)."""
         db = SessionLocal()
         try:
             guild = db.get(Guild, guild_id)
-            if guild is not None and guild.custom_bot_id == self.custom_bot_id:
+            was_linked = guild is not None and guild.custom_bot_id == self.custom_bot_id
+            if was_linked:
                 guild.custom_bot_id = None
             db.commit()
+            return was_linked
         except Exception:  # noqa: BLE001
             db.rollback()
             log.exception("unlink failed for guild %s", guild_id)
+            return False
         finally:
             db.close()
             SessionLocal.remove()
@@ -527,8 +532,8 @@ class CoreMixin:
         if self.custom_bot_id is not None:
             # Guild reverts to the official bot; don't flip bot_present (the
             # official bot may still be in it).
-            await asyncio.to_thread(self._unlink_guild, dguild.id)
-            await asyncio.to_thread(self._alert_custom_removed, dguild.id, dguild.name)
+            if await asyncio.to_thread(self._unlink_guild, dguild.id):
+                await asyncio.to_thread(self._alert_custom_removed, dguild.id, dguild.name)
             await asyncio.to_thread(_load_routing)
         else:
             to_dm = await asyncio.to_thread(self._mark_left, dguild.id, dguild.name)

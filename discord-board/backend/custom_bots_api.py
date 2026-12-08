@@ -41,6 +41,26 @@ def _own_bot_or_404(bot_id: int) -> CustomBot | None:
     return bot
 
 
+def setup_issues(info: dict, application_id) -> list[dict]:
+    """Developer Portal switches that will stop this bot, each with the exact fix.
+    Most custom-bot setup failures are one of these."""
+    url = f"https://discord.com/developers/applications/{application_id}/bot"
+    out = []
+    if not info.get("intents_members"):
+        out.append({"key": "members_intent", "title": "Server Members Intent is off",
+                    "fix": "On the Bot page, under Privileged Gateway Intents, turn on Server Members Intent and press Save Changes.",
+                    "url": url})
+    if not info.get("intents_message_content"):
+        out.append({"key": "message_content_intent", "title": "Message Content Intent is off",
+                    "fix": "On the Bot page, under Privileged Gateway Intents, turn on Message Content Intent and press Save Changes.",
+                    "url": url})
+    if info.get("require_code_grant"):
+        out.append({"key": "code_grant", "title": "Requires OAuth2 Code Grant is on",
+                    "fix": "On the Bot page, turn off Requires OAuth2 Code Grant and press Save Changes. While it is on, inviting the bot fails.",
+                    "url": url})
+    return out
+
+
 def _bot_payload(bot: CustomBot) -> dict:
     data = bot.to_dict()
     linked = g.db.query(Guild).filter(Guild.custom_bot_id == bot.id).all()
@@ -122,7 +142,7 @@ def connect_bot():
     bot.pause_reason = None
     g.db.add(bot)
     g.db.commit()
-    return jsonify(bot=_bot_payload(bot)), 201
+    return jsonify(bot=_bot_payload(bot), setup_issues=setup_issues(info, bot.application_id)), 201
 
 
 @custom_bots_bp.post("/api/custom-bots/<int:bot_id>/token")
@@ -154,7 +174,7 @@ def replace_token(bot_id: int):
         bot.error_detail = None
         bot.needs_restart = True
     g.db.commit()
-    return jsonify(bot=_bot_payload(bot))
+    return jsonify(bot=_bot_payload(bot), setup_issues=setup_issues(info, bot.application_id))
 
 
 @custom_bots_bp.post("/api/custom-bots/<int:bot_id>/recheck")
@@ -189,7 +209,7 @@ def recheck_bot(bot_id: int):
         bot.error_detail = None
         bot.needs_restart = True
     g.db.commit()
-    return jsonify(bot=_bot_payload(bot))
+    return jsonify(bot=_bot_payload(bot), setup_issues=setup_issues(info, bot.application_id))
 
 
 @custom_bots_bp.post("/api/custom-bots/<int:bot_id>/stop")
@@ -282,13 +302,16 @@ def disconnect_bot(bot_id: int):
     # ?leave=1 also removes the bot from the servers linked to it (only those),
     # using its own token before that token is deleted.
     left, failed = 0, 0
+    linked = [gid for (gid,) in g.db.query(Guild.id).filter(Guild.custom_bot_id == bot.id).all()]
+    # Servers lose this bot; they only show as installed if the official bot is in them.
+    # Unlinked (and committed) BEFORE leaving, so the bot's own "removed from server"
+    # event sees it's no longer linked and doesn't alert the owner (removal_alerts.py).
+    g.db.query(Guild).filter(Guild.custom_bot_id == bot.id).update({"custom_bot_id": None})
+    g.db.commit()
     if request.args.get("leave") == "1":
-        linked = [gid for (gid,) in g.db.query(Guild.id).filter(Guild.custom_bot_id == bot.id).all()]
         left, failed = _leave_servers(bot, linked)
         if left:
             _settle_after_leave(g.db, linked)
-    # Servers lose this bot; they only show as installed if the official bot is in them.
-    g.db.query(Guild).filter(Guild.custom_bot_id == bot.id).update({"custom_bot_id": None})
     g.db.delete(bot)
     g.db.commit()
     return jsonify(ok=True, left_servers=left, failed_servers=failed)
@@ -339,11 +362,13 @@ def unlink_guild(bot_id: int, guild_id: int):
         return jsonify(error="forbidden"), 403
     left = 0
     if guild.custom_bot_id == bot.id:
+        # Unlink first (committed) so the leave below doesn't alert the owner.
+        guild.custom_bot_id = None
+        g.db.commit()
         # ?leave=1 also removes the bot from this one server.
         if request.args.get("leave") == "1":
             left, _ = _leave_servers(bot, [guild.id])
             if left:
                 _settle_after_leave(g.db, [guild.id])
-        guild.custom_bot_id = None
-        g.db.commit()
+                g.db.commit()
     return jsonify(ok=True, guild=guild.to_dict(), left=bool(left))
