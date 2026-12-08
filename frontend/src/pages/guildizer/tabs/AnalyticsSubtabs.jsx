@@ -124,12 +124,25 @@ export function LeaderboardSubtab({ guildId }) {
 
   const periodXp = period !== 'all';
   const xpLabel = period === '1d' ? 'XP (Today)' : period === '7d' ? 'XP (7d)' : period === '30d' ? 'XP (30d)' : 'XP (All Time)';
-  const exportCsv = () => {
-    const headers = ['Rank', 'Name', 'User ID', xpLabel, 'Level', 'Role', 'Wallet Address'];
-    const rows = (board || []).map((m) => [
-      m.rank, m.username || '', m.user_id, periodXp ? (m.xp_period ?? 0) : m.xp, m.level, m.role || '', m.wallet || '',
-    ]);
-    downloadCsv(`leaderboard_${guildId}_${period}.csv`, headers, rows);
+  const [exporting, setExporting] = useState(false);
+  // The list shows 50; the CSV fetches every ranked member (server cap 20,000).
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({ export: '1', period });
+      if (walletOnly) params.set('has_wallet', 'true');
+      if (query.trim()) params.set('q', query.trim());
+      const { data } = await guildizerApi.get(`/api/guilds/${guildId}/leaderboard?${params}`);
+      const headers = ['Rank', 'Name', 'User ID', xpLabel, 'Level', 'Role', 'Wallet Address'];
+      const all = data.leaderboard || [];
+      const rows = (hideRemoved ? all.filter((m) => !m.removed) : all).map((m) => [
+        m.rank, m.username || '', m.user_id, periodXp ? (m.xp_period ?? 0) : m.xp, m.level, m.role || '', m.wallet || '',
+      ]);
+      downloadCsv(`leaderboard_${guildId}_${period}.csv`, headers, rows);
+    } catch {
+      setError('Export failed. Try again.');
+    }
+    setExporting(false);
   };
 
   if (board === null) return <Loading />;
@@ -152,7 +165,7 @@ export function LeaderboardSubtab({ guildId }) {
             <Button size="small" color={hideRemoved ? 'error' : 'inherit'} variant={hideRemoved ? 'contained' : 'outlined'}
               aria-pressed={hideRemoved} onClick={() => setHideRemoved((v) => !v)}>Hide removed ({removedCount})</Button>
           )}
-          <Button size="small" startIcon={<Download />} onClick={exportCsv} disabled={!board.length}>Export CSV</Button>
+          <Button size="small" startIcon={<Download />} onClick={exportCsv} disabled={!board.length || exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
         </Stack>
       </Stack>
       <TextField size="small" fullWidth placeholder="Search name, username, Discord ID, wallet…" value={query}

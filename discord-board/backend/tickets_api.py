@@ -69,9 +69,13 @@ def _clean_questions(raw) -> list[str]:
     return [q for q in out if q][:5]
 
 
-def _clean_topics(raw) -> list[dict]:
+def _clean_topics(raw, previous=None) -> list[dict]:
+    """Up to 5 ticket types. Each keeps a stable numeric id (1-9): the panel
+    button points at the id, so deleting or reordering types never makes an
+    old button open a different type."""
     if not isinstance(raw, list):
         return []
+    used = set()
     out = []
     for t in raw[:5]:
         if not isinstance(t, dict):
@@ -79,9 +83,25 @@ def _clean_topics(raw) -> list[dict]:
         label = str(t.get("label") or "").strip()[:80]
         if not label:
             continue
-        out.append({"label": label,
+        try:
+            tid = int(t.get("id"))
+        except (TypeError, ValueError):
+            tid = 0
+        if not 1 <= tid <= 9 or tid in used:
+            tid = 0
+        out.append({"id": tid, "label": label,
                     "questions": _clean_questions(t.get("questions")),
                     "support_role_id": _id_or_none(t.get("support_role_id"))})
+        if tid:
+            used.add(tid)
+    # New types get the lowest id not used now or by a type removed earlier
+    # (so a stale button of a deleted type doesn't open the new one).
+    retired = {int(p["id"]) for p in (previous or []) if isinstance(p, dict) and str(p.get("id", "")).isdigit()}
+    free = [i for i in range(1, 10) if i not in used and i not in retired] +            [i for i in range(1, 10) if i not in used and i in retired]
+    for t in out:
+        if not t["id"]:
+            t["id"] = free.pop(0)
+            used.add(t["id"])
     return out
 
 
@@ -126,7 +146,7 @@ def update_tickets(guild_id: int):
     if "questions" in body:
         cfg["questions"] = _clean_questions(body["questions"])
     if "topics" in body:
-        cfg["topics"] = _clean_topics(body["topics"])
+        cfg["topics"] = _clean_topics(body["topics"], cfg.get("topics"))
     if "dm_transcript" in body:
         cfg["dm_transcript"] = bool(body["dm_transcript"])
     if "delete_on_close" in body:

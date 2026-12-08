@@ -32,7 +32,7 @@ export function lifecycleStatusLine(bot) {
     const deadline = formatLifecycleDate(bot.retention_deadline_at);
     return deadline
       ? `Paused. Data is kept until ${deadline}.`
-      : 'Paused. Data is kept for a limited time before permanent deletion.';
+      : 'Paused. It stays connected with all its settings; reactivate any time.';
   }
   const planLabel = reason === 'trial_expired' ? 'Your Pro trial' : 'Your Pro plan';
   const pauseDate = formatLifecycleDate(addDaysIso(bot.grace_started_at, GRACE_DAYS[reason] || 3));

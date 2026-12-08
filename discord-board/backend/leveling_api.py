@@ -201,7 +201,11 @@ def leaderboard(guild_id: int):
     ok, err = _manage_or_403(guild_id)
     if not ok:
         return err
-    limit = _as_int(request.args.get("limit", 10), 10, 1, 100)
+    # export=1: the CSV wants every ranked member, not one page (cap 20,000).
+    if (request.args.get("export") or "").lower() in ("1", "true", "yes"):
+        limit = _as_int(request.args.get("limit", 20000), 20000, 1, 20000)
+    else:
+        limit = _as_int(request.args.get("limit", 10), 10, 1, 100)
     period = request.args.get("period")  # 1d|today|7d|30d|all
     q = (request.args.get("q") or "").strip()
     has_wallet = (request.args.get("has_wallet") or "").lower() in ("1", "true", "yes")

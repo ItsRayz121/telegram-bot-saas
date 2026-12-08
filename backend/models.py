@@ -1985,7 +1985,11 @@ class CustomBot(db.Model):
             "pause_reason": self.pause_reason,
             "grace_started_at": (self.grace_started_at.isoformat() + "Z") if self.grace_started_at else None,
             "paused_at": (self.paused_at.isoformat() + "Z") if self.paused_at else None,
-            "retention_deadline_at": (self.retention_deadline_at.isoformat() + "Z") if self.retention_deadline_at else None,
+            # No deletion deadline while automatic deletion is off (the default):
+            # a paused bot stays connected, so the dashboard must not warn about one.
+            "retention_deadline_at": (self.retention_deadline_at.isoformat() + "Z")
+            if self.retention_deadline_at and _lifecycle_delete_enabled() else None,
+            "auto_delete": _lifecycle_delete_enabled(),
         }
         if include_token:
             data["bot_token"] = self.get_token()
@@ -4773,3 +4777,10 @@ class RaidAutomation(db.Model):
             "next_poll_at": iso(self.next_poll_at), "last_error": self.last_error,
             "raids_started": self.raids_started or 0,
         }
+
+
+
+def _lifecycle_delete_enabled() -> bool:
+    """Mirror of custom_bot_lifecycle.delete_enabled (no import cycle)."""
+    import os
+    return (os.environ.get("CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED") or "").strip().lower() in ("1", "true", "yes", "on")

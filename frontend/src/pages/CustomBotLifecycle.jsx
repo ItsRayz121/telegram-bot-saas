@@ -133,7 +133,9 @@ export default function CustomBotLifecycle() {
                     : ' is on a grace period before it pauses.'}
                   {' '}
                   {bot.status === 'paused'
-                    ? `If you don't reactivate before ${formatLifecycleDate(bot.retention_deadline_at) || 'the deadline'}, the bot and its settings are permanently deleted — deleted rows and disconnected groups do not come back.`
+                    ? (bot.retention_deadline_at
+                      ? `If you don't reactivate before ${formatLifecycleDate(bot.retention_deadline_at)}, the bot and its settings are permanently deleted — deleted rows and disconnected groups do not come back.`
+                      : 'It stays connected with all its settings and groups. Reactivate any time to pick up where it left off.')
                     : 'Once it pauses, its groups stop receiving moderation, automod, and scheduled messages until you reactivate.'}
                 </Typography>
 

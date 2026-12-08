@@ -2749,7 +2749,7 @@ function BotHealthTab({ onAdminError }) {
       {/* Summary cards */}
       <Grid container spacing={2} mb={1}>
         <Grid item xs={6} md={3}>
-          <StatCard label="Community bots" value={data?.totals?.total_custom_bots ?? 0} color="#4fb3a5" icon={SmartToy} />
+          <StatCard label="Custom bots" value={data?.totals?.total_custom_bots ?? 0} color="#4fb3a5" icon={SmartToy} />
         </Grid>
         <Grid item xs={6} md={3}>
           <StatCard label="Errors (last 24h)" value={data?.totals?.errors_24h ?? 0}
@@ -2797,7 +2797,7 @@ function BotHealthTab({ onAdminError }) {
       </Card>
 
       <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1}>
-        <Typography variant="subtitle1" fontWeight={600}>Community bots</Typography>
+        <Typography variant="subtitle1" fontWeight={600}>Custom bots</Typography>
         <Button size="small" startIcon={<Refresh />} onClick={() => fetch(page)}>Refresh</Button>
       </Stack>
 

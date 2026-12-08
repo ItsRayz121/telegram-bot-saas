@@ -68,7 +68,9 @@ function StepRow({ step, onChange, onDelete }) {
       <TextField
         size="small" type="number" label="At #" value={step.at_warning ?? ''}
         inputProps={{ min: 1, 'aria-label': 'At warning number' }}
-        onChange={(e) => onChange({ at_warning: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+        // Empty while typing is allowed (so 3 can be replaced by 5); blur puts back 1.
+        onChange={(e) => onChange({ at_warning: e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value, 10) || 1) })}
+        onBlur={() => { if (step.at_warning === '' || step.at_warning == null) onChange({ at_warning: 1 }); }}
       />
       <FormControl size="small">
         <InputLabel>Action</InputLabel>

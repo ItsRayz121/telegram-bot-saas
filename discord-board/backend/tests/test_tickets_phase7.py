@@ -51,7 +51,8 @@ def test_api_cleans_types_questions_and_options(client):
     assert d["questions"][0] == "What happened?" and len(d["questions"]) == 5
     assert len(d["questions"][1]) == 45
     assert [t["label"] for t in d["topics"]] == ["Billing", "Report"]
-    assert d["topics"][0] == {"label": "Billing", "questions": ["Order id?"], "support_role_id": "123"}
+    assert d["topics"][0] == {"id": 1, "label": "Billing", "questions": ["Order id?"], "support_role_id": "123"}
+    assert d["topics"][1]["id"] == 2
     assert d["topics"][1]["support_role_id"] is None
     assert d["dm_transcript"] is False and d["delete_on_close"] is True
     assert d["auto_close_hours"] == 720
@@ -60,10 +61,10 @@ def test_api_cleans_types_questions_and_options(client):
 
 def test_topic_lookup_and_questions():
     import tickets
-    cfg = {"questions": ["Q1"], "topics": [{"label": "A", "questions": ["QA"]}, {"label": ""}]}
+    cfg = {"questions": ["Q1"], "topics": [{"id": 3, "label": "A", "questions": ["QA"]}, {"label": ""}]}
     assert tickets.topic_for(cfg, None)["questions"] == ["Q1"]
-    assert tickets.topic_for(cfg, 0)["label"] == "A"
-    assert tickets.topic_for(cfg, 4)["label"] == ""          # unknown index -> default
+    assert tickets.topic_for(cfg, 3)["label"] == "A"
+    assert tickets.topic_for(cfg, 1)["label"] == ""          # deleted / unknown type -> default
     assert tickets.questions_of({"questions": "nope"}) == []
     assert len(tickets.topics_of(cfg)) == 1
 
@@ -140,3 +141,15 @@ def test_auto_close_kill_switch(monkeypatch):
     import tickets
     monkeypatch.setenv("TICKET_AUTO_CLOSE_ENABLED", "0")
     assert asyncio.run(tickets.auto_close_inactive(SimpleNamespace(), now=1e9)) == 0
+
+
+def test_type_ids_are_stable_and_never_reused_while_free(client):
+    r = client.put(B + "/tickets", json={"topics": [{"label": "A"}, {"label": "B"}, {"label": "C"}]})
+    ids = {t["label"]: t["id"] for t in r.get_json()["topics"]}
+    assert len(set(ids.values())) == 3 and all(1 <= v <= 9 for v in ids.values())
+    # Delete A and reorder: B and C keep their ids; a new type never takes A's id.
+    r = client.put(B + "/tickets", json={"topics": [
+        {"id": ids["C"], "label": "C"}, {"id": ids["B"], "label": "B"}, {"label": "D"}]})
+    got = {t["label"]: t["id"] for t in r.get_json()["topics"]}
+    assert got["C"] == ids["C"] and got["B"] == ids["B"]
+    assert got["D"] not in ids.values()

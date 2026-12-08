@@ -168,3 +168,11 @@ def test_leaderboard_total_ranked_and_stable_ties(client):
     assert d["total_ranked"] == 4
     assert [r["user_id"] for r in d["leaderboard"]] == ["1", "2"]      # ann/bob tie on XP, id decides
     assert [r["rank"] for r in d["leaderboard"]] == [1, 2]
+
+
+def test_leaderboard_export_returns_everyone_not_one_page(client):
+    assert len(client.get(u("leaderboard?limit=1000")).get_json()["leaderboard"]) <= 100
+    d = client.get(u("leaderboard?export=1&limit=2")).get_json()
+    assert len(d["leaderboard"]) == 2                     # an explicit limit still applies
+    d = client.get(u("leaderboard?export=1")).get_json()
+    assert len(d["leaderboard"]) == d["total_ranked"] == 4

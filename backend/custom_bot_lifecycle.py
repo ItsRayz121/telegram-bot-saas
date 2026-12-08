@@ -47,6 +47,17 @@ def _env_flag(name, default):
 ENABLED = _env_flag("CUSTOM_BOT_LIFECYCLE_ENABLED", True)
 DRY_RUN = _env_flag("CUSTOM_BOT_LIFECYCLE_DRY_RUN", True)
 
+# Retention stages: the "your data will be deleted" reminder and the delete itself.
+RETENTION_STAGES = {"day_8", "day_10", "day_17", "day_22"}
+
+
+def delete_enabled() -> bool:
+    """A connected bot is never removed automatically: a lapsed bot is only
+    paused and stays connected until its owner deletes it or comes back.
+    Set CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED=1 to bring back the retention
+    reminder and the automatic delete (read live, so no restart is needed)."""
+    return _env_flag("CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED", False)
+
 # reason -> ordered (stage, days, phase, action).
 # phase 'grace'  measures from grace_started_at while status == 'active'.
 # phase 'paused' measures from paused_at        while status == 'paused'.
@@ -169,6 +180,8 @@ def _run_grace_and_retention(now: datetime) -> None:
         if not user:
             continue
         for stage, days, phase, action in STAGES.get(reason, []):
+            if stage in RETENTION_STAGES and not delete_enabled():
+                continue          # paused only: no deletion warning, no delete
             if phase == "grace":
                 if bot.status != "active" or not bot.grace_started_at:
                     continue
@@ -216,7 +229,8 @@ def pause_custom_bot(bot: CustomBot) -> None:
 
     bot.status = "paused"
     bot.paused_at = datetime.utcnow()
-    bot.retention_deadline_at = bot.paused_at + timedelta(days=RETENTION_DAYS.get(bot.pause_reason, 15))
+    bot.retention_deadline_at = (bot.paused_at + timedelta(days=RETENTION_DAYS.get(bot.pause_reason, 15))
+                                 if delete_enabled() else None)
     db.session.commit()
 
 
@@ -357,7 +371,9 @@ def _fire_stage(bot: CustomBot, user: User, reason: str, stage: str, action: str
                     "poller may still be running at full cost; check manually", bot.id, exc_info=True,
                 )
     elif action == "delete":
-        if DRY_RUN:
+        if not delete_enabled():      # belt and braces: never delete while the switch is off
+            logger.info("[custom_bot_lifecycle] delete disabled, keeping bot=%s", bot.id)
+        elif DRY_RUN:
             logger.info("[custom_bot_lifecycle][DRY_RUN] would delete bot=%s", bot.id)
         else:
             try:
@@ -522,6 +538,17 @@ def _copy_for(reason: str, stage: str, bot: CustomBot, group_count: int, member_
             f"@{username} pauses in 4 days",
             "4 days left before pausing",
             f"@{username} pauses in 4 days.",
+        )
+
+    if stage in ("day_3", "day_7") and (stage == "day_7" or is_trial) and not delete_enabled():
+        # Pause without a deletion deadline: the bot stays connected.
+        return pkg(
+            f"I've gone quiet now, that's what the {plan_word} ending was building to. "
+            f"Nothing's deleted and I stay connected to {groups_txt}. Whenever you come "
+            f"back, everything picks up exactly where it left off, mod rules, XP, all of it.",
+            f"@{username} has paused",
+            f"@{username} paused",
+            f"@{username} paused. It stays connected to {groups_txt} until you restore it.",
         )
 
     if stage == "day_3" and reason == "trial_expired":  # pause action, trial

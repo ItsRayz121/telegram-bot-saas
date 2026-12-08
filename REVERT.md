@@ -42,7 +42,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `KNOWLEDGE_SOURCES_ENABLED` / `KNOWLEDGE_SCHEDULED_SYNC_ENABLED` / `KNOWLEDGE_X_SYNC_ENABLED` | `0` | Guildizer (set on both Discord services) as well as Telegizer: stops all source syncing / only scheduled syncs / only X syncs. See the Guildizer phase 2 entry. |
 | `GUILDIZER_PRIVATE_LOG_CHANNEL_ENABLED` | `0` | **Guildizer (Discord API service).** Hides "Create a private channel for me" and refuses the request. Channels already created stay in their servers and keep working. |
 | `GUILDIZER_FULL_ACCESS_INVITE_ENABLED` | `0` | **Guildizer (Discord API service).** Every add link (official and custom bots, including the default one, which now asks for Administrator) asks for the normal limited permissions again, and the dashboard shows a plain "Add" button. Servers that already granted Administrator keep it until their owner removes it. |
-| `CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED` | `1` | **Guildizer (Discord Bot worker).** Turns automatic deletion of lapsed custom bots back ON (retention reminder + day-22 delete). **Default OFF**: a lapsed custom bot is only paused and stays connected. |
+| `CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED` | `1` | **Guildizer (Discord Bot worker) and Telegizer (backend), set per service.** Turns automatic deletion of lapsed custom bots back ON (retention reminder + day-22 delete). **Default OFF**: a lapsed custom bot is only paused and stays connected. |
 | `GUILDIZER_PRIVACY_DELETE_ENABLED` | `0` | **Guildizer (Discord Bot worker).** Hides the "Delete my data" button on `/privacy`, and a confirm button already on screen answers "paused". `/privacy` still shows the data and links to the contact page. Data already deleted does not come back. |
 | `GUILDIZER_AI_OPTOUT_ENABLED` | `0` | **Guildizer (Discord Bot worker).** Stops checking `/privacy` AI opt-outs: opted-out members get AI replies again. Their choice stays saved and applies again when the switch is back on. |
 | `REPORT_ADMIN_DMS` | `off` | **Telegizer (official and custom bots).** `/report` stops DMing admins. The group notice and the dashboard report still happen. |
@@ -4475,6 +4475,32 @@ git push origin main
 
 ### Safety properties (verified, not assumed)
 - Regression tests: `test_plain_text_never_turns_roles_into_pings`, `test_welcome_render_does_not_ping_roles`.
+
+## `XCHECK_SHA` — Cross-check of all phases: Telegram custom bots never auto-deleted, full Discord CSV, stable ticket types
+**Date:** 2026-12-08 · **Risk:** medium · **Touches:** data deletion (Telegram custom-bot lifecycle) / plan limits (lapsed bots)
+
+### What changed
+- **Telegram custom bots are no longer deleted automatically.** Phase 1 only did this for Discord. A lapsed Telegram custom bot is now only paused and stays connected; the "your data is deleted in N days" reminder and the day-10/day-22 delete are skipped, and the dashboard shows no deletion date. Same switch as Discord: `CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED=1` brings deletion back (set it on the backend service).
+- Discord leaderboard CSV exports every ranked member (`export=1`, up to 20,000), not only the 50 on screen.
+- Ticket types keep a stable id, so deleting or reordering types never makes an old panel button open a different type. Panels posted earlier today with types: re-post once.
+- "Community bots" renamed "Custom bots"; the escalation "At #" box can be cleared while typing.
+
+### To revert
+```bash
+git revert XCHECK_SHA
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ⚠️ A revert brings back automatic deletion of lapsed Telegram custom bots once `CUSTOM_BOT_LIFECYCLE_DRY_RUN=0`. Don't revert for that reason: set `CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED=1` instead if deletion is really wanted.
+- Bots already deleted before this change do not come back.
+
+### Kill switch (if any)
+`CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED` (default off = never delete).
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_custom_bot_never_auto_deleted.py`: a bot paused 30 days is kept, gets no deletion warning and shows no deadline; it is deleted only with the switch on; pause messages carry no deadline.
+- `_fire_stage` refuses to delete while the switch is off even if a delete stage is reached.
 
 ## Template — copy this for the next change
 

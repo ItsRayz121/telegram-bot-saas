@@ -248,11 +248,13 @@ def topics_of(cfg: dict) -> list[dict]:
     return out
 
 
-def topic_for(cfg: dict, index) -> dict:
-    """The topic behind a button; index None = the default button."""
-    topics = topics_of(cfg)
-    if index is not None and 0 <= int(index) < len(topics):
-        return topics[int(index)]
+def topic_for(cfg: dict, key) -> dict:
+    """The topic behind a button: matched by its stable id. key None = the
+    default button. A type that was deleted falls back to the default."""
+    if key is not None:
+        for t in topics_of(cfg):
+            if str(t.get("id")) == str(key):
+                return t
     return {"label": "", "questions": cfg.get("questions") or [],
             "support_role_id": None}
 
@@ -762,7 +764,8 @@ async def process_pending(bot) -> None:
         topics = topics_of(cfg)
         if topics:
             for i, t in enumerate(topics):
-                view.add_item(TicketOpenButton(gid, label=str(t["label"]), topic=i))
+                view.add_item(TicketOpenButton(gid, label=str(t["label"]),
+                                               topic=int(t.get("id") or i + 1)))
         else:
             view.add_item(TicketOpenButton(gid, label=str(cfg.get("button_label") or "Open a ticket")))
         try:
