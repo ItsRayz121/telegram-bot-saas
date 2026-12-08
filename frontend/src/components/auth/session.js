@@ -3,12 +3,24 @@
 import { toast } from 'react-toastify';
 import { track, identify } from '../../services/analytics';
 
-// One-shot return path set by the group-invite page. Same-site paths only.
+// One-shot return path, same-site paths only: the group-invite page, or a Guildizer page
+// someone opened while logged out (e.g. "Connect your Discord" from the bot's DM card).
+const RETURN_PATHS = [/^\/group-team\/join\/[\w-]+$/, /^\/guildizer(\/[\w-]+)*\/?(\?[\w=&-]*)?$/];
+
+export function isSafeReturnPath(p) {
+  return !!p && RETURN_PATHS.some((re) => re.test(p));
+}
+
+export function rememberReturnPath(p) {
+  if (!isSafeReturnPath(p)) return;
+  try { sessionStorage.setItem('post_login_redirect', p); } catch { /* ignore */ }
+}
+
 export function postLoginPath() {
   try {
     const p = sessionStorage.getItem('post_login_redirect');
     sessionStorage.removeItem('post_login_redirect');
-    if (p && /^\/group-team\/join\/[\w-]+$/.test(p)) return p;
+    if (isSafeReturnPath(p)) return p;
   } catch { /* ignore */ }
   return '/dashboard';
 }

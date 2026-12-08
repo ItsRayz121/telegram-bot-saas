@@ -4502,6 +4502,29 @@ git push origin main
 - `backend/tests/test_custom_bot_never_auto_deleted.py`: a bot paused 30 days is kept, gets no deletion warning and shows no deadline; it is deleted only with the switch on; pause messages carry no deadline.
 - `_fire_stage` refuses to delete while the switch is off even if a delete stage is reached.
 
+## `WEBLINK_SHA` — DM card opens the website; sign-in returns to the Guildizer page
+**Date:** 2026-12-08 · **Risk:** low · **Touches:** hot path (DM welcome card text/links only)
+
+### What changed
+- Official bot DM card: **Open the app** opens the website dashboard (Telegram and Discord bots in one account); **Connect your Discord** opens the Guildizer page with the Connect Discord button.
+- Website: a Guildizer link opened while logged out sends you to login and, after sign-in, back to that Guildizer page (same-site `/guildizer…` paths only).
+
+### To revert
+```bash
+git revert WEBLINK_SHA
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Old button targets and the old "always go to /dashboard after login".
+- ⚠️ DM cards already sent keep the new links (they still work).
+
+### Kill switch (if any)
+`DM_WELCOME_ENABLED=0` stops the card.
+
+### Safety properties (verified, not assumed)
+- Return paths are allow-listed (`session.test.js`: `//evil.com`, full URLs, `/admin` and `..` are rejected).
+
 ## Template — copy this for the next change
 
 ```markdown

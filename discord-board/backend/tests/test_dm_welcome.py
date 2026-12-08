@@ -63,3 +63,12 @@ def test_official_card_offers_open_in_discord(monkeypatch):
     monkeypatch.setenv("GUILDIZER_ACTIVITY_ENABLED", "0")
     _, view = asyncio.run(build())
     assert "Open in Discord" not in {b.label for b in view.children}
+
+
+def test_official_card_opens_the_website():
+    async def build():
+        return dm_welcome.official_card(5)
+    _, view = asyncio.run(build())
+    urls = {b.label: b.url for b in view.children}
+    assert urls["Open the app"].endswith("/dashboard")
+    assert urls["Connect your Discord"].endswith("/guildizer")

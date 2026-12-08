@@ -14,6 +14,7 @@ import CookieConsent from './components/CookieConsent';
 import { API_CONFIG_ERROR } from './services/api';
 import { isTelegramMiniApp } from './utils/telegram';
 import { isDiscordActivity, activityContext } from './utils/discordActivity';
+import { rememberReturnPath } from './components/auth/session';
 
 // Pages — public
 import Landing from './pages/Landing';
@@ -185,7 +186,11 @@ function KeyedGroupSettings() {
 // Requires auth + verified email + wraps in AppLayout (sidebar)
 function AppRoute({ children }) {
   const token = localStorage.getItem('token');
-  if (!token) return <Navigate to="/login" replace />;
+  if (!token) {
+    // A Guildizer link opened while logged out (e.g. from the bot's DM card) comes back here after sign-in.
+    rememberReturnPath(window.location.pathname + window.location.search);
+    return <Navigate to="/login" replace />;
+  }
   const user = _storedUser();
   // Users who authenticated via Telegram (provider = 'telegram' or 'both') don't
   // need to verify their email to access the dashboard — Telegram is their primary auth.

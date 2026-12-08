@@ -81,11 +81,15 @@ def official_card(application_id=None) -> tuple[discord.Embed, discord.ui.View]:
         ),
         colour=ACCENT,
     )
-    embed.set_footer(text="Signing in to the app with Discord connects your account.")
+    embed.set_footer(text="One account on the website runs your Telegram and Discord bots.")
     view = discord.ui.View(timeout=None)
     rows = [
-        [("Open the app", _app()), ("Add to a server", invite_url(application_id)),
-         ("Connect your Discord", _app("/servers"))],
+        # The website, opened in the browser: one account for the Telegram and
+        # Discord bots. "Connect your Discord" lands on the Connect Discord page
+        # (after signing in, if needed).
+        [("Open the app", f"{Config.FRONTEND_URL.rstrip('/')}/dashboard"),
+         ("Add to a server", invite_url(application_id)),
+         ("Connect your Discord", _app())],
         [("My servers", _app("/servers")), ("My bots", _app("/bots")),
          ("Connect a custom bot", _app("/bots"))],
         [("Referrals", _app("/referrals")), ("Support", f"{Config.FRONTEND_URL.rstrip('/')}/contact")],
