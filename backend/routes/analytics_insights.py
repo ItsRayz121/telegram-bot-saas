@@ -115,7 +115,7 @@ def _member_context(sc, user_id):
 
 
 def _ai_overview(sc):
-    return jsonify(ai.ai_overview(sc.scope, sc.key, days=_days(30, allow_all=False)))
+    return jsonify(ai.ai_overview(sc.scope, sc.key, days=_days(30)))
 
 
 def _digest_preview(sc):

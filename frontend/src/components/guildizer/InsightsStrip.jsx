@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, MenuItem, Select, Stack, Typography } from '@mui/material';
 import DailyBars from '../charts/DailyBars';
 import guildizerApi from '../../services/guildizerApi';
+import GuildizerCollapsibleCard from './GuildizerCollapsibleCard';
 
 function Tile({ label, value, hint }) {
   return (
@@ -18,6 +19,7 @@ function Bars({ series, label }) {
 }
 
 const num = (n) => Number(n || 0).toLocaleString();
+const SERIES_TITLE = { audit: 'Actions over time', warnings: 'Warnings issued over time', ai: 'AI activity over time' };
 
 // Each kind maps its payload to tiles + an optional list and chart. All numbers come
 // from the server over the whole server (not just the rows on screen).
@@ -109,8 +111,7 @@ export default function InsightsStrip({ guildId, kind }) {
           <strong>{label}:</strong> {text}
         </Typography>
       ))}
-      {series && <Bars series={series} label={`${kind} per day`} />}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mt: 0.75 }}>
         <Typography variant="caption" color="text.secondary">{data.note || ''}</Typography>
         {cfg.ranged && (
           <Select size="small" value={days} onChange={(e) => setDays(e.target.value)} inputProps={{ 'aria-label': 'Range' }}>
@@ -118,6 +119,12 @@ export default function InsightsStrip({ guildId, kind }) {
           </Select>
         )}
       </Box>
+      {series && (
+        <GuildizerCollapsibleCard id={`analytics.${kind}.over_time`} title={SERIES_TITLE[kind] || 'Over time'}
+          help={`Per day over the last ${days} days.`} sx={{ mt: 1.5 }}>
+          <Bars series={series} label={`${kind} per day`} />
+        </GuildizerCollapsibleCard>
+      )}
     </Box>
   );
 }

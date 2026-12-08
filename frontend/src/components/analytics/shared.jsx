@@ -7,6 +7,7 @@ import {
 import { PersonOff } from '@mui/icons-material';
 import DailyBars from '../charts/DailyBars';
 import { insights } from '../../services/api';
+import CollapsibleCard from '../CollapsibleCard';
 
 /**
  * Column widths for the analytics tables. Percentages of the table so every column and the
@@ -126,7 +127,23 @@ export function StatGrid({ children, min = 150, columns, gap = 1.5 }) {
   );
 }
 
-export function Panel({ title, subtitle, action, children, sx }) {
+/**
+ * Analytics section. With `collapseId` it becomes a collapsible card (open/closed
+ * remembered per user) and the subtitle moves behind an (i) next to the title.
+ */
+export function Panel({ title, subtitle, action, children, sx, collapseId, defaultOpen = false }) {
+  if (collapseId) {
+    return (
+      <CollapsibleCard
+        id={collapseId} title={title} help={subtitle || null} helpKind="info"
+        action={action} defaultOpen={defaultOpen}
+        // minWidth 0: as a grid item it must be allowed to shrink, or a wide chart pushes it off-screen.
+        sx={{ mt: 0, mb: 2, minWidth: 0, '&.Mui-expanded': { mt: 0 }, ...sx }}
+      >
+        {children}
+      </CollapsibleCard>
+    );
+  }
   return (
     <Card variant="outlined" sx={{ mb: 2, ...sx }}>
       <CardContent sx={{ '&:last-child': { pb: 2 } }}>

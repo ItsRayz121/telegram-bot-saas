@@ -11,7 +11,7 @@ import {
   ToggleButton, Tooltip,
 } from '@mui/material';
 import {
-  Delete, Search, Download, Gavel,
+  Delete, Search, Download, Gavel, EmojiEvents,
   WarningAmber, VolumeOff, VolumeUp, LockOpen, PersonRemove, Block,
 } from '@mui/icons-material';
 import { useSearchParams } from 'react-router-dom';
@@ -21,6 +21,7 @@ import { downloadCsv } from './csv';
 import InsightsStrip, { DigestPreview } from '../../../components/guildizer/InsightsStrip';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import { RemovedBadge } from '../../../components/analytics/shared';
+import Podium from '../../../components/analytics/Podium';
 
 const TEXT_TYPES = new Set([0, 5]);
 const CAT_LABEL = {
@@ -138,7 +139,10 @@ export function LeaderboardSubtab({ guildId }) {
   return (
     <Card variant="outlined"><CardContent>
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1} mb={1}>
-        <Typography variant="h6" fontWeight={600}>🏆 XP Leaderboard <Typography component="span" variant="body2" color="text.secondary">— top members ranked by XP</Typography></Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <EmojiEvents color="primary" />
+          <Typography variant="h6" fontWeight={600}>XP leaderboard</Typography>
+        </Box>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
           <ToggleButtonGroup size="small" exclusive value={period} onChange={(_, v) => v && setPeriod(v)}>
             {PERIODS.map((p) => <ToggleButton key={p.value} value={p.value} sx={{ px: 1.2 }}>{p.label}</ToggleButton>)}
@@ -158,6 +162,18 @@ export function LeaderboardSubtab({ guildId }) {
       {shown.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>No members with XP yet. Members earn XP by chatting and voice activity.</Typography>
       ) : (
+        <>
+        <Podium
+          label={query.trim() || walletOnly || hideRemoved ? 'Top matches' : 'Top contributors'}
+          entries={shown.slice(0, 3).map((m) => ({
+            key: m.user_id,
+            name: m.username || m.user_id,
+            xp: (periodXp ? m.xp_period : m.xp) || 0,
+            removed: m.removed,
+            detail: [`Level ${m.level}`, m.role || null].filter(Boolean).join(' · '),
+            action: <ModActionMenu guildId={guildId} userId={m.user_id} username={m.username} reason="Leaderboard action" onActed={load} />,
+          }))}
+        />
         <Box sx={{ overflowX: 'auto' }}>
           <Table size="small" sx={{ minWidth: 560 }}>
             <TableHead><TableRow>
@@ -183,6 +199,7 @@ export function LeaderboardSubtab({ guildId }) {
             </TableBody>
           </Table>
         </Box>
+        </>
       )}
     </CardContent></Card>
   );

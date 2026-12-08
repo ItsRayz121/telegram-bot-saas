@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Avatar, Box, Button, Chip, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Avatar, Box, Chip, IconButton, Stack, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
 import { Refresh } from '@mui/icons-material';
 import CollapsibleCard from '../CollapsibleCard';
 import { InsightError, Loading, useInsight } from './shared';
@@ -74,24 +74,29 @@ export default function DigestPreview({ botId, groupId, config, fmt, refreshKey,
     // Same accordion as Telegram Report Digest / Report Recipients / Send Report Now.
     // Open by default (the established behaviour). Opening, closing or refreshing
     // only re-renders the local preview: nothing is sent and no AI call is made.
-    <CollapsibleCard id="tg.analytics.report_preview" title="Report preview" defaultOpen sx={{ mt: 0, mb: 2 }}>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        How the report will look in Telegram. Previewing never sends anything.
-      </Typography>
-      <Box sx={{ mb: 1.5 }}>
-        <Button size="small" variant="outlined" startIcon={<Refresh />} onClick={reload} disabled={loading}>
-          Refresh preview
-        </Button>
-      </Box>
-      <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
+    <CollapsibleCard
+      id="tg.analytics.report_preview" title="Report preview" defaultOpen sx={{ mt: 0, mb: 2 }}
+      helpKind="info"
+      help="How the report will look in Telegram, built by the same code that sends the real one. Previewing never sends anything. Delivery history isn't stored per send; only the last-sent time is recorded."
+    >
+      {/* One row of controls: period, report type, refresh. Wraps as whole groups on phones. */}
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
         <ToggleButtonGroup size="small" exclusive value={period} onChange={(_, p) => p && setPeriod(p)} aria-label="Report period">
-          {PERIODS.map((p) => <ToggleButton key={p.key} value={p.key}>{p.label}</ToggleButton>)}
+          {PERIODS.map((p) => <ToggleButton key={p.key} value={p.key} sx={{ px: 1.5 }}>{p.label}</ToggleButton>)}
         </ToggleButtonGroup>
         {data?.variants?.length > 1 && (
           <ToggleButtonGroup size="small" exclusive value={v?.id} onChange={(_, x) => x && setVariant(x)} aria-label="Report type">
-            {data.variants.map((x) => <ToggleButton key={x.id} value={x.id}>{x.label}</ToggleButton>)}
+            {data.variants.map((x) => <ToggleButton key={x.id} value={x.id} sx={{ px: 1.5 }}>{x.label}</ToggleButton>)}
           </ToggleButtonGroup>
         )}
+        <Tooltip title="Refresh preview">
+          <span>
+            <IconButton size="small" onClick={reload} disabled={loading} aria-label="Refresh preview"
+              sx={{ border: 1, borderColor: 'divider', borderRadius: 1 }}>
+              <Refresh fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
       </Box>
 
       {error && !data ? <InsightError message={error} onRetry={reload} /> : loading && !data ? <Loading label="Building preview…" /> : v && (
@@ -125,9 +130,6 @@ export default function DigestPreview({ botId, groupId, config, fmt, refreshKey,
               {lastSent ? `Last ${period} report sent ${fmt(lastSent)}.` : `No ${period} report has been sent yet.`}
               {' '}Covers the {data.period_days} day{data.period_days === 1 ? '' : 's'} up to now; times inside the report are UTC.
             </Typography>
-            <Alert severity="info" icon={false} sx={{ py: 0 }}>
-              Delivery history isn't stored per send — only the last-sent time above is recorded.
-            </Alert>
           </Stack>
         </Box>
       )}

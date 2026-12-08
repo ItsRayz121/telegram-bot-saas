@@ -3608,7 +3608,7 @@ def _run_official_scheduled_messages():
         log_ai_activity(
             "official", str(msg.telegram_group_id), "automation",
             f"Scheduled message sent: {msg.title or 'untitled'}",
-            detail=(msg.message_text or "")[:200],
+            detail=(msg.message_text or "")[:2000],
             source="scheduled_message", commit=False,
         )
 
@@ -3698,7 +3698,7 @@ def _run_official_scheduled_polls():
         log_ai_activity(
             "official", str(poll.telegram_group_id), "automation",
             "Scheduled poll sent",
-            detail=(poll.question or "")[:200],
+            detail=(poll.question or "")[:2000],
             source="scheduled_poll", commit=False,
         )
 
@@ -3813,7 +3813,7 @@ def _run_scheduled_messages():
         log_ai_activity(
             "custom", str(group.id), "automation",
             f"Scheduled message sent: {msg.title or 'untitled'}",
-            detail=(msg.message_text or "")[:200],
+            detail=(msg.message_text or "")[:2000],
             source="scheduled_message", commit=False,
         )
 
@@ -3912,7 +3912,7 @@ def _run_scheduled_polls():
         log_ai_activity(
             "custom", str(group.id), "automation",
             "Scheduled poll sent",
-            detail=(poll.question or "")[:200],
+            detail=(poll.question or "")[:2000],
             source="scheduled_poll", commit=False,
         )
 

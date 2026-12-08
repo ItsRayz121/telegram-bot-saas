@@ -129,9 +129,31 @@ def _count_since(query, since):
     return query.filter(AIActivity.created_at >= since).count()
 
 
+# Which logged sources actually called a model. Everything else in this log is
+# plain automation (scheduled sends, workflows, admin-written auto replies) that
+# runs without AI; the dashboard says so instead of implying AI was involved.
+AI_SOURCES = frozenset({"ai_automod", "ai_welcome", "ai_digest", "image_ai", "knowledge_base"})
+NON_AI_SOURCES = frozenset({
+    "scheduled_message", "scheduled_poll", "workflow", "raid_reminder", "forwarding", "auto_reply_triggers",
+})
+
+
+def ai_involved(source):
+    """True / False when the source is known, None when it isn't."""
+    if source in AI_SOURCES:
+        return True
+    if source in NON_AI_SOURCES:
+        return False
+    return None
+
+
 def activity_summary(scope: str, group_ref, page: int = 1, per_page: int = 50,
-                     category: str | None = None, status: str | None = None) -> dict:
-    """Return metrics + a paginated timeline for one group's AI activity."""
+                     category: str | None = None, status: str | None = None,
+                     days: int | None = None) -> dict:
+    """Return metrics + a paginated timeline for one group's AI activity.
+
+    `days` (1 / 7 / 30, None = everything) limits the timeline to that window.
+    """
     from .models import AIActivity
 
     now = datetime.utcnow()
@@ -157,14 +179,23 @@ def activity_summary(scope: str, group_ref, page: int = 1, per_page: int = 50,
         timeline_q = timeline_q.filter(AIActivity.category == category)
     if status and status in _VALID_STATUS:
         timeline_q = timeline_q.filter(AIActivity.status == status)
+    if days:
+        timeline_q = timeline_q.filter(AIActivity.created_at >= now - timedelta(days=days))
     timeline_q = timeline_q.order_by(AIActivity.created_at.desc())
     paginated = timeline_q.paginate(page=page, per_page=min(per_page, 100), error_out=False)
 
     return {
         "metrics": metrics,
         "by_category": by_category,
-        "events": [e.to_dict() for e in paginated.items],
+        "events": [{**e.to_dict(), "ai_involved": ai_involved(e.source)} for e in paginated.items],
+        "days": days,
         "total": paginated.total,
         "pages": paginated.pages,
         "page": page,
     }
+
+
+def parse_days(raw):
+    """'1' / '7' / '30' (or '1d' style) -> int; anything else (incl. 'all') -> None."""
+    raw = str(raw or "").lower().rstrip("d")
+    return int(raw) if raw in ("1", "7", "30", "90") else None

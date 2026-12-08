@@ -70,6 +70,11 @@ import BlockedWordPresets from '../components/BlockedWordPresets';
 import SettingsTransfer from '../components/SettingsTransfer';
 import { TELEGRAM_PACKS } from '../data/blockedWordPacks';
 
+const MEMBER_FILTER_LABEL = {
+  active: 'active in this period', new: 'joined in this period', left: 'left in this period',
+  banned: 'banned in this period', warned: 'holding active warnings',
+};
+
 function ProBadge() {
   return <Chip label="Pro" color="primary" size="small" sx={{ ml: 1, height: 18, fontSize: '0.6875rem', fontWeight: 600 }} />;
 }
@@ -306,7 +311,9 @@ function GroupSettingsInner() {
   const [members, setMembers] = useState([]);
   const [membersTotal, setMembersTotal] = useState(0);
   const [membersLoading, setMembersLoading] = useState(false);
-  const [membersWarnedOnly, setMembersWarnedOnly] = useState(false);
+  // Which Members stat tile filters the list: '' (everyone), active, new, left, banned or warned.
+  const [membersFilter, setMembersFilter] = useState('');
+  const membersWarnedOnly = membersFilter === 'warned';
   // Bumped after any moderation change so the server-side summaries refetch.
   const [insightsKey, setInsightsKey] = useState(0);
   const bumpInsights = useCallback(() => setInsightsKey((k) => k + 1), []);
@@ -456,9 +463,10 @@ function GroupSettingsInner() {
     const params = { sort_by: membersSort, sort_dir: 'desc' };
     if (membersSearch) params.q = membersSearch;
     if (membersTimeRange && membersTimeRange !== 'all') params.period = membersTimeRange;
-    if (membersWarnedOnly) params.has_active_warnings = 'true';
+    if (membersFilter === 'warned') params.has_active_warnings = 'true';
+    else if (membersFilter) params.status = membersFilter;
     return params;
-  }, [membersSearch, membersTimeRange, membersSort, membersWarnedOnly]);
+  }, [membersSearch, membersTimeRange, membersSort, membersFilter]);
 
   const fetchMembers = useCallback(async (page = 1) => {
     setMembersLoading(true);
@@ -496,14 +504,14 @@ function GroupSettingsInner() {
           !!m.is_verified, !!m.is_muted, !!m.wallet_address, m.wallet_address || '', m.joined_at || '',
         ]),
       );
-      toast.success(`Exported ${rows.length.toLocaleString()} member${rows.length === 1 ? '' : 's'}${membersWarnedOnly || membersSearch ? ' (filtered)' : ''}${truncated ? ' - capped at 20,000' : ''}`);
+      toast.success(`Exported ${rows.length.toLocaleString()} member${rows.length === 1 ? '' : 's'}${membersFilter || membersSearch ? ' (filtered)' : ''}${truncated ? ' - capped at 20,000' : ''}`);
     } catch {
       toast.error('Export failed - nothing was downloaded');
     } finally {
       setExporting('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [botId, groupId, memberQuery, membersTimeRange, membersWarnedOnly, membersSearch, exporting]);
+  }, [botId, groupId, memberQuery, membersTimeRange, membersFilter, membersSearch, exporting]);
 
   // Exports EVERY ranked member for the current period / filters (export=1 lifts the
   // 100-row cap on screen; the backend stops at 20,000).
@@ -2853,11 +2861,11 @@ function GroupSettingsInner() {
         {cat === 'analytics' && subTab === 0 && (
           <>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1.5 }}>
-              <Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                 <Typography variant="h6" fontWeight={600} component="h2">Members</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  Summary numbers cover the whole group for the selected period, not just this page.
-                </Typography>
+                <HelpTip kind="info" title="Members">
+                  The numbers cover the whole group for the selected period, not just this page. Tap a number to list those members below.
+                </HelpTip>
               </Box>
               <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                 <Button size="small" variant="outlined" startIcon={<People fontSize="small" />}
@@ -2867,16 +2875,15 @@ function GroupSettingsInner() {
                 <Button size="small" variant="outlined"
                   startIcon={exporting === 'members' ? <CircularProgress size={14} /> : <FileDownload fontSize="small" />}
                   onClick={exportMembersCSV} disabled={!membersTotal || !!exporting}>
-                  {exporting === 'members' ? 'Exporting…' : `Export ${membersWarnedOnly || membersSearch ? 'filtered' : 'all'} (${membersTotal.toLocaleString()})`}
+                  {exporting === 'members' ? 'Exporting…' : `Export ${membersFilter || membersSearch ? 'filtered' : 'all'} (${membersTotal.toLocaleString()})`}
                 </Button>
               </Box>
             </Box>
 
             <MembersOverview
-              botId={botId} groupId={groupId} isOfficial={isOfficial} period={membersTimeRange}
-              warnedOnly={membersWarnedOnly} refreshKey={insightsKey}
-              onPickPeriod={(k) => { setMembersTimeRange(k); setMembersPage(1); }}
-              onToggleWarned={() => { setMembersWarnedOnly((v) => !v); setMembersPage(1); }}
+              botId={botId} groupId={groupId} period={membersTimeRange}
+              filter={membersFilter} refreshKey={insightsKey}
+              onPickFilter={(f) => { setMembersFilter((cur) => (cur === f ? '' : f)); setMembersPage(1); }}
             />
 
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1.5, alignItems: 'center' }} role="group" aria-label="Member period">
@@ -2896,7 +2903,7 @@ function GroupSettingsInner() {
               <Chip
                 label="Active warnings only" size="small" clickable aria-pressed={membersWarnedOnly}
                 variant={membersWarnedOnly ? 'filled' : 'outlined'} color={membersWarnedOnly ? 'warning' : 'default'}
-                onClick={() => { setMembersWarnedOnly((v) => !v); setMembersPage(1); }}
+                onClick={() => { setMembersFilter((cur) => (cur === 'warned' ? '' : 'warned')); setMembersPage(1); }}
               />
             </Box>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
@@ -2919,7 +2926,13 @@ function GroupSettingsInner() {
             </Box>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }} aria-live="polite">
               {membersTotal.toLocaleString()} member{membersTotal === 1 ? '' : 's'} match{membersTotal === 1 ? 'es' : ''}
-              {membersWarnedOnly ? ' · holding active warnings' : ''}{membersSearch ? ` · “${membersSearch}”` : ''}
+              {membersFilter ? ` · ${MEMBER_FILTER_LABEL[membersFilter]}` : ''}{membersSearch ? ` · “${membersSearch}”` : ''}
+              {membersFilter && (
+                <Button size="small" sx={{ ml: 1, minWidth: 0, p: 0, verticalAlign: 'baseline', fontSize: 'inherit' }}
+                  onClick={() => { setMembersFilter(''); setMembersPage(1); }}>
+                  Clear
+                </Button>
+              )}
             </Typography>
             <MembersTable
               members={members} loading={membersLoading} period={membersTimeRange} isOfficial={isOfficial}
@@ -3366,13 +3379,12 @@ function GroupSettingsInner() {
                 botId={botId} groupId={groupId} config={digestConfig} fmt={fmtTs} refreshKey={insightsKey}
                 botLabel={isOfficial ? 'Telegizer' : (groupData?.bot_username ? `@${groupData.bot_username}` : 'Your bot')}
               />
-              <CollapsibleCard id="tg.analytics.report_digest" status={['daily', 'weekly', 'monthly'].filter((k) => digestConfig[k]).length} title="Telegram report digest" sx={{ mb: 2 }}>
-                  <Typography variant="body2" color="text.secondary" mb={3}>
-                    Automatically send a summary report to this Telegram group on your chosen schedule.
-                    The report includes spam removed, members warned/banned, scheduled posts sent, polls created, and growth stats.
-                  </Typography>
-
-                  <Grid container spacing={2} mb={3}>
+              <CollapsibleCard
+                id="tg.analytics.report_digest" status={['daily', 'weekly', 'monthly'].filter((k) => digestConfig[k]).length}
+                title="Telegram report digest" helpKind="info" sx={{ mb: 2 }}
+                help="Sends a summary report to this group on the schedule you pick: spam removed, members warned or banned, scheduled posts sent, polls created and growth."
+              >
+                  <Grid container spacing={1.5} mb={2}>
                     {[
                       { key: 'daily',   label: 'Daily Report',   desc: 'Sent every ~24 hours' },
                       { key: 'weekly',  label: 'Weekly Report',  desc: 'Sent every ~7 days' },
@@ -3382,7 +3394,7 @@ function GroupSettingsInner() {
                         <Card
                           variant="outlined"
                           sx={{
-                            p: 2,
+                            px: 1.5, py: 1,
                             borderColor: digestConfig[key] ? 'primary.main' : 'divider',
                             bgcolor: digestConfig[key] ? 'rgba(74,159,245,0.05)' : 'transparent',
                             cursor: 'pointer',
@@ -3425,11 +3437,10 @@ function GroupSettingsInner() {
               </CollapsibleCard>
 
               {/* Digest Recipients — shown for both official-bot and custom-bot groups */}
-              <CollapsibleCard id="tg.analytics.report_recipients" title="Report recipients" sx={{ mb: 2 }}>
-                    <Typography variant="body2" color="text.secondary" mb={2}>
-                      Choose who receives the digest report. Recipients marked with a warning have not yet started @telegizer_bot and cannot receive private DMs.
-                    </Typography>
-
+              <CollapsibleCard
+                id="tg.analytics.report_recipients" title="Report recipients" helpKind="info" sx={{ mb: 2 }}
+                help="Choose who gets the report. Private DMs only reach people who have opened @telegizer_bot and pressed Start; anyone marked “Must start bot” hasn't yet."
+              >
                     <FormControlLabel
                       control={<Switch checked={!!(digestConfig.recipients?.send_to_group ?? true)}
                         onChange={(e) => setDigestConfig(prev => ({
@@ -3447,7 +3458,7 @@ function GroupSettingsInner() {
                           ...prev,
                           recipients: { ...(prev.recipients || {}), group_topic_id: e.target.value ? parseInt(e.target.value) : null },
                         }))}
-                        helperText="Send to a specific forum topic thread inside the group" />
+                        helperText="For forum groups: the topic thread to post in" />
                     )}
 
                     <Divider sx={{ my: 2 }} />
@@ -3458,15 +3469,12 @@ function GroupSettingsInner() {
                           ...prev,
                           recipients: { ...(prev.recipients || {}), owner_dm: e.target.checked },
                         }))} />}
-                      label="Send private DM to account owner (must have started @telegizer_bot)"
+                      label="DM the account owner"
                     />
 
                     <Divider sx={{ my: 2 }} />
 
-                    <Typography variant="subtitle2" fontWeight={600} mb={1}>Send private DM to selected admins</Typography>
-                    <Typography variant="caption" color="text.secondary" display="block" mb={1.5}>
-                      Only admins who have started @telegizer_bot can receive DMs.
-                    </Typography>
+                    <Typography variant="subtitle2" fontWeight={600} mb={1}>DM selected admins</Typography>
 
                     {adminsLoading ? (
                       <CircularProgress size={20} />

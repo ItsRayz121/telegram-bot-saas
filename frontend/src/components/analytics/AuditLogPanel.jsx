@@ -202,12 +202,12 @@ export default function AuditLogPanel({
               Showing the most recent {s.row_cap.toLocaleString()} matching actions. Choose a shorter period for exact totals.
             </Alert>
           )}
-          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' }, mb: 2 }}>
-            <Panel title="Actions over time" sx={{ mb: 0 }}>
+          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' }, alignItems: 'start', mb: 2 }}>
+            <Panel collapseId="analytics.audit.over_time" title="Actions over time" subtitle="Moderation actions per day in the selected period" sx={{ mb: 0 }}>
               <TrendChart series={s?.series || []} keys={[{ key: 'count', label: 'Actions', color: '#e2a336' }]} height={150}
                 emptyText={summary.loading && !s ? 'Loading…' : 'No actions in this period.'} />
             </Panel>
-            <Panel title="Rules and reasons involved" subtitle="Select one to search for it" sx={{ mb: 0 }}>
+            <Panel collapseId="analytics.audit.rules" title="Rules and reasons involved" subtitle="Select one to search the log for it" sx={{ mb: 0 }}>
               <BreakdownBars rows={s?.top_rules || []} onPick={(label) => { setPage(1); onSearch(label); }} activeLabel={search} color="warning.main" />
             </Panel>
           </Box>
@@ -243,12 +243,12 @@ export default function AuditLogPanel({
       {mode === 'events' ? children : (
         grouped.error && !grouped.data ? <InsightError message={grouped.error} onRetry={grouped.reload} /> :
         grouped.loading && !grouped.data ? <Loading label="Grouping events…" /> :
-        !grouped.data || grouped.data.groups.length === 0 ? (
+        !grouped.data?.groups?.length ? (
           <EmptyNote>{repeatedOnly ? 'No member has repeated actions in this period.' : 'No moderation actions match these filters.'}</EmptyNote>
         ) : (
           <>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }} aria-live="polite">
-              {grouped.data.total_groups.toLocaleString()} group{grouped.data.total_groups === 1 ? '' : 's'} covering {grouped.data.total_events.toLocaleString()} event{grouped.data.total_events === 1 ? '' : 's'}
+              {Number(grouped.data.total_groups || 0).toLocaleString()} group{grouped.data.total_groups === 1 ? '' : 's'} covering {Number(grouped.data.total_events || 0).toLocaleString()} event{grouped.data.total_events === 1 ? '' : 's'}
               {' '}· grouped by member, action and reason/rule
             </Typography>
             <Stack spacing={1.25} aria-busy={grouped.loading}>

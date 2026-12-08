@@ -19,6 +19,40 @@ const OUTCOME = {
 };
 const CATEGORIES = ['moderation', 'knowledge', 'engagement', 'automation', 'analytics'];
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// Time-range tiles: they show the count and filter the feed, chart and outcome tiles.
+const RANGES = [
+  { key: '1', label: 'Today', metric: 'today', hint: 'Last 24 hours' },
+  { key: '7', label: 'This week', metric: 'week', hint: 'Last 7 days' },
+  { key: '30', label: 'This month', metric: 'month', hint: 'Last 30 days' },
+  { key: 'all', label: 'All recorded', metric: 'total', hint: 'Since logging began' },
+];
+const RANGE_TEXT = { 1: 'last 24 hours', 7: 'last 7 days', 30: 'last 30 days', all: 'all time' };
+
+// "🚨 DAILY SECURITY REMINDER" -> "Daily security reminder": no leading emoji, no shouting.
+function tidy(text) {
+  let t = String(text || '').replace(/^[^\p{L}\p{N}"'(]+/u, '').trim();
+  const letters = t.replace(/[^\p{L}]/gu, '');
+  if (letters.length > 3 && letters === letters.toUpperCase()) t = t.charAt(0) + t.slice(1).toLowerCase();
+  return t;
+}
+
+/**
+ * One readable line per event. Logged actions look like "Scheduled message sent: <title>";
+ * the part before the colon becomes the title and the rest the subject.
+ */
+export function describeEvent(e) {
+  const action = String(e?.action || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
+  const i = action.indexOf(': ');
+  const title = i > 0 ? action.slice(0, i) : action;
+  const subject = i > 0 ? tidy(action.slice(i + 2)) : '';
+  return { title: title || 'AI action', subject: subject && subject !== 'untitled' ? subject : '' };
+}
+
+function AiChip({ involved }) {
+  if (involved === true) return <Chip size="small" color="secondary" variant="outlined" label="AI" />;
+  if (involved === false) return <Chip size="small" variant="outlined" label="No AI" />;
+  return null;
+}
 
 function OutcomeChip({ status }) {
   const o = OUTCOME[status] || { label: status || 'Unknown', color: 'default' };
@@ -66,16 +100,21 @@ function InspectDialog({ event: e, botId, groupId, fmt, onClose, onSaved }) {
 
   return (
     <Dialog open onClose={() => !saving && onClose()} maxWidth="sm" fullWidth aria-labelledby="ai-inspect-title">
-      <DialogTitle id="ai-inspect-title">{e.action}</DialogTitle>
+      <DialogTitle id="ai-inspect-title">{describeEvent(e).title}</DialogTitle>
       <DialogContent dividers>
         <Stack direction="row" spacing={1} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
           <OutcomeChip status={e.status} />
           <Chip size="small" variant="outlined" label={cap(e.category)} />
           {e.source && <Chip size="small" variant="outlined" label={`Source: ${e.source.replace(/_/g, ' ')}`} />}
         </Stack>
+        <Field label="AI involved">
+          {e.ai_involved === true ? 'Yes - an AI model produced or judged this.'
+            : e.ai_involved === false ? 'No - this ran from your settings without AI.' : null}
+        </Field>
         <Field label="When">{fmt(e.created_at)}</Field>
+        <Field label="Name">{describeEvent(e).subject}</Field>
         <Field label="About">{e.target}</Field>
-        <Field label={isKnowledge ? 'Original question' : 'Input / reason'}>{e.detail}</Field>
+        <Field label={isKnowledge ? 'Original question' : e.category === 'automation' ? 'Full text' : 'Input / reason'}>{e.detail}</Field>
         <Field label="Original message">{meta.message}</Field>
         <Field label={isKnowledge ? 'Answer given' : 'Result'}>{meta.answer}</Field>
         {meta.reason && meta.reason !== e.detail && <Field label="Reason recorded">{meta.reason}</Field>}
@@ -125,59 +164,66 @@ function InspectDialog({ event: e, botId, groupId, fmt, onClose, onSaved }) {
 export default function AIActivityPanel({ botId, groupId, fmt, refreshKey }) {
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState('');
+  const [range, setRange] = useState('all');
   const [page, setPage] = useState(1);
   const [feed, setFeed] = useState({ data: null, loading: true, error: null });
   const [inspect, setInspect] = useState(null);
   const [rk, setRk] = useState(0);
-  const overview = useInsight(botId, groupId, 'ai-overview', { days: 30, _r: `${refreshKey}-${rk}` });
+  const overview = useInsight(botId, groupId, 'ai-overview', { days: range, _r: `${refreshKey}-${rk}` });
 
   const load = useCallback(async () => {
     setFeed((f) => ({ ...f, loading: true, error: null }));
     try {
       const r = await settings.getAIActivity(botId, groupId, {
         page, category: category || undefined, status: status || undefined,
+        days: range === 'all' ? undefined : range,
       });
       setFeed({ data: r.data, loading: false, error: null });
     } catch (e) {
       setFeed((f) => ({ data: f.data, loading: false, error: e?.response?.data?.error || 'Could not load AI activity' }));
     }
-  }, [botId, groupId, page, category, status]);
+  }, [botId, groupId, page, category, status, range]);
   useEffect(() => { load(); }, [load, refreshKey, rk]);
 
   const o = overview.data;
   const m = feed.data?.metrics || {};
   const catRows = CATEGORIES.map((c) => ({ label: cap(c), count: o?.by_category?.[c] || 0, key: c }));
   const setFilter = (fn) => (v) => { setPage(1); fn(v); };
+  const rangeText = RANGE_TEXT[range];
 
   return (
     <>
       {overview.error && !o ? <InsightError message={overview.error} onRetry={overview.reload} /> : (
         <>
           <StatGrid min={130}>
-            <StatTile label="AI actions today" value={feed.data ? m.today : undefined} loading={!feed.data && feed.loading} hint="Last 24 hours" />
-            <StatTile label="This week" value={feed.data ? m.week : undefined} loading={!feed.data && feed.loading} hint="Last 7 days" />
-            <StatTile label="This month" value={feed.data ? m.month : undefined} loading={!feed.data && feed.loading} hint="Last 30 days" />
-            <StatTile label="All recorded" value={feed.data ? m.total : undefined} loading={!feed.data && feed.loading} hint="Since logging began" />
-          </StatGrid>
-          <StatGrid min={130}>
-            {Object.entries(OUTCOME).map(([k, v]) => (
-              <StatTile key={k} label={`${v.label} · 30 days`} value={o?.by_status?.[k]} loading={overview.loading && !o}
-                tone={k === 'failed' && o?.by_status?.failed ? 'error.main' : undefined}
-                selected={status === k} onClick={() => setFilter(setStatus)(status === k ? '' : k)}
-                hint={status === k ? 'Filtering the feed' : 'Select to filter the feed'} />
+            {RANGES.map((r) => (
+              <StatTile key={r.key} label={r.label} value={feed.data ? m[r.metric] : undefined}
+                loading={!feed.data && feed.loading} selected={range === r.key}
+                hint={range === r.key ? `${r.hint} · showing` : r.hint}
+                onClick={() => setFilter(setRange)(r.key)} />
             ))}
           </StatGrid>
-          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' }, mb: 2 }}>
-            <Panel title="AI activity over time" subtitle="All outcomes · last 30 days" sx={{ mb: 0 }}>
+          <StatGrid min={100}>
+            {Object.entries(OUTCOME).map(([k, v]) => (
+              <StatTile key={k} label={v.label} value={o?.by_status?.[k]} loading={overview.loading && !o}
+                tone={k === 'failed' && o?.by_status?.failed ? 'error.main' : undefined}
+                selected={status === k} onClick={() => setFilter(setStatus)(status === k ? '' : k)}
+                hint={status === k ? `${cap(rangeText)} · filtering` : cap(rangeText)} />
+            ))}
+          </StatGrid>
+          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' }, alignItems: 'start', mb: 2 }}>
+            <Panel collapseId="analytics.ai.over_time" title="AI activity over time"
+              subtitle={`Every logged action, any outcome · ${range === 'all' ? 'last 90 days' : rangeText}`} sx={{ mb: 0 }}>
               <TrendChart series={o?.series || []} keys={[{ key: 'count', label: 'AI actions', color: '#4fb3a5' }]} height={150}
-                emptyText={overview.loading && !o ? 'Loading…' : 'No AI activity in the last 30 days.'} />
+                emptyText={overview.loading && !o ? 'Loading…' : 'No AI activity in this period.'} />
             </Panel>
-            <Panel title="By category" subtitle="Last 30 days · select to filter the feed" sx={{ mb: 0 }}>
+            <Panel collapseId="analytics.ai.by_category" title="By category"
+              subtitle={`${cap(rangeText)} · select a category to filter the list`} sx={{ mb: 0 }}>
               <BreakdownBars rows={catRows} activeLabel={category ? cap(category) : undefined} color="secondary.main"
                 onPick={(label) => { const c = label.toLowerCase(); setFilter(setCategory)(category === c ? '' : c); }} />
               {o && (o.feedback.good > 0 || o.feedback.bad > 0) && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
-                  Admin feedback: {o.feedback.good} 👍 · {o.feedback.bad} 👎
+                  Admin feedback: {o.feedback.good} good · {o.feedback.bad} needs work
                 </Typography>
               )}
             </Panel>
@@ -198,7 +244,7 @@ export default function AIActivityPanel({ botId, groupId, fmt, refreshKey }) {
           feed.loading && !feed.data ? <Loading label="Loading activity…" /> :
           !feed.data?.events?.length ? (
             <EmptyNote>
-              {category || status ? 'No AI activity matches these filters.'
+              {category || status || range !== 'all' ? 'No AI activity matches these filters.'
                 : 'No AI activity recorded yet. As the bot moderates, answers questions and runs automations, those actions appear here.'}
             </EmptyNote>
           ) : (
@@ -217,14 +263,20 @@ export default function AIActivityPanel({ botId, groupId, fmt, refreshKey }) {
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {feed.data.events.map((e) => (
+                    {feed.data.events.map((e) => {
+                      const { title, subject } = describeEvent(e);
+                      const second = [subject, e.target].filter(Boolean).join(' · ');
+                      return (
                       <TableRow key={e.id} hover>
                         <TableCell>
-                          <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: 'anywhere' }} title={e.action}>{e.action}</Typography>
-                          {(e.target || e.detail) && (
-                            <Typography variant="caption" color="text.secondary" title={e.detail || ''}
-                              sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
-                              {[e.target, e.detail].filter(Boolean).join(' · ')}
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                            <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
+                            <AiChip involved={e.ai_involved} />
+                          </Box>
+                          {second && (
+                            <Typography variant="caption" color="text.secondary" title={second}
+                              sx={{ display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
+                              {second}
                             </Typography>
                           )}
                           <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'block', md: 'none' } }}>{fmt(e.created_at)}</Typography>
@@ -236,10 +288,11 @@ export default function AIActivityPanel({ botId, groupId, fmt, refreshKey }) {
                         <TableCell><OutcomeChip status={e.status} /></TableCell>
                         <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, whiteSpace: 'nowrap' }}>{fmt(e.created_at)}</TableCell>
                         <TableCell align="right">
-                          <Button size="small" onClick={() => setInspect(e)} aria-label={`Inspect: ${e.action}`}>Inspect</Button>
+                          <Button size="small" onClick={() => setInspect(e)} aria-label={`Inspect: ${title}`}>Inspect</Button>
                         </TableCell>
                       </TableRow>
-                    ))}
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </TableContainer>

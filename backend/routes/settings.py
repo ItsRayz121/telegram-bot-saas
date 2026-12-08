@@ -585,6 +585,9 @@ def get_members(bot_id, group_id):
         _sc = _GS("custom", group)
         if (request.args.get("has_active_warnings") or "").lower() == "true":
             query = query.filter(Member.telegram_user_id.in_(warned_user_ids_query(_sc).scalar_subquery()))
+        # Members stat tiles (Active / New / Left / Banned) filter the list too.
+        from ..analytics_insights import filter_members_by_status
+        query = filter_members_by_status(_sc, query, (request.args.get("status") or "").lower(), period)
 
         _sort_map = {
             "xp": Member.xp, "level": Member.level, "first_name": Member.first_name,
@@ -700,11 +703,12 @@ def get_custom_ai_activity(bot_id, group_id):
         bot, group, err = _get_bot_and_group(user, bot_id, group_id)
         if err:
             return err
-        from ..ai_activity import activity_summary
+        from ..ai_activity import activity_summary, parse_days as parse_activity_days
         page = request.args.get("page", 1, type=int)
         category = request.args.get("category") or None
         status = request.args.get("status") or None
-        return jsonify(activity_summary("custom", group.id, page=page, category=category, status=status))
+        return jsonify(activity_summary("custom", group.id, page=page, category=category, status=status,
+                                    days=parse_activity_days(request.args.get("days"))))
     except Exception as e:
         logger.error(f"get_custom_ai_activity error: {e}", exc_info=True)
         return jsonify({"error": str(e)}), 500

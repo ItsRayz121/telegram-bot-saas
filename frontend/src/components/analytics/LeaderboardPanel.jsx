@@ -8,6 +8,7 @@ import {
   EmptyNote, Loading, MemberLink, Panel, PeriodChips, ProfileButton, TableCols, fixedTableSx, memberProfilePath,
 } from './shared';
 import { copyWallet, shortWallet } from './MembersTable';
+import Podium, { MEDAL } from './Podium';
 
 const PERIODS = [
   { key: 'all', label: 'All time' },
@@ -22,19 +23,6 @@ const SCOPE_TEXT = {
   '7d': 'XP earned in the last 7 days',
   '1d': 'XP earned in the last 24 hours',
 };
-const MEDAL = ['#f5c542', '#b8c2cc', '#cd7f32'];
-
-function RankBadge({ rank }) {
-  return (
-    <Box aria-label={`Rank ${rank}`} sx={{
-      width: 26, height: 26, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center',
-      bgcolor: MEDAL[rank - 1], color: '#131416', fontWeight: 700, fontSize: '0.8rem',
-    }}
-    >
-      {rank}
-    </Box>
-  );
-}
 
 export default function LeaderboardPanel({
   members: allMembers, loading, period, onPeriod, walletOnly, onWalletOnly, search, onSearch,
@@ -89,39 +77,27 @@ export default function LeaderboardPanel({
         </EmptyNote>
       ) : (
         <>
-          {/* Top three */}
-          <Box
-            component="ol" aria-label={filtered ? 'Top matches' : 'Top contributors'}
-            sx={{ listStyle: 'none', p: 0, m: 0, mb: 2, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' } }}
-          >
-            {top.map((m, i) => {
+          {/* Podium: #1 in the middle and raised, #2 on the left, #3 on the right. */}
+          <Podium
+            label={filtered ? 'Top matches' : 'Top contributors'}
+            entries={top.map((m, i) => {
               const next = members[i + 1];
               const gap = next ? xpOf(m) - xpOf(next) : null;
-              return (
-                <Paper component="li" key={m.id} variant="outlined" sx={{ p: 1.5, borderColor: i === 0 ? MEDAL[0] : 'divider' }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-                    <RankBadge rank={i + 1} />
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <MemberLink member={{ ...m, name: m.first_name }} profile={profile(m)} size={32}
-                        secondary={m.username ? `@${m.username}` : undefined} />
-                    </Box>
-                    <Typography fontWeight={700} color="primary.main" sx={{ whiteSpace: 'nowrap' }}>
-                      {xpOf(m).toLocaleString()}
-                      <Typography component="span" variant="caption" color="text.secondary"> XP</Typography>
-                    </Typography>
-                    {actions(m)}
-                  </Box>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75, pl: 4.75 }}>
-                    {[
-                      `Level ${m.level}`,
-                      showWeek && m.xp_week_ledger !== undefined ? `+${m.xp_week_ledger.toLocaleString()} this week` : null,
-                      gap === null ? null : gap === 0 ? 'tied with next' : `${gap.toLocaleString()} ahead of #${i + 2}`,
-                    ].filter(Boolean).join(' · ')}
-                  </Typography>
-                </Paper>
-              );
+              return {
+                key: m.id,
+                name: m.first_name || (m.username ? `@${m.username}` : `ID ${m.telegram_user_id}`),
+                xp: xpOf(m),
+                profile: profile(m),
+                removed: m.removed,
+                action: actions(m),
+                detail: [
+                  `Level ${m.level}`,
+                  showWeek && m.xp_week_ledger !== undefined ? `+${m.xp_week_ledger.toLocaleString()} this week` : null,
+                  gap === null ? null : gap === 0 ? 'tied with next' : `${gap.toLocaleString()} ahead`,
+                ].filter(Boolean).join(' · '),
+              };
             })}
-          </Box>
+          />
           {filtered && (
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
               Ranks below are positions within the filtered results, not within the whole group.

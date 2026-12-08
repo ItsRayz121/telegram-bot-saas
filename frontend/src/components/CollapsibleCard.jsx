@@ -25,6 +25,7 @@ import StatusChip from './StatusChip';
  *               a count of rules on, or a short string. Visible while collapsed.
  *   help        optional explanation behind a "?" next to the title. Use it
  *               instead of a paragraph of instructions inside the card.
+ *   helpKind    'help' (?) or 'info' (i) icon for that explanation.
  *   defaultOpen start expanded the very first time (default: false = closed)
  *   sx          forwarded to the Accordion
  *   children    the card body (shown when expanded)
@@ -35,6 +36,7 @@ export default function CollapsibleCard({
   badge = null,
   icon = null,
   help = null,
+  helpKind = 'help',
   status = null,
   action = null,
   defaultOpen = false,
@@ -77,7 +79,7 @@ export default function CollapsibleCard({
           ) : (
             title
           )}
-          {help && <HelpTip title={typeof title === 'string' ? title : undefined}>{help}</HelpTip>}
+          {help && <HelpTip kind={helpKind} title={typeof title === 'string' ? title : undefined}>{help}</HelpTip>}
           <StatusChip status={status} />
           {badge}
           {action && (

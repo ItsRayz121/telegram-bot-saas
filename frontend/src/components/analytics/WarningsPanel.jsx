@@ -19,15 +19,16 @@ const PERIODS = [
 ];
 
 /** Plain-language description of the group's EXISTING escalation setup (read-only). */
-export function describeEscalation(e) {
+/** The escalation policy as separate steps ("5 → banned 1d"), so each step can stay on one line. */
+export function escalationParts(e) {
   if (!e) return null;
   // `steps` is the one policy the bots run (backend warning_policy.effective_steps).
   if (Array.isArray(e.steps)) {
-    if (!e.steps.length) return 'No automatic action';
+    if (!e.steps.length) return ['No automatic action'];
     return e.steps.map((st) => {
       const w = st.time_window_hours;
       return `${st.at_warning} → ${st.label}${w ? ` (within ${w >= 24 && w % 24 === 0 ? `${w / 24}d` : `${w}h`})` : ''}`;
-    }).join(' · ');
+    });
   }
   const parts = [];
   if (e.single_threshold?.enabled && e.single_threshold.threshold) {
@@ -35,12 +36,17 @@ export function describeEscalation(e) {
     parts.push(`${e.single_threshold.action || 'action'} at ${e.single_threshold.threshold} warnings${w ? ` within ${w}h` : ''}`);
   }
   if (e.ladder_enabled && e.ladder_steps?.length) {
-    parts.push(`escalation ladder: ${[...e.ladder_steps].sort((a, b) => (a.at_warning || 0) - (b.at_warning || 0))
-      .map((s) => `${s.action || 'action'} at ${s.at_warning}`).join(' → ')}`);
+    parts.push(...[...e.ladder_steps].sort((a, b) => (a.at_warning || 0) - (b.at_warning || 0))
+      .map((s) => `${s.action || 'action'} at ${s.at_warning}`));
   } else if (!e.ladder_enabled && e.max_warnings) {
     parts.push(`${e.warning_action || 'action'} at ${e.max_warnings} warnings`);
   }
-  return parts.length ? parts.join(' · ') : 'No automatic escalation configured';
+  return parts.length ? parts : ['No automatic escalation configured'];
+}
+
+export function describeEscalation(e) {
+  const parts = escalationParts(e);
+  return parts ? parts.join(' · ') : null;
 }
 
 function MemberHistory({ botId, groupId, userId, isViewer, onChanged, fmt }) {
@@ -151,7 +157,7 @@ export default function WarningsPanel({
     search: search.trim() || undefined, min_count: multiOnly ? 2 : 1, page, per_page: 20, _r: refreshKey,
   }, mode === 'members');
   const s = summary.data;
-  const rule = describeEscalation(s?.escalation);
+  const rule = escalationParts(s?.escalation);
 
   return (
     <>
@@ -170,16 +176,24 @@ export default function WarningsPanel({
               hint={s ? `${s.issued_members_in_period} member${s.issued_members_in_period === 1 ? '' : 's'}${s.removed_in_period != null ? ` · ${s.removed_in_period} since removed` : ' · removed ones are not kept'}` : undefined} />
           </StatGrid>
           {rule && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2, px: 1.5, py: 1, border: 1, borderColor: 'divider', borderRadius: 2 }}>
-              <Typography variant="body2" fontWeight={600}>Escalation</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0 }}>{rule}</Typography>
-              <HelpTip title="Escalation">
+            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, mb: 2, px: 1.5, py: 1, border: 1, borderColor: 'divider', borderRadius: 2 }}>
+              <Typography variant="body2" fontWeight={600} sx={{ lineHeight: '24px' }}>Escalation</Typography>
+              <HelpTip title="Escalation" kind="info">
                 Warnings at which the bot acts, set in Moderation › Behavior › Warning escalation. This page only shows it.
               </HelpTip>
+              {/* Each step stays whole; steps wrap as units instead of breaking mid-phrase. */}
+              <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.5 }}>
+                {rule.map((part) => (
+                  <Typography key={part} variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', lineHeight: '24px' }}>
+                    {part}
+                  </Typography>
+                ))}
+              </Box>
             </Box>
           )}
-          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' }, mb: 2 }}>
+          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' }, alignItems: 'start', mb: 2 }}>
             <Panel
+              collapseId="analytics.warnings.over_time"
               title="Warnings issued over time"
               subtitle="Warnings issued in the selected period, including ones later removed (history, not the current total)"
               action={<PeriodChips value={period} options={PERIODS} onChange={setPeriod} ariaLabel="Warning history period" />}
@@ -188,7 +202,7 @@ export default function WarningsPanel({
               <TrendChart series={s?.series || []} keys={[{ key: 'count', label: 'Warnings issued', color: '#e2a336' }]} height={150}
                 emptyText={summary.loading && !s ? 'Loading…' : 'No warnings were issued in this period.'} />
             </Panel>
-            <Panel title="Why members are warned" subtitle="Active warnings by reason" sx={{ mb: 0 }}>
+            <Panel collapseId="analytics.warnings.reasons" title="Why members are warned" subtitle="Active warnings by reason" sx={{ mb: 0 }}>
               <BreakdownBars rows={s?.by_reason || []} color="warning.main" />
               {s && (s.by_issuer.Automation || s.by_issuer.Moderator) ? (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
@@ -218,12 +232,12 @@ export default function WarningsPanel({
             InputProps={{ startAdornment: (<InputAdornment position="start"><Search fontSize="small" /></InputAdornment>) }} />
           {members.error && !members.data ? <InsightError message={members.error} onRetry={members.reload} /> :
             members.loading && !members.data ? <Loading label="Loading warned members…" /> :
-            !members.data || members.data.members.length === 0 ? (
+            !members.data?.members?.length ? (
               <EmptyNote>{multiOnly ? 'No member holds more than one active warning.' : search ? 'No warned members match your search.' : 'No active warnings in this group.'}</EmptyNote>
             ) : (
               <>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }} aria-live="polite">
-                  {members.data.total.toLocaleString()} member{members.data.total === 1 ? '' : 's'} with active warnings
+                  {Number(members.data.total || 0).toLocaleString()} member{members.data.total === 1 ? '' : 's'} with active warnings
                 </Typography>
                 <Stack spacing={1.25} aria-busy={members.loading}>
                   {members.data.members.map((m) => (

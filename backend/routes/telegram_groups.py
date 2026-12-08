@@ -966,11 +966,12 @@ def get_ai_activity(group_id):
     if not tg:
         return jsonify({"error": "Group not found"}), 404
 
-    from ..ai_activity import activity_summary
+    from ..ai_activity import activity_summary, parse_days as parse_activity_days
     page = request.args.get("page", 1, type=int)
     category = request.args.get("category") or None
     status = request.args.get("status") or None
-    return jsonify(activity_summary("official", group_id, page=page, category=category, status=status)), 200
+    return jsonify(activity_summary("official", group_id, page=page, category=category, status=status,
+                                    days=parse_activity_days(request.args.get("days")))), 200
 
 
 @tg_groups_bp.route("/<group_id>/ai-activity/<int:activity_id>/feedback", methods=["POST"])
@@ -2206,6 +2207,9 @@ def list_official_members(group_id):
     _sc = _GS("official", tg)
     if (request.args.get("has_active_warnings") or "").lower() == "true":
         query = query.filter(OfficialMember.telegram_user_id.in_(warned_user_ids_query(_sc).scalar_subquery()))
+    # Members stat tiles (Active / New / Left / Banned) filter the list too.
+    from ..analytics_insights import filter_members_by_status
+    query = filter_members_by_status(_sc, query, (request.args.get("status") or "").lower(), period)
 
     total = query.count()
 

@@ -274,3 +274,41 @@ def test_member_list_warning_filter_matches_records(env):
     assert d["total"] == 4 and {m["telegram_user_id"]: m["active_warnings"] for m in d["members"]}["4"] == 0
     code, d = get(client, hdr, f"/api/bots/{ids['bot']}/groups/{ids['cg']}/members?has_active_warnings=true")
     assert [m["telegram_user_id"] for m in d["members"]] == ["7"] and d["members"][0]["active_warnings"] == 2
+
+
+def test_member_list_status_filter_matches_the_summary_tiles(env):
+    client, hdr, _, ids, _ = env
+    base = "/api/telegram-groups/-100A/members?per_page=100&period=7d"
+    summary = get(client, hdr, "/api/telegram-groups/-100A/insights/members?period=7d")[1]
+    for status, key in (("new", "new_members"), ("active", "active_members"),
+                        ("left", "left_members"), ("banned", "banned_members")):
+        code, d = get(client, hdr, f"{base}&status={status}")
+        assert code == 200 and d["total"] == summary[key], status
+    code, d = get(client, hdr, f"{base}&status=banned")
+    assert [m["telegram_user_id"] for m in d["members"]] == ["2"]   # group B's ban never leaks in
+    code, d = get(client, hdr, f"{base}&status=new")
+    assert sorted(m["telegram_user_id"] for m in d["members"]) == ["1", "3", "4"]
+    code, d = get(client, hdr, f"{base}&status=bogus")
+    assert d["total"] == 4
+    code, d = get(client, hdr, f"/api/bots/{ids['bot']}/groups/{ids['cg']}/members?status=banned")
+    assert code == 200 and d["total"] == 0
+
+
+def test_ai_activity_time_range_and_ai_flag(env):
+    client, hdr, _, _, app = env
+    from backend.models import AIActivity
+    with app.app_context():
+        old = datetime.utcnow() - timedelta(days=10)
+        db.session.add(AIActivity(scope="official", group_ref="-100A", category="automation", status="ok",
+                                  action="Scheduled message sent: Daily", source="scheduled_message", created_at=old))
+        db.session.commit()
+    code, d = get(client, hdr, "/api/telegram-groups/-100A/ai-activity")
+    assert code == 200 and d["total"] == 5
+    flags = {e["source"]: e["ai_involved"] for e in d["events"]}
+    assert flags["scheduled_message"] is False and flags[None] is None
+    code, d = get(client, hdr, "/api/telegram-groups/-100A/ai-activity?days=7")
+    assert d["total"] == 4 and d["days"] == 7          # the 10-day-old send is outside the week
+    code, d = get(client, hdr, "/api/telegram-groups/-100A/ai-activity?days=all")
+    assert d["total"] == 5 and d["days"] is None
+    code, d = get(client, hdr, "/api/telegram-groups/-100A/insights/ai-overview?days=all")
+    assert code == 200 and d["total"] == 5 and len(d["series"]) == 90

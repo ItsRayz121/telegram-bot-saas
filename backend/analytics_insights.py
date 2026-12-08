@@ -707,7 +707,8 @@ def ai_overview(scope, group_ref, days=30):
     none is shown.
     """
     from .models import AIActivity as A
-    since = _utcnow() - timedelta(days=days)
+    # days=None means everything recorded; the trend then shows the last 90 days.
+    since = _utcnow() - timedelta(days=days or 36500)
     base = A.query.filter(A.scope == str(scope), A.group_ref == str(group_ref), A.created_at >= since)
     rows = base.with_entities(A.created_at, A.category, A.status).limit(MAX_ROWS).all()
     by_status = Counter(r[2] for r in rows)
@@ -725,7 +726,7 @@ def ai_overview(scope, group_ref, days=30):
         "by_category": dict(by_cat),
         "category_status": {c: dict(s) for c, s in cat_status.items()},
         "feedback": {"good": rated.get("good", 0), "bad": rated.get("bad", 0)},
-        "series": [{"date": d["date"], "count": d["count"]} for d in _daily([r[0] for r in rows], min(days, 90))],
+        "series": [{"date": d["date"], "count": d["count"]} for d in _daily([r[0] for r in rows], min(days or 90, 90))],
         "truncated": len(rows) >= MAX_ROWS,
     }
 
@@ -811,3 +812,40 @@ def annotate_removed(sc, members, dicts):
     for m, d in zip(members, dicts):
         d["removed"] = rm.get(str(m.telegram_user_id))
     return dicts
+
+
+MEMBER_STATUS_FILTERS = ("active", "new", "left", "banned")
+
+
+def filter_members_by_status(sc, query, status, period="all"):
+    """Narrow a members query to the people one Members stat tile counts.
+
+    Uses the same definitions as members_summary, so clicking a tile lists the
+    members behind its number: active = sent a message or earned XP in the
+    window, new = joined in the window, left = left on their own in the window,
+    banned = banned (manually or automatically) in the window. Unknown status ->
+    query unchanged.
+    """
+    from .models import db, XpEvent
+    if status not in MEMBER_STATUS_FILTERS:
+        return query
+    M = sc.member_model
+    days = PERIOD_DAYS.get(period)
+    cutoff = _utcnow() - timedelta(days=days) if days else None
+    if status == "active":
+        if cutoff is None:
+            return query.filter(db.or_(M.last_message_at.isnot(None), M.xp > 0))
+        xp_ids = (db.session.query(XpEvent.member_id)
+                  .filter(XpEvent.scope == sc.scope, XpEvent.amount > 0, XpEvent.created_at >= cutoff)
+                  .subquery())
+        return query.filter(db.or_(M.last_message_at >= cutoff, M.id.in_(db.select(xp_ids.c.member_id))))
+    if status == "new":
+        return query.filter(M.joined_at >= cutoff) if cutoff is not None else query
+    if status == "left":
+        q = query.filter(M.removed_at.isnot(None), M.removed_reason == "left")
+        return q.filter(M.removed_at >= cutoff) if cutoff is not None else q
+    # banned
+    events, _ = sc.audit_events(since=cutoff)
+    _ban = {"ban", "tempban", "auto_ban", "auto_tempban"}
+    ids = {e["user_id"] for e in events if e["user_id"] and (e["action"] in _ban or e.get("enforced") == "ban")}
+    return query.filter(M.telegram_user_id.in_(list(ids) or ["__none__"]))
