@@ -6,9 +6,11 @@ the shared GUILDIZER_BRIDGE_SECRET and sends the browser to /auth/discord?ticket
 The page posts the ticket here, and we:
 
 1. Verify it: signature, at most 2 minutes old, never used before.
-2. Find the account: the Telegizer account Guildizer already links this Discord
-   account to (`t`, set only when that link exists), else an account made earlier
-   with Continue with Discord (`users.discord_user_id`).
+2. Find the account: the Telegizer account Guildizer links this Discord account to
+   (`t`, set only while that link exists), else an account that was MADE with
+   Continue with Discord (`users.discord_user_id`, auth_provider "discord"). The
+   Guildizer link is the only way into any other account, so disconnecting Discord
+   really stops Discord sign-in from opening it.
 3. Otherwise make one, the same way Google sign-up does: 14-day Pro trial, referral
    code, signup IP/device limits. A verified Discord email becomes the account email
    unless another account already uses it: then we refuse rather than merge, because
@@ -150,7 +152,7 @@ def discord_signin():
     if linked is not None and str(linked).isdigit():
         user = db.session.get(User, int(linked))
     if user is None:
-        user = User.query.filter_by(discord_user_id=discord_id).first()
+        user = User.query.filter_by(discord_user_id=discord_id, auth_provider="discord").first()
 
     created, referral = False, None
     if user is None:
@@ -192,12 +194,18 @@ def discord_signin():
             aup_accepted_at=now,
         )
         db.session.add(user)
-        db.session.flush()
-        _finish_new_user(user, _s("ref"), ip_hash, device_hash)
-        referral = _approve_pending_referral(user) if email else None
-        created = True
-    elif not user.discord_user_id and not User.query.filter_by(discord_user_id=discord_id).first():
-        user.discord_user_id = discord_id
+        try:
+            db.session.flush()
+        except IntegrityError:
+            # Double click / two tabs made it first, or the Discord id is already taken.
+            db.session.rollback()
+            user = User.query.filter_by(discord_user_id=discord_id, auth_provider="discord").first()
+            if user is None:
+                return _refuse("Discord sign-in did not complete. Try again.", "DISCORD_RETRY", 409)
+        else:
+            _finish_new_user(user, _s("ref"), ip_hash, device_hash)
+            referral = _approve_pending_referral(user) if email else None
+            created = True
 
     if user.is_banned:
         db.session.rollback()
@@ -211,7 +219,7 @@ def discord_signin():
     except IntegrityError:
         # Double click / two tabs: the other request made the account first.
         db.session.rollback()
-        user = User.query.filter_by(discord_user_id=discord_id).first()
+        user = User.query.filter_by(discord_user_id=discord_id, auth_provider="discord").first()
         if user is None:
             return _refuse("Discord sign-in did not complete. Try again.", "DISCORD_RETRY", 409)
         created, referral = False, None

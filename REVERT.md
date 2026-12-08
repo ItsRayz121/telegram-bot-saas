@@ -4589,8 +4589,9 @@ git push origin main
 
 ### Safety properties (verified, not assumed)
 - Forged, expired (>120 s) or reused tickets are refused (`backend/tests/test_discord_signin.py`).
-- An existing account is entered only through a link Guildizer already holds (made with both logins)
-  or a previous Discord sign-in; never by matching email.
+- An existing account is entered only through a live Guildizer link (made with both logins) or
+  because it was made with Discord; never by matching email. Disconnecting Discord stops Discord
+  sign-in from opening an email/Google/Telegram account (`test_after_disconnecting_...`).
 - Only a Discord-**verified** email is passed on (`discord-board/backend/tests/test_discord_signin.py`).
 - The X-Guildizer-Account header can only pick a Discord account linked to the caller's own login
   (`test_account_link.py`).

@@ -112,7 +112,26 @@ def test_linked_account_from_guildizer_signs_in_that_account(app):
     r = signin(app.test_client(), ticket(discord_id="222", t=uid))
     assert r.status_code == 200 and r.get_json()["user"]["id"] == uid
     with app.app_context():
-        assert db.session.get(User, uid).discord_user_id == "222"
+        # Not remembered on Telegizer: the Guildizer link stays the only way in.
+        assert db.session.get(User, uid).discord_user_id is None
+
+
+def test_after_disconnecting_discord_signin_no_longer_opens_the_account(app):
+    uid = make_user(app, email="owner@example.com")
+    assert signin(app.test_client(), ticket(discord_id="222", t=uid)).status_code == 200
+    # Discord disconnected in Settings: Guildizer no longer puts `t` in the ticket.
+    r = signin(app.test_client(), ticket(discord_id="222", e="owner@example.com"))
+    assert r.status_code == 409 and r.get_json()["code"] == "DISCORD_EMAIL_EXISTS"
+    r = signin(app.test_client(), ticket(discord_id="222"))
+    assert r.status_code == 201 and r.get_json()["user"]["id"] != uid
+
+
+def test_a_non_discord_account_with_a_stale_discord_id_is_not_opened(app):
+    uid = make_user(app, email="old@example.com", discord_user_id="333")
+    r = signin(app.test_client(), ticket(discord_id="333"))
+    # Never opens the email account; the duplicate Discord id makes the new one fail safely.
+    assert r.status_code == 409 and r.get_json()["code"] == "DISCORD_RETRY"
+    assert "token" not in r.get_json()
 
 
 def test_existing_email_is_not_merged(app):
