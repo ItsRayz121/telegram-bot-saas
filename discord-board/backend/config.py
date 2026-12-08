@@ -65,6 +65,11 @@ class Config:
     # "Guildizer Admin Access Required"). Override only if the API host differs.
     TELEGIZER_API_URL = (os.getenv("TELEGIZER_API_URL") or "https://api.telegizer.com").rstrip("/")
 
+    # Shared with the Telegizer backend (same value on both services). Signs the
+    # "Continue with Discord" tickets and authenticates our server-to-server calls
+    # to Telegizer (DM card: name + referral stats). Empty = both are off.
+    BRIDGE_SECRET = os.getenv("GUILDIZER_BRIDGE_SECRET", "")
+
     # Fernet key for encrypting custom-bot tokens at rest (crypto.py).
     # Generate: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     # If unset, crypto.py derives a key from SECRET_KEY (dev fallback only).

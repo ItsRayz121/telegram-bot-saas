@@ -118,7 +118,7 @@ api.interceptors.response.use(
     // /login, so a wrong password showed no message, a wrong 2FA code dropped back to the email step,
     // and a mistyped current password on change-password / delete-account logged the user out.
     // /api/auth/google/config is a public, pre-login lookup: a 401 there never means "session over".
-    const CREDENTIAL_CHECKS = ['/api/auth/login', '/api/auth/google', '/api/auth/google/config', '/api/auth/verify-totp-login', '/api/auth/change-password', '/api/auth/account'];
+    const CREDENTIAL_CHECKS = ['/api/auth/login', '/api/auth/google', '/api/auth/google/config', '/api/auth/discord', '/api/auth/discord/config', '/api/auth/verify-totp-login', '/api/auth/change-password', '/api/auth/account'];
     const isCredentialCheck = CREDENTIAL_CHECKS.some((p) => original.url?.split('?')[0].endsWith(p));
     if (error.response?.status === 401 && isAuthEndpoint && !isCredentialCheck) {
       _clearSession();
@@ -140,6 +140,8 @@ export const auth = {
   login: (data) => api.post('/api/auth/login', data),
   google: (data) => api.post('/api/auth/google', data),
   googleConfig: () => api.get('/api/auth/google/config'),
+  discord: (data) => api.post('/api/auth/discord', data),
+  discordConfig: () => api.get('/api/auth/discord/config'),
   refresh: () => api.post('/api/auth/refresh'),
   getMe: () => api.get('/api/auth/me'),
   logout: () => api.post('/api/auth/logout'),

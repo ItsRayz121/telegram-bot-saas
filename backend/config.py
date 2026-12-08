@@ -118,6 +118,10 @@ class Config:
 
     # Google Calendar OAuth2
     GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+    # Shared with the Guildizer (Discord) backend, which sets the same value. It signs the
+    # short-lived "Continue with Discord" tickets and authenticates Guildizer's server-to-server
+    # calls (/api/internal/guildizer/*). Empty = Discord sign-in and those calls are off.
+    GUILDIZER_BRIDGE_SECRET = os.environ.get("GUILDIZER_BRIDGE_SECRET", "")
     GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
     GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", "")
 

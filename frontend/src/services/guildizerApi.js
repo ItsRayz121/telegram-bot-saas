@@ -34,6 +34,9 @@ guildizerApi.interceptors.request.use((config) => {
     // Harmless for non-admin endpoints — only admin_required reads this header.
     const token = localStorage.getItem('token');
     if (token) config.headers['X-Telegizer-Token'] = token;
+    // Which of the account's linked Discord accounts to show (the newest when unset).
+    const account = activeDiscordAccount.get();
+    if (token && account) config.headers['X-Guildizer-Account'] = account;
   }
   config.metadata = { start: Date.now() };
   return config;
@@ -98,6 +101,26 @@ export const guildListCache = {
 // Full-page redirect into Discord OAuth (must be top-level navigation).
 export const guildizerLoginUrl = () => `${GUILDIZER_API_URL}/auth/discord/login`;
 
+// "Continue with Discord": Discord's screen, then back to /auth/discord with a ticket
+// that signs in to (or creates) the Telegizer account. Empty when no API is configured.
+export const guildizerSigninUrl = () => (GUILDIZER_API_URL && !IN_ACTIVITY ? `${GUILDIZER_API_URL}/auth/discord/signin` : '');
+
+// Before using a "Continue with Discord" ticket: Guildizer checks it belongs to the
+// Discord account that signed in in THIS browser, so a ticket someone sends you can't
+// link your Discord account to their Telegizer account.
+export const guildizerConfirmSignin = (ticket) => guildizerApi.post('/auth/discord/confirm', { ticket });
+
+// One Telegizer account can link several Discord accounts; this browser remembers
+// which one to show. Unset = the most recently linked.
+const ACCOUNT_KEY = 'guildizer_account';
+export const activeDiscordAccount = {
+  get() { try { return localStorage.getItem(ACCOUNT_KEY) || ''; } catch { return ''; } },
+  set(id) { try { if (id) localStorage.setItem(ACCOUNT_KEY, String(id)); else localStorage.removeItem(ACCOUNT_KEY); } catch { /* ignore */ } },
+};
+
+// The Discord accounts linked to this Telegizer login: [{id, username, avatar_url, current}].
+export const guildizerLinkedAccounts = () => guildizerApi.get('/auth/telegizer/accounts');
+
 // Tie the signed-in Discord account to the signed-in Telegizer account, so the
 // Telegizer login alone brings the Discord servers back (any browser, after logout
 // or clearing cookies). Called right after a fresh "Connect Discord".
@@ -113,6 +136,7 @@ export async function linkAfterConnect(params) {
 // "Disconnect Discord": removes the link and ends Discord sessions.
 export async function guildizerUnlinkAccount() {
   guildListCache.clear();
+  activeDiscordAccount.set('');
   return guildizerApi.post('/auth/telegizer/unlink');
 }
 

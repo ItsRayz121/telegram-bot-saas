@@ -38,6 +38,8 @@ auth_bp = Blueprint("auth", __name__)
 
 _OAUTH_SCOPES = "identify guilds"
 _STATE_COOKIE = "guildizer_oauth_state"
+_INTENT_COOKIE = "guildizer_oauth_intent"
+SIGNIN_TICKET_SALT = "telegizer-discord-signin"   # same salt on the Telegizer side
 
 
 # --- session token helpers ----------------------------------------------------
@@ -221,7 +223,7 @@ def login_required(fn):
 
 
 # --- routes -------------------------------------------------------------------
-def _authorize_redirect(scope: str, extra: dict | None = None):
+def _authorize_redirect(scope: str, extra: dict | None = None, intent: str | None = None):
     """Redirect to Discord's consent screen with a CSRF state cookie."""
     if not Config.DISCORD_CLIENT_ID:
         return jsonify(error="DISCORD_CLIENT_ID not configured"), 500
@@ -245,7 +247,71 @@ def _authorize_redirect(scope: str, extra: dict | None = None):
         secure=Config.SESSION_COOKIE_SECURE,
         samesite=Config.SESSION_COOKIE_SAMESITE,
     )
+    if intent:
+        resp.set_cookie(_INTENT_COOKIE, intent, max_age=600, httponly=True,
+                        secure=Config.SESSION_COOKIE_SECURE, samesite=Config.SESSION_COOKIE_SAMESITE)
+    else:
+        resp.delete_cookie(_INTENT_COOKIE, samesite=Config.SESSION_COOKIE_SAMESITE,
+                           secure=Config.SESSION_COOKIE_SECURE)
     return resp
+
+
+def signin_available() -> bool:
+    return bool(Config.BRIDGE_SECRET.strip())
+
+
+def signin_url() -> str:
+    """Where the bot's "Sign up with Discord" button and the website's button go."""
+    return f"{Config.BACKEND_URL.rstrip('/')}/auth/discord/signin"
+
+
+def make_signin_ticket(profile: dict, linked_tg: int | None) -> str:
+    """Two-minute, single-use (enforced by Telegizer) proof of who just signed in with
+    Discord. Carries a verified email only, and the Telegizer account this Discord
+    account is already linked to, if any."""
+    body = {
+        "d": str(profile["id"]),
+        "u": (profile.get("username") or "")[:64],
+        "n": (profile.get("global_name") or "")[:64],
+        "j": secrets.token_urlsafe(16),
+    }
+    email = profile.get("email")
+    if email and profile.get("verified") is True:
+        body["e"] = str(email)[:255]
+    if linked_tg is not None:
+        body["t"] = int(linked_tg)
+    return URLSafeTimedSerializer(Config.BRIDGE_SECRET.strip(), salt=SIGNIN_TICKET_SALT).dumps(body)
+
+
+@auth_bp.get("/auth/discord/signin")
+def discord_signin():
+    """"Continue with Discord" on telegizer.com (and "Sign up with Discord" in the bot's
+    DMs): sign in with Discord, then into the Telegizer account (made if needed)."""
+    if not signin_available():
+        return redirect(f"{Config.FRONTEND_URL.rstrip('/')}/login?error=discord_signin_off")
+    return _authorize_redirect(f"{_OAUTH_SCOPES} email", None, intent="signin")
+
+
+@auth_bp.post("/auth/discord/confirm")
+def discord_signin_confirm():
+    """The page calls this before using a sign-in ticket: the ticket must belong to the
+    Discord account that just signed in IN THIS BROWSER (its fresh session cookie).
+    Otherwise someone could send a victim their own ticket, and the page would link the
+    victim's freshly signed-in Discord account to the sender's Telegizer account."""
+    if not signin_available():
+        return jsonify(error="not_found"), 404
+    body = request.get_json(silent=True) or {}
+    ticket = body.get("ticket") if isinstance(body, dict) else None
+    if not isinstance(ticket, str) or not ticket or len(ticket) > 2048:
+        return jsonify(error="missing_ticket"), 400
+    try:
+        claims = URLSafeTimedSerializer(Config.BRIDGE_SECRET.strip(), salt=SIGNIN_TICKET_SALT).loads(ticket, max_age=300)
+    except (BadSignature, SignatureExpired):
+        return jsonify(error="invalid_ticket"), 401
+    session_uid = _fresh_login_user_id()
+    if session_uid is None or str(session_uid) != str((claims or {}).get("d")):
+        return jsonify(error="other_browser"), 403
+    return jsonify(ok=True)
 
 
 @auth_bp.get("/auth/discord/login")
@@ -273,6 +339,9 @@ def discord_add():
 def discord_callback():
     # Guildizer is a section inside telegizer.com → always return to that path.
     return_to = f"{Config.FRONTEND_URL}{Config.GUILDIZER_FRONTEND_PATH}"
+    if request.cookies.get(_INTENT_COOKIE) == "signin":
+        # Failures of "Continue with Discord" go back to the sign-in page.
+        return_to = f"{Config.FRONTEND_URL.rstrip('/')}/login"
 
     error = request.args.get("error")
     if error:
@@ -294,6 +363,21 @@ def discord_callback():
         return redirect(f"{return_to}?error=oauth_failed")
 
     user_id = _record_login(profile, guilds, token.get("refresh_token"))
+    if request.cookies.get(_INTENT_COOKIE) == "signin":
+        if not signin_available():
+            return redirect(f"{return_to}?error=discord_signin_off")
+        db = SessionLocal()
+        try:
+            linked_tg = account_link.linked_for_discord(db, user_id)
+        finally:
+            db.close()
+            SessionLocal.remove()
+        ticket = make_signin_ticket(profile, linked_tg)
+        resp = make_response(redirect(f"{Config.FRONTEND_URL.rstrip('/')}/auth/discord?{urlencode({'ticket': ticket})}"))
+        _set_session_cookie(resp, user_id, fresh_login=True)
+        for name in (_STATE_COOKIE, _INTENT_COOKIE):
+            resp.delete_cookie(name, samesite=Config.SESSION_COOKIE_SAMESITE, secure=Config.SESSION_COOKIE_SECURE)
+        return resp
     # ?connected=1 tells the page this is a fresh Discord login, the one moment it may
     # link the Discord account to the signed-in Telegizer account.
     # After "Add Guildizer" Discord reports the server the bot was added to (in the token
@@ -534,6 +618,26 @@ def telegizer_link():
         db.close()
         SessionLocal.remove()
     return jsonify(linked=True)
+
+
+@auth_bp.get("/auth/telegizer/accounts")
+def telegizer_accounts():
+    """The Discord accounts linked to the signed-in Telegizer account (Settings and
+    the Discord page's account switcher). `current` is the one this request uses."""
+    if not account_link.enabled():
+        return jsonify(accounts=[], multi=False)
+    tg_id = account_link.telegizer_user_id()
+    if tg_id is None:
+        return jsonify(error="telegizer_login_required"), 401
+    db = SessionLocal()
+    try:
+        current = account_link.linked_discord_id(db)
+        users = account_link.linked_users(db, tg_id)
+        accounts = [{**u.to_dict(), "current": u.id == current} for u in users]
+    finally:
+        db.close()
+        SessionLocal.remove()
+    return jsonify(accounts=accounts, multi=account_link.multi_enabled())
 
 
 @auth_bp.post("/auth/telegizer/unlink")

@@ -150,13 +150,36 @@ def test_linked_account_beats_a_leftover_cookie(app):
     assert me.get_json()["id"] == str(ANA)
 
 
-def test_relinking_moves_the_telegizer_account(app):
+def test_second_discord_account_is_added_and_switchable(app):
     c = app.test_client()
     _cookie(c, BOB)
     assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
     fresh = app.test_client()
+    # The newest link is shown by default; the earlier one stays linked and can be picked.
     assert fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-ana"}).get_json()["id"] == str(BOB)
-    # restore for the following tests
+    picked = fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-ana", "X-Guildizer-Account": str(ANA)})
+    assert picked.get_json()["id"] == str(ANA)
+    accounts = fresh.get("/auth/telegizer/accounts", headers={"X-Telegizer-Token": "tg-ana"}).get_json()
+    assert [a["id"] for a in accounts["accounts"]] == [str(BOB), str(ANA)] and accounts["multi"] is True
+    assert accounts["accounts"][0]["current"] is True
+    # Someone else's Discord account can't be picked with the header.
+    other = fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-bob", "X-Guildizer-Account": str(ANA)})
+    assert other.status_code == 401
+    # restore for the following tests: Bob's account back on its own, Ana newest on tg-ana
+    _cookie(c, BOB)
+    c.post("/auth/telegizer/unlink", headers={"X-Telegizer-Token": "tg-ana", "X-Guildizer-Account": str(BOB)})
+    _cookie(c, ANA)
+    c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"})
+
+
+def test_relinking_moves_when_multi_is_off(app, monkeypatch):
+    monkeypatch.setenv("GUILDIZER_MULTI_DISCORD_ENABLED", "0")
+    c = app.test_client()
+    _cookie(c, BOB)
+    assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+    accounts = app.test_client().get("/auth/telegizer/accounts", headers={"X-Telegizer-Token": "tg-ana"}).get_json()
+    assert [a["id"] for a in accounts["accounts"]] == [str(BOB)]
+    c.post("/auth/telegizer/unlink", headers={"X-Telegizer-Token": "tg-ana"})
     _cookie(c, ANA)
     c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"})
 

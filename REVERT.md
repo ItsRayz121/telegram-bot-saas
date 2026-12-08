@@ -4556,6 +4556,86 @@ git push origin main
   when the bot joins or restarts (so the card is right and only real losses alert); the
   bot's own role changes still go into the role history.
 
+## `(this commit)` — Continue with Discord, several Discord accounts per account
+**Date:** 2026-12-08 · **Risk:** medium · **Touches:** sign-in / account creation (14-day trial on new accounts)
+
+### What changed
+- Sign-in and sign-up show **Continue with Discord**. Guildizer runs Discord's screen and hands
+  telegizer.com a signed, 2-minute, single-use ticket; Telegizer signs in to the account that
+  Discord account is linked to, or makes a new one (trial, referral code, signup limits — same as Google).
+  A Discord email already used by another account is refused, never merged.
+- One Telegizer account can link **several** Discord accounts; the Discord page has "Switch account".
+- Discord-made accounts without an email aren't sent to verify an email and can connect Telegram.
+- New columns: `users.discord_user_id` (Telegizer), `users.telegizer_linked_at` (Guildizer). Additive.
+- Needs `GUILDIZER_BRIDGE_SECRET` set to the **same value** on the Telegizer web service and the
+  Guildizer API service. Unset = the button never shows.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ No Discord button; linking moves the Discord account again (one per Telegizer account).
+- ⚠️ Accounts already made with Discord stay (with their trial). Without the button, ones without an
+  email can't sign in until Discord sign-in returns; ones with an email can use Forgot password.
+- ⚠️ Extra Discord links made meanwhile stay in the database; the newest is used.
+
+### Kill switch (if any)
+- Admin panel → Feature flags → `discord_signin_enabled` off: button gone, `/api/auth/discord` refuses. (Instant.)
+- Or unset `GUILDIZER_BRIDGE_SECRET` on either service: sign-in and the bot's account lookups stop.
+- `GUILDIZER_MULTI_DISCORD_ENABLED=0` on the Guildizer API service: linking moves the account again.
+
+### Safety properties (verified, not assumed)
+- Forged, expired (>120 s) or reused tickets are refused (`backend/tests/test_discord_signin.py`).
+- An existing account is entered only through a link Guildizer already holds (made with both logins)
+  or a previous Discord sign-in; never by matching email.
+- Only a Discord-**verified** email is passed on (`discord-board/backend/tests/test_discord_signin.py`).
+- The X-Guildizer-Account header can only pick a Discord account linked to the caller's own login
+  (`test_account_link.py`).
+
+## `(this commit)` — Official bot DMs: account-aware card, fixed answers, "Talk to support"
+**Date:** 2026-12-08 · **Risk:** medium · **Touches:** bot hot path (official bot DMs) / data deletion (new log pruned after 90 days) / AI spend
+
+### What changed
+- The official bot's DM card knows if the Discord account is linked. Not linked: Sign up with Discord,
+  Add to a server, Talk to support. Linked: My dashboard, Add to a server, Custom bot, Referrals,
+  Talk to support. "Open in Discord", My servers and My bots are gone from the card.
+- Common questions get fixed answers (no AI). Anything else gets a short pointer plus the buttons.
+  The old always-on AI DM chat ("Sorry, I couldn't think of a reply") is gone for the official bot.
+- AI answers only inside a chat opened with **Talk to support**: 8 replies per chat, 15 per person
+  per day, 300 per day in total, 220 output tokens per reply. Custom bots are unchanged.
+- **Referrals** shows the person's link and progress inside Discord (Telegizer bridge call).
+- Every DM both ways is saved in `support_messages` / `support_chats` and shown in
+  Guildizer admin → Product Analytics → **Bot DMs & Support**. Pruned after 90 days by the
+  existing retention sweep (dry-run by default, `RETENTION_SUPPORT_DAYS`).
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old 9-button card and the old AI DM assistant.
+- ⚠️ DM replies already sent stay sent. AI tokens already used are spent.
+- ⚠️ The two new tables stay (unused) until dropped by hand; their rows are kept.
+
+### Kill switch (if any)
+On the **Discord Bot (worker)** service:
+- `GUILDIZER_SUPPORT_AI_ENABLED=0` — no AI at all; Talk to support sends people to the contact page.
+- `GUILDIZER_SUPPORT_AI_DAILY_CAP=0` — same effect through the cap (also `_PER_CHAT`, `_PER_USER_DAY`).
+- `GUILDIZER_DM_LOG_ENABLED=0` — stop saving DM text.
+- `DM_WELCOME_ENABLED=0` — no card on first DM (fixed answers still work).
+- `RETENTION_SUPPORT_DAYS=36500` — keep the DM log (effectively never prune).
+
+### Safety properties (verified, not assumed)
+- AI is never called outside an open support chat, and stops at each cap (`tests/test_dm_support.py`).
+- /privacy AI opt-out is honoured: opted-out people get the contact page, never AI.
+- Sent views are stopped first, so discord.py doesn't keep one live view per DM in memory.
+- Button clicks are answered by custom_id in `on_interaction`, so they keep working after restarts.
+
 ## Template — copy this for the next change
 
 ```markdown

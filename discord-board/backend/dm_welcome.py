@@ -3,9 +3,9 @@
 Someone who opens a DM with the bot (or says hi / help / menu there) gets one
 card that says which bot this is and where to go next:
 
-- Official bot: buttons to the app, add-to-server, My servers, My bots,
-  connect a custom bot, referrals and support, plus "Connect your Discord"
-  (signing in to the app with Discord links the account).
+- Official bot: an account-aware card (dm_support.py). Not linked: Sign up with
+  Discord, Add to a server, Talk to support. Linked: My dashboard, Add to a server,
+  Custom bot, Referrals, Talk to support.
 - Custom (white-label) bot: says it is a custom bot and lists what it can do.
   It never links to Telegizer: a customer's bot must not point at us.
 
@@ -53,10 +53,6 @@ def is_greeting(text: str) -> bool:
     return bool(_GREETING.match(text or ""))
 
 
-def _app(path: str = "") -> str:
-    return f"{Config.FRONTEND_URL.rstrip('/')}{Config.GUILDIZER_FRONTEND_PATH}{path}"
-
-
 def invite_url(application_id) -> str | None:
     if not application_id:
         return None
@@ -66,46 +62,11 @@ def invite_url(application_id) -> str | None:
             "&scope=bot%20applications.commands")
 
 
-def official_card(application_id=None) -> tuple[discord.Embed, discord.ui.View]:
-    embed = discord.Embed(
-        title="Guildizer",
-        description=(
-            "This is the **official Guildizer bot**. It runs moderation, XP and levels, "
-            "campaigns, tickets and more for your servers, all set up from one dashboard.\n\n"
-            "**Get started**\n"
-            "1. Add the bot to a server you manage.\n"
-            "2. Open the app and pick that server.\n"
-            "3. Want your own name and avatar? Connect a custom bot.\n\n"
-            "In a server, use `/dashboard` to open its settings, or press "
-            "**Open in Discord** to manage everything without leaving Discord."
-        ),
-        colour=ACCENT,
-    )
-    embed.set_footer(text="One account on the website runs your Telegram and Discord bots.")
-    view = discord.ui.View(timeout=None)
-    rows = [
-        # The website, opened in the browser: one account for the Telegram and
-        # Discord bots. "Connect your Discord" lands on the Connect Discord page
-        # (after signing in, if needed).
-        [("Open the app", f"{Config.FRONTEND_URL.rstrip('/')}/dashboard"),
-         ("Add to a server", invite_url(application_id)),
-         ("Connect your Discord", _app())],
-        [("My servers", _app("/servers")), ("My bots", _app("/bots")),
-         ("Connect a custom bot", _app("/bots"))],
-        [("Referrals", _app("/referrals")), ("Support", f"{Config.FRONTEND_URL.rstrip('/')}/contact")],
-    ]
-    for row_index, row in enumerate(rows):
-        for label, url in row:
-            if url:
-                view.add_item(discord.ui.Button(label=label, url=url, row=row_index))
-    if Config.activity_enabled():
-        # The dashboard as a Discord Activity. A plain button with the launch id
-        # (see onboarding.build_view for why it isn't a DynamicItem instance);
-        # if Discord refuses to launch here, the click answers with the web link.
-        from onboarding import LAUNCH_ID
-        view.add_item(discord.ui.Button(label="Open in Discord", style=discord.ButtonStyle.primary,
-                                        custom_id=LAUNCH_ID, row=3))
-    return embed, view
+def official_card(application_id=None, status: dict | None = None):
+    """The official bot's card, shaped by whether this Discord account is linked to a
+    Telegizer account (dm_support.card). No status = treated as not linked."""
+    import dm_support
+    return dm_support.card(status or {"linked": False}, application_id)
 
 
 def custom_card(bot_name: str, guild_names: list[str]) -> tuple[discord.Embed, None]:

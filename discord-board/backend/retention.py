@@ -71,6 +71,7 @@ MAX_ROWS_PER_RUN = _env_int("RETENTION_MAX_ROWS_PER_RUN", 200_000)
 XP_DAYS = _env_int("RETENTION_XP_DAYS", 180)
 AUDIT_DAYS = _env_int("RETENTION_AUDIT_DAYS", 365)
 DEFAULT_DAYS = _env_int("RETENTION_DEFAULT_DAYS", 180)
+SUPPORT_DAYS = _env_int("RETENTION_SUPPORT_DAYS", 90)   # bot DM log (dm_support.py)
 
 # (table, timestamp column, days). Hardcoded — never taken from user input, since these
 # are interpolated into SQL.
@@ -79,6 +80,8 @@ _TABLES = [
     ("protection_events", "created_at", DEFAULT_DAYS),
     ("feature_usage_events", "created_at", DEFAULT_DAYS),
     ("bot_health_events", "created_at", DEFAULT_DAYS),
+    ("support_messages", "created_at", SUPPORT_DAYS),
+    ("support_chats", "started_at", SUPPORT_DAYS),
 ]
 
 

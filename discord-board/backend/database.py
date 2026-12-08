@@ -53,6 +53,7 @@ _HEAL_COLUMNS = [
     ("users", "telegizer_user_id", "BIGINT"),
     ("users", "guilds_synced_at", "TIMESTAMP"),
     ("users", "telegizer_link_epoch", "INTEGER"),
+    ("users", "telegizer_linked_at", "TIMESTAMP"),
     # Direct team invites (bot DM Accept / Decline instead of a code)
     ("team_invites", "invitee_discord_id", "BIGINT"),
     ("team_invites", "invitee_name", "VARCHAR(120)"),

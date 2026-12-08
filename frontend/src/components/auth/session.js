@@ -16,6 +16,12 @@ export function rememberReturnPath(p) {
   try { sessionStorage.setItem('post_login_redirect', p); } catch { /* ignore */ }
 }
 
+// Same, but keeps a return path that is already waiting (e.g. a Guildizer page from the bot).
+export function rememberReturnPathIfNone(p) {
+  try { if (sessionStorage.getItem('post_login_redirect')) return; } catch { return; }
+  rememberReturnPath(p);
+}
+
 export function postLoginPath() {
   try {
     const p = sessionStorage.getItem('post_login_redirect');
@@ -35,7 +41,8 @@ export function completeSignIn(data, navigate, { method = 'email' } = {}) {
     navigate(postLoginPath()); // keeps a pending group-invite return path
     return;
   }
-  if (!data.user.email_verified) {
+  // Accounts made in Telegram or with Discord may have no email: nothing to verify.
+  if (!data.user.email_verified && data.user.email) {
     navigate('/verify-email');
     return;
   }

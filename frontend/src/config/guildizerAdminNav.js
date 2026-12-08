@@ -11,7 +11,7 @@ import {
   TrendingUp, Verified, Flag, People, Security, VerifiedUser, Warning,
   Groups, SmartToy, MonitorHeart, NetworkCheck, Insights, Campaign,
   Timeline, History, AttachMoney, Psychology, Tune, Key, Dns, Gavel,
-  Payment, SpaceDashboard, Settings, ShowChart,
+  Payment, SpaceDashboard, Settings, ShowChart, SupportAgent,
 } from '@mui/icons-material';
 
 export const GUILDIZER_ADMIN_CATEGORIES = [
@@ -55,6 +55,7 @@ export const GUILDIZER_ADMIN_CATEGORIES = [
       { key: 'feature-usage', label: 'Feature Usage', icon: Insights },
       { key: 'campaigns', label: 'Campaigns', icon: Campaign },
       { key: 'ai-usage', label: 'AI Usage', icon: ShowChart },
+      { key: 'support-dms', label: 'Bot DMs & Support', icon: SupportAgent },
       { key: 'event-log', label: 'Event Log', icon: Timeline },
       { key: 'audit', label: 'Audit Log', icon: History },
     ],

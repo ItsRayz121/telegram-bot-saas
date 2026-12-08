@@ -66,6 +66,7 @@ DEFAULT_SETTINGS = {
 DEFAULT_FLAGS = {
     "registrations_enabled":   {"enabled": True, "description": "Allow new account sign-ups. Off = registration is blocked."},
     "google_signin_enabled":   {"enabled": True, "description": "Show \"Continue with Google\" on sign-in and sign-up. Off = the button disappears and /api/auth/google refuses; email sign-in is unaffected. Google-only accounts can still get in with Forgot password."},
+    "discord_signin_enabled":  {"enabled": True, "description": "Show \"Continue with Discord\" on sign-in and sign-up, and the Sign up button in the Discord bot. Off = the button disappears and /api/auth/discord refuses; existing Discord-made accounts can still get in with Forgot password (if they have an email)."},
     "ai_features_enabled":     {"enabled": True, "description": "Master switch for AI features platform-wide."},
     "marketplace_enabled":     {"enabled": True, "description": "Enable the marketplace section."},
     "referrals_enabled":       {"enabled": True, "description": "Enable the referral program."},

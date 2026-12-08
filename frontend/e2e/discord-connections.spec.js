@@ -34,7 +34,7 @@ test('Discord page: removed banner and connected account', async ({ page }) => {
   await page.goto('/guildizer');
   await expect(page.getByText('Guildizer was removed from 1 server.')).toBeVisible({ timeout: 20000 });
   await expect(page.getByText('Connected as')).toBeVisible();
-  await page.getByRole('button', { name: /Switch account/ }).click();
+  await page.getByRole('button', { name: /Add another account/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Not you?');
   await page.screenshot({ path: path.join(OUT, `discord-switch-${test.info().project.name}.png`) });
 });
@@ -97,4 +97,106 @@ test('Custom bot wizard names the Developer Portal switch to fix', async ({ page
   await expect(page.getByRole('dialog')).toContainText('Message Content Intent is off');
   await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
   await page.screenshot({ path: path.join(OUT, `discord-wizard-${test.info().project.name}.png`) });
+});
+
+test('Two linked Discord accounts: switch between them', async ({ page }) => {
+  await setup(page);
+  await page.route('**/auth/telegizer/accounts', (r) => json(r, { multi: true, accounts: [
+    { id: '555', username: 'rayz', avatar_url: null, current: true },
+    { id: '777', username: 'rayz_alt', avatar_url: null, current: false },
+  ] }));
+  await page.goto('/guildizer');
+  await page.getByRole('button', { name: /Switch account/ }).click({ timeout: 20000 });
+  await expect(page.getByRole('menu')).toContainText('@rayz_alt');
+  await expect(page.getByRole('menu')).toContainText('Add another Discord account');
+  await page.screenshot({ path: path.join(OUT, `discord-accounts-${test.info().project.name}.png`) });
+  const guildsReq = page.waitForRequest((req) => req.url().endsWith('/api/guilds') && req.headers()['x-guildizer-account'] === '777');
+  await page.getByRole('menuitem', { name: /@rayz_alt/ }).click();
+  await guildsReq;
+});
+
+async function loggedOut(page) {
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+  await page.route('**/api/**', (r) => json(r, {}));
+  await page.route('**/api/auth/discord/config', (r) => json(r, { enabled: true }));
+  await page.route('**/api/auth/google/config', (r) => json(r, { enabled: false }));
+}
+
+test('Sign-in and sign-up offer Continue with Discord', async ({ page }) => {
+  await loggedOut(page);
+  await page.route('**/auth/discord/signin', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<p>discord</p>' }));
+  await page.goto('/register?ref=FRIEND1');
+  await expect(page.getByRole('button', { name: 'Sign up with Discord' })).toBeVisible({ timeout: 20000 });
+  await page.goto('/login');
+  const btn = page.getByRole('button', { name: 'Continue with Discord' });
+  await expect(btn).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('button', { name: 'Continue with email' })).toBeVisible();
+  await page.screenshot({ path: path.join(OUT, `discord-login-${test.info().project.name}.png`) });
+  await btn.click();
+  await expect(page).toHaveURL(/guild-api\.telegizer\.com\/auth\/discord\/signin/);
+});
+
+test('Back from Discord: the ticket signs in, links the account and opens the Discord page', async ({ page }) => {
+  await loggedOut(page);
+  let posted = null;
+  let linked = false;
+  await page.route('**/api/auth/discord', (r) => { posted = r.request().postDataJSON(); return json(r, {
+    token: 'new-token', created: true,
+    user: { id: 9, email: null, email_verified: false, auth_provider: 'discord', subscription_tier: 'pro' } }, 201); });
+  await page.route('**/auth/discord/confirm', (r) => json(r, { ok: true }));
+  await page.route('**/auth/telegizer/link', (r) => { linked = r.request().headers()['x-telegizer-token'] === 'new-token'; return json(r, { linked: true }); });
+  await page.route(/\/(?<!api\/)auth\/me$/, (r) => json(r, { id: '555', username: 'rayz', avatar_url: null }));
+  await page.route('**/api/auth/me', (r) => json(r, { user: { id: 9, email: null, email_verified: false, auth_provider: 'discord', subscription_tier: 'pro' } }));
+  await page.route('**/api/guilds', (r) => json(r, { guilds: GUILDS, invite_url: null }));
+  await page.route('**/api/custom-bots', (r) => json(r, { bots: [], entitled: false }));
+  await page.goto('/auth/discord?ticket=abc.def');
+  await expect(page).toHaveURL(/\/guildizer$/, { timeout: 20000 });
+  expect(posted).toMatchObject({ ticket: 'abc.def', tos_accepted: true });
+  expect(linked).toBe(true);
+});
+
+test('A sign-in link from another browser is refused before signing in', async ({ page }) => {
+  await loggedOut(page);
+  let signedIn = false;
+  await page.route('**/auth/discord/confirm', (r) => json(r, { error: 'other_browser' }, 403));
+  await page.route('**/api/auth/discord', (r) => { signedIn = true; return json(r, {}); });
+  await page.goto('/auth/discord?ticket=someone-elses');
+  await expect(page.getByText('started on another device or browser')).toBeVisible({ timeout: 20000 });
+  expect(signedIn).toBe(false);
+});
+
+test('Expired Discord ticket explains and offers to try again', async ({ page }) => {
+  await loggedOut(page);
+  await page.route('**/auth/discord/confirm', (r) => json(r, { ok: true }));
+  await page.route('**/api/auth/discord', (r) => json(r, { error: 'That Discord sign-in link has expired. Try Continue with Discord again.', code: 'DISCORD_TICKET_INVALID' }, 401));
+  await page.goto('/auth/discord?ticket=old');
+  await expect(page.getByText('That Discord sign-in link has expired')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('button', { name: /Try Continue with Discord again/ })).toBeVisible();
+  expect(page.url()).not.toContain('ticket=');
+});
+
+test('Admin: Bot DMs & Support shows stats, unanswered questions and a thread', async ({ page }) => {
+  await setup(page);
+  await page.route(/\/(?<!api\/)auth\/me$/, (r) => json(r, { id: '555', username: 'rayz', is_admin: true, admin_role: 'super' }));
+  await page.route('**/api/admin/support/overview*', (r) => json(r, {
+    days: 7, people: 12, messages_in: 40, menus: 10, faq_answers: 18, fallbacks: 4, ai_replies: 6,
+    support_chats: 3, capped_chats: 1, input_tokens: 4200, output_tokens: 800,
+    top_faq: [{ key: 'add_bot', count: 7 }, { key: 'price', count: 5 }],
+    unanswered: [{ discord_user_id: '901', text: 'does it work with music bots?', at: '2026-12-08T10:00:00Z' }],
+    ai_enabled: true, logging: true, limits: { per_chat: 8, per_user_day: 15, daily: 300 } }));
+  await page.route('**/api/admin/support/people?*', (r) => json(r, { page: 1, per_page: 30, total: 1, people: [
+    { discord_user_id: '901', username: 'mira', linked: true, messages: 6, ai_replies: 2, open_chat: true,
+      last_text: 'thanks, that fixed it', last_source: 'user', last_at: '2026-12-08T10:05:00Z' }] }));
+  await page.route('**/api/admin/support/people/901', (r) => json(r, {
+    user: { discord_user_id: '901', username: 'mira', linked: true }, chats: [],
+    messages: [
+      { id: 1, direction: 'in', source: 'user', text: 'my bot cannot kick people', at: '2026-12-08T10:01:00Z' },
+      { id: 2, direction: 'out', source: 'ai', text: 'Drag the Guildizer role above the others.', tokens: 120, at: '2026-12-08T10:01:05Z' },
+    ] }));
+  await page.goto('/guildizer/admin/analytics/support-dms');
+  await expect(page.getByText('does it work with music bots?')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('Fixed answers', { exact: true })).toBeVisible();
+  await page.getByRole('cell', { name: /@mira/ }).click();
+  await expect(page.getByText('Drag the Guildizer role above the others.')).toBeVisible();
+  await page.screenshot({ path: path.join(OUT, `admin-support-${test.info().project.name}.png`), fullPage: true });
 });

@@ -56,13 +56,15 @@ describe('ServerCard owner alerts', () => {
 });
 
 describe('DiscordAccount', () => {
-  test('shows who is connected and opens the switch explanation', async () => {
+  test('shows who is connected and opens the add-account explanation', async () => {
     const { default: DiscordAccount } = await import('./DiscordAccount');
     const el = render(<DiscordAccount me={{ id: '1', username: 'rayz' }} />);
     expect(el.textContent).toContain('Connected as @rayz');
-    const btn = [...el.querySelectorAll('button')].find((b) => b.textContent.includes('Switch account'));
+    // One linked account: the button adds another (several can be linked).
+    const btn = [...el.querySelectorAll('button')].find((b) => b.textContent.includes('Add another account'));
     act(() => { btn.click(); });
     expect(document.body.textContent).toContain('Not you?');
+    expect(document.body.textContent).toContain('Both accounts stay');
     expect(document.body.textContent).toContain('Continue to Discord');
   });
 

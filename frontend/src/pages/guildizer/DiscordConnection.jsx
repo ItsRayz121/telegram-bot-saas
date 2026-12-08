@@ -45,9 +45,12 @@ export default function DiscordConnection() {
   const disconnect = async () => {
     setBusy(true);
     try { await guildizerUnlinkAccount(); } catch { /* still show signed-out */ }
+    // Another linked Discord account, if any, takes its place.
+    let next = null;
+    try { const { data } = await guildizerApi.get('/auth/me'); next = data?.is_bridge_admin ? null : data; } catch { /* none left */ }
     setBusy(false);
     setConfirm(false);
-    setState({ loading: false, me: null, error: false });
+    setState({ loading: false, me: next, error: false });
   };
 
   return (
@@ -63,7 +66,8 @@ export default function DiscordConnection() {
         <DialogTitle>Disconnect Discord?</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary">
-            Your servers and their settings stay as they are, and the bot keeps running.
+            This disconnects <b>{state.me?.username ? `@${state.me.username}` : 'this Discord account'}</b>.
+            Its servers and their settings stay as they are, and the bot keeps running.
             You'll just need to press Connect Discord to manage them again.
           </Typography>
         </DialogContent>

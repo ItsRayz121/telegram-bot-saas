@@ -394,6 +394,166 @@ function AiUsageSection() {
   );
 }
 
+// ── Bot DMs & Support (analytics/support-dms) ────────────────────────────────
+// What people send the official bot in DMs and what they got: the card, a fixed
+// answer, an AI reply in a support chat, or the fallback. "Not answered" lists the
+// questions the fixed answers missed, which is the list of answers to add next.
+const SOURCE_LABEL = {
+  user: 'Message', menu: 'Menu', fallback: 'Not answered', ai: 'AI reply', limit: 'Limit reached',
+  ai_error: 'AI failed', ai_off: 'AI off', thanks: 'Thanks', support_start: 'Chat started',
+  support_end: 'Chat ended', support_contact: 'Sent to contact page', 'button:support': 'Pressed Talk to support',
+  'button:referrals': 'Pressed Referrals', referrals: 'Referrals shown', referrals_signup: 'Asked to sign up',
+  referrals_link: 'Referrals link',
+};
+const sourceLabel = (s) => (s?.startsWith('faq:') ? `Answer: ${s.slice(4).replace('_', ' ')}` : (SOURCE_LABEL[s] || s));
+
+function SupportThread({ uid, onClose }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    setData(null);
+    guildizerApi.get(`/api/admin/support/people/${uid}`).then(({ data: d }) => setData(d)).catch(() => setData({ messages: [], chats: [] }));
+  }, [uid]);
+  return (
+    <Card variant="outlined" sx={{ mt: 2 }}><CardContent>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1}>
+        <Typography variant="subtitle1" fontWeight={600}>
+          {data?.user?.username ? `@${data.user.username}` : uid}
+          {data?.user?.linked && <Chip size="small" label="Signed up" color="success" sx={{ ml: 1 }} />}
+        </Typography>
+        <Button size="small" onClick={onClose}>Close</Button>
+      </Stack>
+      {!data ? <LinearProgress /> : (
+        <Box sx={{ display: 'grid', gap: 1, maxHeight: 520, overflowY: 'auto', pr: 1 }}>
+          {data.messages.length === 0 && <Typography variant="body2" color="text.secondary">No messages saved.</Typography>}
+          {data.messages.map((m) => (
+            <Box key={m.id} sx={{
+              alignSelf: m.direction === 'in' ? 'start' : 'end', maxWidth: '80%',
+              justifySelf: m.direction === 'in' ? 'start' : 'end',
+              bgcolor: m.direction === 'in' ? 'rgba(255,255,255,0.05)' : 'rgba(88,101,242,0.14)',
+              borderRadius: 1.5, px: 1.5, py: 1,
+            }}>
+              <Typography variant="caption" color="text.secondary">
+                {m.direction === 'in' ? 'Them' : 'Bot'} · {sourceLabel(m.source)} · {fmtDateTime(m.at)}{m.tokens ? ` · ${m.tokens} tokens` : ''}
+              </Typography>
+              {m.text && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.text}</Typography>}
+            </Box>
+          ))}
+        </Box>
+      )}
+    </CardContent></Card>
+  );
+}
+
+function SupportDmsSection() {
+  const [days, setDays] = useState(7);
+  const [o, setO] = useState(null);
+  const [people, setPeople] = useState(null);
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState(null);
+  useEffect(() => { guildizerApi.get(`/api/admin/support/overview?days=${days}`).then(({ data }) => setO(data)).catch(() => setO(false)); }, [days]);
+  useEffect(() => { guildizerApi.get(`/api/admin/support/people?page=${page}`).then(({ data }) => setPeople(data)).catch(() => setPeople(false)); }, [page]);
+  if (o === false) return <Alert severity="error">Couldn't load the bot's DM stats.</Alert>;
+  if (!o) return <LinearProgress />;
+  const pages = people ? Math.max(1, Math.ceil(people.total / people.per_page)) : 1;
+  return (
+    <Box>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1.5} flexWrap="wrap" gap={1}>
+        <Typography variant="body2" color="text.secondary">What people send the official bot, and what they got back.</Typography>
+        <ToggleButtonGroup size="small" exclusive value={days} onChange={(_, v) => v && setDays(v)}>
+          {[1, 7, 30].map((d) => <ToggleButton key={d} value={d}>{d === 1 ? '24h' : `${d}d`}</ToggleButton>)}
+        </ToggleButtonGroup>
+      </Stack>
+      {(!o.ai_enabled || !o.logging) && (
+        <Alert severity="info" sx={{ mb: 1.5 }}>
+          {!o.ai_enabled && 'AI support is off: "Talk to support" sends people to the contact page. '}
+          {!o.logging && 'Saving DM text is off (GUILDIZER_DM_LOG_ENABLED=0).'}
+        </Alert>
+      )}
+      <Grid container spacing={1.5} mb={2}>
+        <Grid item xs={6} md={3}><StatCard value={o.people} label="People who wrote" /></Grid>
+        <Grid item xs={6} md={3}><StatCard value={o.faq_answers} label="Fixed answers" sub="No AI cost" /></Grid>
+        <Grid item xs={6} md={3}><StatCard value={o.fallbacks} label="Not answered" sub="Got the menu pointer" /></Grid>
+        <Grid item xs={6} md={3}>
+          <StatCard value={o.ai_replies} label="AI replies" sub={`${o.support_chats} ${o.support_chats === 1 ? 'chat' : 'chats'} · ${(o.input_tokens + o.output_tokens).toLocaleString()} tokens`} />
+        </Grid>
+      </Grid>
+      <Typography variant="caption" color="text.secondary" component="p" mb={2}>
+        AI limits: {o.limits.per_chat} replies per chat, {o.limits.per_user_day} per person per day, {o.limits.daily} per day in total.
+        {o.capped_chats ? ` ${o.capped_chats} ${o.capped_chats === 1 ? 'chat' : 'chats'} hit a limit.` : ''}
+      </Typography>
+      <Grid container spacing={2}>
+        <Grid item xs={12} md={7}>
+          <Card variant="outlined"><CardContent>
+            <SectionTitle>Not answered (add these as fixed answers)</SectionTitle>
+            <List dense>
+              {o.unanswered.map((u, i) => (
+                <ListItem key={`${u.discord_user_id}-${i}`} disableGutters button onClick={() => setOpen(u.discord_user_id)}
+                  secondaryAction={<Typography variant="caption" color="text.secondary">{fmtDateTime(u.at)}</Typography>}>
+                  <ListItemText primary={u.text} primaryTypographyProps={{ variant: 'body2', noWrap: true, sx: { pr: 12 } }} />
+                </ListItem>
+              ))}
+              {o.unanswered.length === 0 && <Typography variant="body2" color="text.secondary">Nothing unanswered in this period.</Typography>}
+            </List>
+          </CardContent></Card>
+        </Grid>
+        <Grid item xs={12} md={5}>
+          <Card variant="outlined"><CardContent>
+            <SectionTitle>Most used fixed answers</SectionTitle>
+            <List dense>
+              {o.top_faq.map((f) => (
+                <ListItem key={f.key} disableGutters secondaryAction={<Typography variant="caption">{f.count}</Typography>}>
+                  <ListItemText primary={f.key.replace('_', ' ')} primaryTypographyProps={{ variant: 'body2' }} />
+                </ListItem>
+              ))}
+              {o.top_faq.length === 0 && <Typography variant="body2" color="text.secondary">None yet.</Typography>}
+            </List>
+          </CardContent></Card>
+        </Grid>
+      </Grid>
+      <Card variant="outlined" sx={{ mt: 2 }}><CardContent>
+        <SectionTitle>Conversations</SectionTitle>
+        {!people ? <LinearProgress /> : (
+          <Box sx={{ overflowX: 'auto' }}>
+            <Table size="small">
+              <TableHead><TableRow>
+                <TableCell>Person</TableCell><TableCell>Last message</TableCell>
+                <TableCell align="right">Messages</TableCell><TableCell align="right">AI</TableCell><TableCell>When</TableCell>
+              </TableRow></TableHead>
+              <TableBody>
+                {people.people.map((p) => (
+                  <TableRow key={p.discord_user_id} hover sx={{ cursor: 'pointer' }} onClick={() => setOpen(p.discord_user_id)}
+                    selected={open === p.discord_user_id}>
+                    <TableCell>
+                      {p.username ? `@${p.username}` : p.discord_user_id}
+                      {p.linked && <Chip size="small" label="Signed up" color="success" variant="outlined" sx={{ ml: 1 }} />}
+                      {p.open_chat && <Chip size="small" label="In chat" color="primary" variant="outlined" sx={{ ml: 1 }} />}
+                    </TableCell>
+                    <TableCell sx={{ maxWidth: 360 }}>
+                      <Typography variant="body2" noWrap title={p.last_text}>{sourceLabel(p.last_source)}: {p.last_text}</Typography>
+                    </TableCell>
+                    <TableCell align="right">{p.messages}</TableCell>
+                    <TableCell align="right">{p.ai_replies}</TableCell>
+                    <TableCell>{fmtDateTime(p.last_at)}</TableCell>
+                  </TableRow>
+                ))}
+                {people.people.length === 0 && <EmptyRow colSpan={5} label="No one has messaged the bot yet." />}
+              </TableBody>
+            </Table>
+            {pages > 1 && (
+              <Stack direction="row" spacing={1} justifyContent="flex-end" mt={1}>
+                <Button size="small" disabled={page <= 1} onClick={() => setPage((x) => x - 1)}>Previous</Button>
+                <Typography variant="body2" sx={{ alignSelf: 'center' }}>{page} / {pages}</Typography>
+                <Button size="small" disabled={page >= pages} onClick={() => setPage((x) => x + 1)}>Next</Button>
+              </Stack>
+            )}
+          </Box>
+        )}
+      </CardContent></Card>
+      {open && <SupportThread uid={open} onClose={() => setOpen(null)} />}
+    </Box>
+  );
+}
+
 // ── Roles & Access (access/roles) — super only ───────────────────────────────
 function RolesSection() {
   const [data, setData] = useState(null);
@@ -1241,6 +1401,7 @@ const SECTION_COMPONENTS = {
   campaigns: CampaignsSection,
   'event-log': EventLogSection,
   'ai-usage': AiUsageSection,
+  'support-dms': SupportDmsSection,
   pricing: PricingSection,
   config: ConfigSection,
   secrets: SecretsSection,

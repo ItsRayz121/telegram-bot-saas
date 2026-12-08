@@ -28,6 +28,9 @@ class User(db.Model):
     # Google account ID (the ID token's `sub`) once the user signs in with Google. Google users keep
     # auth_provider='email': their identity is still the (Google-verified) email address.
     google_sub = db.Column(db.String(64), unique=True, nullable=True, index=True)
+    # Discord user ID of an account made (or first signed in) with "Continue with Discord".
+    # The Guildizer link (several Discord accounts per user) lives in Guildizer's own DB.
+    discord_user_id = db.Column(db.String(32), unique=True, nullable=True, index=True)
     # Every JWT issued before this moment is rejected (auth.is_token_revoked). Set when an account is
     # taken back from someone who registered the address without owning it.
     sessions_valid_after = db.Column(db.DateTime, nullable=True)
@@ -192,6 +195,7 @@ class User(db.Model):
             "auth_provider": self.auth_provider or "email",
             "email_linked": bool(self.email),
             "google_linked": bool(self.google_sub),
+            "discord_signin": bool(self.discord_user_id),
             "has_password": bool(self.password_hash),
             "subscription_tier": self.subscription_tier,
             "subscription_expires": self.subscription_expires.isoformat() if self.subscription_expires else None,

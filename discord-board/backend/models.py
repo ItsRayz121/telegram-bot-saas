@@ -45,6 +45,7 @@ class User(Base):
     telegizer_user_id = Column(BigInteger, nullable=True, index=True)
     # session_epoch at link time; a later "log out everywhere" (epoch bump) ends the link.
     telegizer_link_epoch = Column(Integer, nullable=True)
+    telegizer_linked_at = Column(DateTime, nullable=True)   # newest link is shown by default
     # When the server list (UserGuild rows) was last read from Discord.
     guilds_synced_at = Column(DateTime, nullable=True)
 
@@ -2065,3 +2066,41 @@ class AIOptOut(Base):
 
     user_id = Column(BigInteger, primary_key=True, autoincrement=False)   # Discord user id
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class SupportChat(Base):
+    """A "Talk to support" session in the official bot's DMs (dm_support.py). AI answers
+    only while one is open; it closes on "End chat", after 30 idle minutes, or when a
+    limit is hit. Shown in the admin panel with its messages."""
+
+    __tablename__ = "support_chats"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    discord_user_id = Column(BigInteger, nullable=False, index=True)
+    username = Column(String(64), nullable=True)
+    telegizer_user_id = Column(BigInteger, nullable=True)
+    status = Column(String(12), nullable=False, default="open")   # open | closed | capped | idle
+    ai_replies = Column(Integer, nullable=False, default=0)
+    input_tokens = Column(Integer, nullable=False, default=0)
+    output_tokens = Column(Integer, nullable=False, default=0)
+    started_at = Column(DateTime, default=datetime.utcnow, index=True)
+    last_at = Column(DateTime, default=datetime.utcnow)
+    ended_at = Column(DateTime, nullable=True)
+
+
+class SupportMessage(Base):
+    """Every message in the official bot's DMs, both ways, for the admin panel: what
+    people ask and what they got (a menu, an FAQ answer, an AI reply, a fallback).
+    Pruned after RETENTION_SUPPORT_DAYS (retention.py). Text is capped at 1500 chars."""
+
+    __tablename__ = "support_messages"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    discord_user_id = Column(BigInteger, nullable=False, index=True)
+    chat_id = Column(Integer, nullable=True, index=True)        # SupportChat while one is open
+    direction = Column(String(3), nullable=False)               # in | out
+    source = Column(String(40), nullable=False, default="")     # user | menu | faq:<key> | ai | fallback | ...
+    text = Column(Text, nullable=True)
+    input_tokens = Column(Integer, nullable=True)
+    output_tokens = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)

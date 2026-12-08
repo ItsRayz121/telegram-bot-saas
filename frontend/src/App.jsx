@@ -41,6 +41,7 @@ const DebugPanel = lazyWithRetry(() => import('./components/DebugPanel'));
 const SHOW_DEBUG_PANEL = process.env.NODE_ENV === 'development'
   || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug') === '1');
 const Login = lazyWithRetry(() => import('./pages/Login'));
+const DiscordSignIn = lazyWithRetry(() => import('./pages/DiscordSignIn'));
 const Register = lazyWithRetry(() => import('./pages/Register'));
 const NotFound = lazyWithRetry(() => import('./pages/NotFound'));
 
@@ -195,7 +196,9 @@ function AppRoute({ children }) {
   // Users who authenticated via Telegram (provider = 'telegram' or 'both') don't
   // need to verify their email to access the dashboard — Telegram is their primary auth.
   // Only pure email-registered accounts must verify before entry.
-  const hasTelegramAuth = user.auth_provider === 'telegram' || user.auth_provider === 'both';
+  // Discord-made accounts without an email have nothing to verify either.
+  const hasTelegramAuth = user.auth_provider === 'telegram' || user.auth_provider === 'both'
+    || (user.auth_provider === 'discord' && !user.email);
   if (user.email_verified === false && !hasTelegramAuth) return <Navigate to="/verify-email" replace />;
   return <AppLayout>{children}</AppLayout>;
 }
@@ -243,7 +246,8 @@ function PublicOnlyRoute({ children }) {
   const token = localStorage.getItem('token');
   if (!token) return children;
   const user = _storedUser();
-  const hasTelegramAuth = user.auth_provider === 'telegram' || user.auth_provider === 'both';
+  const hasTelegramAuth = user.auth_provider === 'telegram' || user.auth_provider === 'both'
+    || (user.auth_provider === 'discord' && !user.email);
   if (user.email_verified === false && !hasTelegramAuth) return <Navigate to="/verify-email" replace />;
   return <Navigate to="/dashboard" replace />;
 }
@@ -359,6 +363,7 @@ export default function App({ Router = BrowserRouter, routerProps } = {}) {
 
             {/* ── Auth (no sidebar) ─────────────────────────────────────────── */}
             <Route path="/login"          element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
+            <Route path="/auth/discord"   element={<DiscordSignIn />} />
             <Route path="/register"       element={<PublicOnlyRoute><Register /></PublicOnlyRoute>} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password"  element={<ResetPassword />} />

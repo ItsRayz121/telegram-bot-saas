@@ -186,7 +186,7 @@ def list_users():
     elif status == "suspicious":
         query = query.filter(User.is_suspicious == True)  # noqa: E712
 
-    if auth_provider in ("email", "telegram", "both"):
+    if auth_provider in ("email", "telegram", "both", "discord"):
         query = query.filter(User.auth_provider == auth_provider)
 
     if verified == "yes":

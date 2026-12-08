@@ -8,6 +8,7 @@ import {
   OrDivider, MethodButton, TermsNote, BackToOptions, StepFade,
 } from '../components/auth/AuthFields';
 import GoogleButton from '../components/auth/GoogleButton';
+import DiscordButton, { useDiscordSignInAvailable } from '../components/auth/DiscordButton';
 import TwoFactorStep from '../components/auth/TwoFactorStep';
 import useGoogleSignIn from '../components/auth/useGoogleSignIn';
 import { getGoogleConfig } from '../utils/googleIdentity';
@@ -29,13 +30,14 @@ export default function Register() {
   const refCode = searchParams.get('ref') || '';
   const [googleOk, setGoogleOk] = useState(null); // null = still checking
   const google = useGoogleSignIn({ refCode });
+  const discordOk = useDiscordSignInAvailable();
   useEffect(() => {
     let alive = true;
     getGoogleConfig().then((c) => { if (alive) setGoogleOk((v) => (v === null ? !!c.enabled && !isTelegramMiniApp() : v)); });
     return () => { alive = false; };
   }, []);
   // Step 1 offers the methods; ?method=email is the short form. Keep ?ref= across both.
-  const emailStep = searchParams.get('method') === 'email' || googleOk === false;
+  const emailStep = searchParams.get('method') === 'email' || (googleOk === false && discordOk === false);
   const keepRef = refCode ? { ref: refCode } : {};
   const toEmail = () => setSearchParams({ ...keepRef, method: 'email' });
   const toOptions = () => { setError(''); setSearchParams(keepRef); };
@@ -136,7 +138,10 @@ export default function Register() {
         <StepFade stepKey="options">
           {inviteBanner}
           <FormError message={google.error} attempt={google.attempt} />
-          <GoogleButton text="signup_with" onCredential={google.onCredential} onAvailability={setGoogleOk} busy={google.busy} />
+          <Box sx={{ display: 'grid', gap: 1.25 }}>
+            <GoogleButton text="signup_with" onCredential={google.onCredential} onAvailability={setGoogleOk} busy={google.busy} />
+            <DiscordButton available={discordOk} refCode={refCode} label="Sign up with Discord" />
+          </Box>
           <OrDivider />
           <MethodButton onClick={toEmail}>Sign up with email</MethodButton>
           <TermsNote aup />
@@ -149,10 +154,10 @@ export default function Register() {
   return (
     <AuthShell
       scene="register"
-      title={googleOk ? 'Sign up with email' : 'Create your free account'}
+      title={googleOk || discordOk ? 'Sign up with email' : 'Create your free account'}
       subtitle="Free plan forever, with Pro free for 14 days. No card needed."
       footer={<LegalLinks />}
-      above={googleOk ? <BackToOptions onClick={toOptions}>All sign-up options</BackToOptions> : null}
+      above={googleOk || discordOk ? <BackToOptions onClick={toOptions}>All sign-up options</BackToOptions> : null}
     >
       <StepFade stepKey="email">
       {inviteBanner}

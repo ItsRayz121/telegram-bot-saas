@@ -302,6 +302,8 @@ def create_app():
         return is_token_revoked(jwt_payload)
 
     app.register_blueprint(auth_bp)
+    from .routes.discord_signin import discord_signin_bp
+    app.register_blueprint(discord_signin_bp)
     app.register_blueprint(bots_bp)
     app.register_blueprint(settings_bp)
     from .routes.night_mode import night_mode_bp
@@ -482,7 +484,8 @@ def create_app():
             user = _User.query.get(int(uid))
             if user and not user.email_verified and scope != "email_verify_pending":
                 # Telegram-only users authenticated via initData — no email to verify.
-                is_telegram_only = user.auth_provider == "telegram" and not user.email
+                # Same for Discord-made accounts whose Discord had no verified email.
+                is_telegram_only = user.auth_provider in ("telegram", "discord") and not user.email
                 if not is_telegram_only:
                     return jsonify({
                         "error": "Please verify your email address before accessing this feature. "
@@ -582,7 +585,7 @@ def create_app():
         '/api/auth/login', '/api/auth/register', '/api/auth/refresh',
         '/api/auth/verify-totp-login', '/api/auth/forgot-password',
         '/api/auth/reset-password', '/api/auth/verify-email',
-        '/api/miniapp/auth',
+        '/api/miniapp/auth', '/api/auth/discord',
     }
 
     @app.before_request

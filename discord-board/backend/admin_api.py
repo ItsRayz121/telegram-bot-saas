@@ -1136,3 +1136,108 @@ def purge_user(user_id: int):
           ", ".join(f"{k}={v}" for k, v in counts.items() if v))
     g.db.commit()
     return jsonify(ok=True, purged=counts)
+
+
+# ── Bot DMs & support (dm_support.py) ──────────────────────────────────────────
+@admin_bp.get("/api/admin/support/overview")
+@admin_required
+def support_overview():
+    """What people send the official bot and what they get back, over `days`."""
+    from collections import Counter
+    from models import SupportChat, SupportMessage
+    import dm_support
+    days = _as_int(request.args.get("days", 7), 7, 1, 90)
+    since = datetime.utcnow() - timedelta(days=days)
+    rows = (g.db.query(SupportMessage.direction, SupportMessage.source, SupportMessage.discord_user_id,
+                       SupportMessage.input_tokens, SupportMessage.output_tokens)
+            .filter(SupportMessage.created_at >= since).all())
+    people = {r[2] for r in rows if r[0] == "in"}
+    out_sources = Counter(r[1] for r in rows if r[0] == "out")
+    faq = Counter(s.split(":", 1)[1] for s in out_sources.elements() if s.startswith("faq:"))
+    tokens_in = sum(int(r[3] or 0) for r in rows)
+    tokens_out = sum(int(r[4] or 0) for r in rows)
+    # The questions the fixed answers missed: the best list of what to add next.
+    unanswered = []
+    fallback_rows = (g.db.query(SupportMessage).filter(SupportMessage.created_at >= since,
+                                                       SupportMessage.source == "fallback")
+                     .order_by(SupportMessage.id.desc()).limit(20).all())
+    for fb in fallback_rows:
+        q = (g.db.query(SupportMessage).filter(SupportMessage.discord_user_id == fb.discord_user_id,
+                                               SupportMessage.direction == "in", SupportMessage.id < fb.id)
+             .order_by(SupportMessage.id.desc()).first())
+        if q is not None and q.text:
+            unanswered.append({"discord_user_id": str(q.discord_user_id), "text": q.text[:300],
+                               "at": q.created_at.isoformat() if q.created_at else None})
+    chats = g.db.query(SupportChat).filter(SupportChat.started_at >= since).count()
+    capped = g.db.query(SupportChat).filter(SupportChat.started_at >= since, SupportChat.status == "capped").count()
+    lim = dm_support.limits()
+    return jsonify(
+        days=days, people=len(people), messages_in=sum(1 for r in rows if r[0] == "in"),
+        menus=out_sources.get("menu", 0), faq_answers=sum(faq.values()),
+        fallbacks=out_sources.get("fallback", 0), ai_replies=out_sources.get("ai", 0),
+        support_chats=chats, capped_chats=capped, input_tokens=tokens_in, output_tokens=tokens_out,
+        top_faq=[{"key": k, "count": c} for k, c in faq.most_common(10)],
+        unanswered=unanswered, ai_enabled=dm_support.ai_enabled(), logging=dm_support.log_enabled(),
+        limits=lim,
+    )
+
+
+@admin_bp.get("/api/admin/support/people")
+@admin_required
+def support_people():
+    """People who DM'd the official bot, most recent first, with counts."""
+    from models import SupportChat, SupportMessage
+    page = _as_int(request.args.get("page", 1), 1, 1, 10_000)
+    per = 30
+    last = (g.db.query(SupportMessage.discord_user_id, func.max(SupportMessage.id).label("last_id"),
+                       func.count(SupportMessage.id).label("n"))
+            .group_by(SupportMessage.discord_user_id)
+            .order_by(func.max(SupportMessage.id).desc()))
+    total = last.count()
+    rows = last.offset((page - 1) * per).limit(per).all()
+    ids = [r[0] for r in rows]
+    users = {u.id: u for u in g.db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+    msgs = {m.id: m for m in g.db.query(SupportMessage).filter(SupportMessage.id.in_([r[1] for r in rows])).all()} if rows else {}
+    ai_counts = dict(g.db.query(SupportMessage.discord_user_id, func.count(SupportMessage.id))
+                     .filter(SupportMessage.discord_user_id.in_(ids), SupportMessage.source == "ai")
+                     .group_by(SupportMessage.discord_user_id).all()) if ids else {}
+    open_ids = {c[0] for c in g.db.query(SupportChat.discord_user_id)
+                .filter(SupportChat.discord_user_id.in_(ids), SupportChat.status == "open").all()} if ids else set()
+    out = []
+    for uid, last_id, n in rows:
+        u = users.get(uid)
+        m = msgs.get(last_id)
+        out.append({
+            "discord_user_id": str(uid),
+            "username": (u.username if u else None),
+            "avatar_url": (u.avatar_url() if u else None),
+            "linked": bool(u and u.telegizer_user_id),
+            "messages": int(n), "ai_replies": int(ai_counts.get(uid, 0)), "open_chat": uid in open_ids,
+            "last_text": (m.text or "")[:160] if m else "", "last_source": m.source if m else "",
+            "last_at": m.created_at.isoformat() if m and m.created_at else None,
+        })
+    return jsonify(page=page, per_page=per, total=total, people=out)
+
+
+@admin_bp.get("/api/admin/support/people/<int:discord_user_id>")
+@admin_required
+def support_thread(discord_user_id: int):
+    """One person's DM thread with the official bot (last 300 messages) and their chats."""
+    from models import SupportChat, SupportMessage
+    msgs = (g.db.query(SupportMessage).filter(SupportMessage.discord_user_id == discord_user_id)
+            .order_by(SupportMessage.id.desc()).limit(300).all())
+    chats = (g.db.query(SupportChat).filter(SupportChat.discord_user_id == discord_user_id)
+             .order_by(SupportChat.id.desc()).limit(50).all())
+    u = g.db.get(User, discord_user_id)
+    return jsonify(
+        user={"discord_user_id": str(discord_user_id), "username": u.username if u else None,
+              "linked": bool(u and u.telegizer_user_id),
+              "telegizer_user_id": str(u.telegizer_user_id) if u and u.telegizer_user_id else None},
+        messages=[{"id": m.id, "direction": m.direction, "source": m.source, "text": m.text,
+                   "chat_id": m.chat_id, "tokens": (int(m.input_tokens or 0) + int(m.output_tokens or 0)) or None,
+                   "at": m.created_at.isoformat() if m.created_at else None} for m in reversed(msgs)],
+        chats=[{"id": c.id, "status": c.status, "ai_replies": c.ai_replies,
+                "tokens": int(c.input_tokens or 0) + int(c.output_tokens or 0),
+                "started_at": c.started_at.isoformat() if c.started_at else None,
+                "ended_at": c.ended_at.isoformat() if c.ended_at else None} for c in chats],
+    )

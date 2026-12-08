@@ -17,6 +17,12 @@ cookies, logging out or a new browser meant "Connect Discord" again. Now:
   scope; refreshing never re-adds the bot.) A failed Discord call keeps the list; a
   revoked authorization removes access.
 
+Several Discord accounts per Telegizer account: linking another Discord account
+keeps the earlier ones. The website shows one at a time: the one named in the
+X-Guildizer-Account header (it must be linked to this login), else the most recently
+linked. Kill switch: GUILDIZER_MULTI_DISCORD_ENABLED=0 (linking moves the account
+again, as before; links made meanwhile stay, and the newest one is used).
+
 Kill switch: GUILDIZER_ACCOUNT_LINK_ENABLED=0 (Telegizer logins stop counting as
 Discord logins; cookies and the Activity keep working).
 """
@@ -39,6 +45,7 @@ from models import User
 log = logging.getLogger("guildizer.account_link")
 
 TOKEN_HEADER = "X-Telegizer-Token"
+ACCOUNT_HEADER = "X-Guildizer-Account"
 REFRESH_AFTER = timedelta(hours=12)
 _TTL, _FAIL_TTL = 60.0, 5.0
 _cache: dict[str, tuple[float, int | None]] = {}
@@ -46,6 +53,10 @@ _cache: dict[str, tuple[float, int | None]] = {}
 
 def enabled() -> bool:
     return os.getenv("GUILDIZER_ACCOUNT_LINK_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def multi_enabled() -> bool:
+    return os.getenv("GUILDIZER_MULTI_DISCORD_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def telegizer_user_id() -> int | None:
@@ -76,27 +87,55 @@ def telegizer_user_id() -> int | None:
     return uid
 
 
+def linked_users(db, tg_id: int) -> list:
+    """Discord accounts linked to this Telegizer account, newest link first.
+    "Log out everywhere" (session_epoch bump) ends a link too."""
+    rows = db.query(User).filter(User.telegizer_user_id == tg_id).all()
+    live = [u for u in rows if int(u.telegizer_link_epoch or 0) == int(u.session_epoch or 0)]
+    live.sort(key=lambda u: (u.telegizer_linked_at or datetime.min, u.id), reverse=True)
+    return live
+
+
+def _wanted_account() -> int | None:
+    raw = (request.headers.get(ACCOUNT_HEADER) or "").strip() if has_request_context() else ""
+    return int(raw) if raw.isdigit() and len(raw) <= 20 else None
+
+
 def linked_discord_id(db) -> int | None:
     tg = telegizer_user_id()
     if tg is None:
         return None
-    user = db.query(User).filter(User.telegizer_user_id == tg).first()
-    if user is None:
+    users = linked_users(db, tg)
+    if not users:
         return None
-    # "Log out everywhere" (session_epoch bump) ends the link too.
+    wanted = _wanted_account()
+    for u in users:
+        if u.id == wanted:
+            return u.id
+    return users[0].id
+
+
+def linked_for_discord(db, discord_id: int) -> int | None:
+    """The Telegizer account this Discord account is linked to (live link only)."""
+    user = db.get(User, int(discord_id))
+    if user is None or user.telegizer_user_id is None:
+        return None
     if int(user.telegizer_link_epoch or 0) != int(user.session_epoch or 0):
         return None
-    return user.id
+    return int(user.telegizer_user_id)
 
 
 def link(db, discord_id: int, tg_id: int) -> None:
-    """One Telegizer account ↔ one Discord account: re-linking moves it."""
-    for other in db.query(User).filter(User.telegizer_user_id == tg_id, User.id != discord_id):
-        other.telegizer_user_id = None
+    """Attach this Discord account to the Telegizer account. With several accounts
+    allowed the earlier ones stay linked; otherwise re-linking moves it."""
+    if not multi_enabled():
+        for other in db.query(User).filter(User.telegizer_user_id == tg_id, User.id != discord_id):
+            other.telegizer_user_id = None
     user = db.get(User, discord_id)
     if user is not None:
         user.telegizer_user_id = tg_id
         user.telegizer_link_epoch = int(user.session_epoch or 0)
+        user.telegizer_linked_at = datetime.utcnow()
 
 
 def unlink(db, discord_id: int) -> None:

@@ -184,6 +184,17 @@ def init_db():
             "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_google_sub ON users (google_sub)",
             "ix_users_google_sub",
         )
+        # "Continue with Discord": the Discord user ID behind a Discord-made account.
+        _run_alter(
+            db.engine,
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS discord_user_id VARCHAR(32)",
+            "users.discord_user_id",
+        )
+        _run_alter(
+            db.engine,
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_discord_user_id ON users (discord_user_id)",
+            "ix_users_discord_user_id",
+        )
         _run_alter(
             db.engine,
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_valid_after TIMESTAMP",

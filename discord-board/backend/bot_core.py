@@ -36,6 +36,7 @@ import campaign_views
 import command_cleanup
 import command_registrar
 import digest_runtime
+import dm_support
 import dm_welcome
 import flood_guard
 import mod_approvals
@@ -782,19 +783,19 @@ class CoreMixin:
                 )
 
     async def _handle_dm(self, message: discord.Message) -> None:
-        """DM assistant (Phase 17): AI replies grounded on the member's own
-        tasks/reminders/notes. White-label bots answer as themselves — the
-        custom-assistant lineage rides the same fleet.
+        """Official bot: account-aware card, fixed answers, AI only in a support chat
+        (dm_support.py). White-label bots: the DM assistant (Phase 17), AI replies
+        grounded on the member's own tasks/reminders/notes, answering as themselves.
 
         A first DM (or hi / help / menu) gets the welcome card first; a bare
         greeting gets only the card."""
+        if self.custom_bot_id is None:
+            await self._handle_official_dm(message)
+            return
         bot_key = self.custom_bot_id or 0
         if dm_welcome.should_show(bot_key, message.author.id, message.content or ""):
-            if self.custom_bot_id is None:
-                embed, view = dm_welcome.official_card(self.application_id)
-            else:
-                name = self.user.name if self.user else ""
-                embed, view = dm_welcome.custom_card(name, [g.name for g in self.guilds])
+            name = self.user.name if self.user else ""
+            embed, view = dm_welcome.custom_card(name, [g.name for g in self.guilds])
             kwargs = {"embed": embed}
             if view is not None:
                 kwargs["view"] = view
@@ -835,6 +836,113 @@ class CoreMixin:
             return
         await asyncio.to_thread(self._log_ai, None, message.author.id, result)
         await governor.safe(message.channel.send(result.text[:1950]), what="dm reply")
+
+    async def _handle_official_dm(self, message: discord.Message) -> None:
+        """The official bot's DMs (dm_support.py). Order: an open support chat gets an AI
+        reply; otherwise the card (first DM / hi / menu), then a fixed answer if the
+        message matches one, else a short pointer with the card's buttons."""
+        uid = message.author.id
+        text = (message.content or "").strip()
+        key = (0, uid)
+        now = time.monotonic()
+        if now - _dm_last.get(key, 0.0) < 2:      # flood guard: one reply per 2 s
+            return
+        _dm_last[key] = now
+        chat_id = await asyncio.to_thread(dm_support.open_chat, uid)
+        await asyncio.to_thread(dm_support.record, uid, "in", "user", text or "[attachment]", chat_id)
+        status = await asyncio.to_thread(dm_support.account_status, uid)
+
+        if chat_id is not None and text:
+            if not dm_support.ai_enabled() or await asyncio.to_thread(privacy.is_opted_out, uid):
+                await asyncio.to_thread(dm_support.end_chat, uid)
+                reply = ("Live answers aren't available right now. Our team reads the contact page: "
+                         f"{dm_support.contact_url()}")
+                await governor.safe(message.channel.send(reply), what="dm support off")
+                await asyncio.to_thread(dm_support.record, uid, "out", "ai_off", reply, chat_id)
+                return
+            async with message.channel.typing():
+                reply, source, result = await asyncio.to_thread(dm_support.ai_reply, uid, chat_id, text, status)
+            tokens = (result.input_tokens, result.output_tokens) if result else None
+            view = dm_support.end_view() if source == "ai" else None
+            await governor.safe(message.channel.send(reply[:1950], **({"view": view} if view else {})),
+                                what="dm support reply")
+            await asyncio.to_thread(dm_support.record, uid, "out", source, reply, chat_id, tokens)
+            if result is not None:
+                await asyncio.to_thread(self._log_ai, None, uid, result)
+            return
+
+        showed_card = False
+        if dm_welcome.should_show(0, uid, text):
+            embed, view = dm_support.card(status, self.application_id)
+            await governor.safe(message.channel.send(embed=embed, view=view), what="dm welcome")
+            await asyncio.to_thread(dm_support.record, uid, "out", "menu", embed.description, chat_id)
+            showed_card = True
+            if not text or dm_support.is_greeting(text):
+                return
+        if dm_support.is_thanks(text):
+            await governor.safe(message.channel.send(dm_support.THANKS_REPLY), what="dm thanks")
+            await asyncio.to_thread(dm_support.record, uid, "out", "thanks", dm_support.THANKS_REPLY, chat_id)
+            return
+        hit = dm_support.match_faq(text)
+        if hit is not None:
+            faq_key, answer, link = hit
+            await governor.safe(message.channel.send(answer, view=dm_support.answer_view(link)), what="dm faq")
+            await asyncio.to_thread(dm_support.record, uid, "out", f"faq:{faq_key}", answer, chat_id)
+            return
+        if showed_card:
+            return                      # the card already answers "what can you do"
+        await governor.safe(message.channel.send(dm_support.FALLBACK,
+                                                 view=dm_support.card_view(status, self.application_id)),
+                            what="dm fallback")
+        await asyncio.to_thread(dm_support.record, uid, "out", "fallback", dm_support.FALLBACK, chat_id)
+
+    async def _official_dm_button(self, interaction: discord.Interaction, cid: str) -> None:
+        """Talk to support / End chat / Referrals on the official bot's DM messages."""
+        uid = interaction.user.id
+        name = getattr(interaction.user, "name", "") or ""
+        try:
+            if cid == dm_support.SUPPORT_ID:
+                status = await asyncio.to_thread(dm_support.account_status, uid, False)
+                await asyncio.to_thread(dm_support.record, uid, "in", "button:support", "Talk to support")
+                if not dm_support.ai_enabled() or await asyncio.to_thread(privacy.is_opted_out, uid):
+                    reply = ("Our team answers through the contact page. Describe the problem there and "
+                             f"include your Discord name: {dm_support.contact_url()}")
+                    await interaction.response.send_message(reply)
+                    await asyncio.to_thread(dm_support.record, uid, "out", "support_contact", reply)
+                    return
+                chat_id = await asyncio.to_thread(dm_support.start_chat, uid, name, status.get("tg_id"))
+                reply = ("You're talking to Guildizer support. Tell me what you need in one message and "
+                         "I'll answer here. Our team can read this chat.")
+                await interaction.response.send_message(reply, view=dm_support.end_view())
+                await asyncio.to_thread(dm_support.record, uid, "out", "support_start", reply, chat_id)
+            elif cid == dm_support.END_ID:
+                ended = await asyncio.to_thread(dm_support.end_chat, uid)
+                reply = ("Chat ended. Message me any time, or type menu for the buttons."
+                         if ended else "There's no open chat. Type menu for the buttons.")
+                await interaction.response.send_message(reply)
+                await asyncio.to_thread(dm_support.record, uid, "out", "support_end", reply)
+            elif cid == dm_support.REFERRALS_ID:
+                await interaction.response.defer()
+                await asyncio.to_thread(dm_support.record, uid, "in", "button:referrals", "Referrals")
+                status = await asyncio.to_thread(dm_support.account_status, uid, False)
+                acct = (await asyncio.to_thread(dm_support.fetch_account, status["tg_id"])
+                        if status.get("linked") else None)
+                if not status.get("linked"):
+                    await interaction.followup.send(
+                        "Sign up first and you'll get your own referral link.",
+                        view=dm_support.card_view(status, self.application_id))
+                    source = "referrals_signup"
+                elif not acct or not acct.get("referral_link") or acct.get("referrals_enabled") is False:
+                    await interaction.followup.send("Your referral link is on the referrals page.",
+                                                    view=dm_support.referral_view())
+                    source = "referrals_link"
+                else:
+                    await interaction.followup.send(embed=dm_support.referral_embed(acct),
+                                                    view=dm_support.referral_view())
+                    source = "referrals"
+                await asyncio.to_thread(dm_support.record, uid, "out", source, None)
+        except Exception:  # noqa: BLE001 - a stale or double click must never raise
+            log.debug("dm button reply failed", exc_info=True)
 
     @staticmethod
     def _personal_context(user_id):
@@ -1557,6 +1665,10 @@ class CoreMixin:
         if interaction.type != discord.InteractionType.component:
             return
         cid = str((interaction.data or {}).get("custom_id") or "")
+        if cid.startswith("gz:dm:"):
+            if self.custom_bot_id is None:
+                await self._official_dm_button(interaction, cid)
+            return
         if not cid.startswith("gti:"):
             return
         try:

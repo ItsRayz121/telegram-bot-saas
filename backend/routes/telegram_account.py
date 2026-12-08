@@ -34,7 +34,9 @@ def generate_connect_code():
     if not user:
         return jsonify({"error": "User not found"}), 404
 
-    if not user.email_verified:
+    # A Discord-made account with no email proved who it is through Discord.
+    discord_only = user.auth_provider == "discord" and not user.email
+    if not user.email_verified and not discord_only:
         return jsonify({"error": "Verify your email before connecting Telegram"}), 403
 
     # Invalidate any existing unused codes for this user
