@@ -4432,7 +4432,7 @@ git push origin main
 - `close_ticket` removes the open record first; if it was already gone (closed by someone else) it does nothing, so a ticket is never closed twice.
 - Auto-close retries are capped at 3 per ticket (retry cap policy); a deleted thread is forgotten at once.
 
-## `PHASE8_SHA` — "Open in Discord" on the bot's DM welcome card
+## `c740b6d` — "Open in Discord" on the bot's DM welcome card
 **Date:** 2026-12-08 · **Risk:** low · **Touches:** hot path (DM welcome)
 
 ### What changed
@@ -4440,7 +4440,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert PHASE8_SHA
+git revert c740b6d
 git push origin main
 ```
 
