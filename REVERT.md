@@ -2924,7 +2924,7 @@ Unset `OUTBOUND_USE_PROXY` (Guildizer API + Discord Bot services): back to direc
 
 ---
 
-## `1873649` — team invitations: re-send always works, no more rolled-back invites
+## `(this commit)` — team invitations: re-send always works, no more rolled-back invites
 **Date:** 2026-11-09 · **Risk:** low · **Touches:** data deletion (superseded pending invitations)
 
 ### What changed
@@ -2955,7 +2955,7 @@ git push origin main
 
 ---
 
-## `1873649` — auto-delete of command replies on every bot (Telegram + Discord, official + custom)
+## `(this commit)` — auto-delete of command replies on every bot (Telegram + Discord, official + custom)
 **Date:** 2026-11-09 · **Risk:** medium · **Touches:** hot path (every group command), data deletion (bot messages only)
 
 ### What changed
@@ -2982,7 +2982,7 @@ git push origin main
 
 ---
 
-## `1873649` — unified per-command Command Management (delete command / delete reply / time / status), persisted cleanup jobs
+## `(this commit)` — unified per-command Command Management (delete command / delete reply / time / status), persisted cleanup jobs
 **Date:** 2026-11-09 · **Risk:** medium · **Touches:** data deletion (command + bot messages), hot path (every group command / slash command)
 
 ### What changed
@@ -3597,7 +3597,7 @@ git push origin main
 
 ---
 
-## `1873649` — Task flow: no repeated questions, next task shown, honest statuses
+## `(this commit)` — Task flow: no repeated questions, next task shown, honest statuses
 **Date:** 2026-11-13 · **Risk:** low · **Touches:** hot path (bot DM task flow, Telegram official + custom; Guildizer proof modal)
 
 ### What changed
@@ -3711,7 +3711,7 @@ Set `INVITE_XP_ENABLED=0` on the **backend** service (Telegram) and/or the **Gui
 
 ---
 
-## `1873649` — web app moved from Create React App to Vite; homepage pre-rendered
+## `(this commit)` — web app moved from Create React App to Vite; homepage pre-rendered
 **Date:** 2026-11-28 · **Risk:** medium · **Touches:** every page of the web app (build tool), Telegram Mini App boot (`tg-boot.js` now deferred)
 
 ### What changed
