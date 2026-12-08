@@ -9,7 +9,7 @@ import {
   ArrowBack, SmartToy, Person, Lock, DeleteForever, Schedule,
   Security, CheckCircle, ContentCopy, Telegram, LinkOff, OpenInNew,
   Add, Star, StarBorder, Delete, CalendarMonth, MailOutline,
-  CardGiftcard, People, Group, PersonAdd, Cancel,
+  CardGiftcard, People, Group, PersonAdd, Cancel, Link as LinkIcon,
 } from '@mui/icons-material';
 import { List, ListItem, ListItemText, ListItemSecondaryAction, Tooltip, Select, MenuItem, FormControl, InputLabel, LinearProgress } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
@@ -19,6 +19,7 @@ import { track } from '../services/analytics';
 import TimezoneSelect from '../components/TimezoneSelect';
 import ReferralLinks from '../components/ReferralLinks';
 import { guildizerUnlinkAccount } from '../services/guildizerApi';
+import DiscordConnection from './guildizer/DiscordConnection';
 
 function safeParseUser() {
   try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
@@ -1144,9 +1145,17 @@ export default function Settings() {
           </Section>
         )}
 
-        {/* Connect Telegram */}
-        <Section title="Connect Telegram account" icon={<Telegram color="primary" />}>
-          <TelegramConnectSection user={user} onUserRefresh={fetchUser} />
+        {/* Connections: one place for both platforms (one account, both bots) */}
+        <Section title="Connections" icon={<LinkIcon color="primary" />}>
+          <Box id="telegram">
+            <Typography variant="subtitle2" fontWeight={600} mb={1}>Telegram</Typography>
+            <TelegramConnectSection user={user} onUserRefresh={fetchUser} />
+          </Box>
+          <Divider sx={{ my: 2.5 }} />
+          <Box id="discord">
+            <Typography variant="subtitle2" fontWeight={600} mb={1}>Discord</Typography>
+            <DiscordConnection />
+          </Box>
         </Section>
 
         {/* Linked Telegram Accounts */}

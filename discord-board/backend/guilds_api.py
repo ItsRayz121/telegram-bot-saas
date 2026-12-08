@@ -212,3 +212,55 @@ def guild_pulse_route(guild_id: int):
     if guild is None:
         return jsonify(error="not_found"), 404
     return jsonify(guild_pulse.pulse(g.db, guild))
+
+
+# --- "First five minutes" setup checklist ----------------------------------------
+# Shown on a server's page after the bot joins. The role-position step is checked in
+# the browser from /bot-access (live from Discord); the rest are read from settings.
+def setup_steps(db, guild_id: int) -> dict:
+    import protection
+    import settings as settings_mod
+    mod = protection.get_or_create(db, guild_id)
+    extra = protection._merged_extra(mod)
+    gs = settings_mod.get_or_create(db, guild_id)
+    ml = extra.get("mod_log") or {}
+    return {
+        "log_channel": bool(ml.get("enabled") and ml.get("channel_id")),
+        "moderation": bool(mod.cf_enabled or mod.rg_enabled),
+        "welcome": bool(gs.welcome_enabled and gs.welcome_channel_id),
+        "dismissed": bool((gs.extra or {}).get("setup_checklist_dismissed")),
+    }
+
+
+@guilds_bp.get("/api/guilds/<int:guild_id>/setup-checklist")
+@login_required
+def setup_checklist(guild_id: int):
+    ok, err = access.manage_or_403(g.db, g.user_id, guild_id)
+    if not ok:
+        return err
+    data = setup_steps(g.db, guild_id)
+    g.db.commit()          # get_or_create may have made the rows
+    data["read_only"] = access.is_read_only(g.db, g.user_id, guild_id)
+    return jsonify(data)
+
+
+@guilds_bp.post("/api/guilds/<int:guild_id>/setup-checklist/dismiss")
+@login_required
+def dismiss_setup_checklist(guild_id: int):
+    """Hide the checklist for this server (body {"dismissed": false} brings it back)."""
+    ok, err = access.manage_or_403(g.db, g.user_id, guild_id)
+    if not ok:
+        return err
+    if access.is_read_only(g.db, g.user_id, guild_id):
+        return jsonify(error="read_only"), 403
+    import settings as settings_mod
+    from flask import request
+    from sqlalchemy.orm.attributes import flag_modified
+    dismissed = (request.get_json(silent=True) or {}).get("dismissed", True) is not False
+    gs = settings_mod.get_or_create(g.db, guild_id)
+    extra = dict(gs.extra or {})
+    extra["setup_checklist_dismissed"] = dismissed
+    gs.extra = extra
+    flag_modified(gs, "extra")
+    g.db.commit()
+    return jsonify(dismissed=dismissed)

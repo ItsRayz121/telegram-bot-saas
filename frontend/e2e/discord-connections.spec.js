@@ -21,7 +21,10 @@ async function setup(page) {
   await page.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
   await page.route('**/api/**', (r) => json(r, {}));
   await page.route('**/api/health*', (r) => json(r, { status: 'ok' }));
-  await page.route('**/auth/me', (r) => json(r, { id: '555', username: 'rayz', global_name: 'Rayz', avatar_url: null }));
+  // Guildizer's /auth/me (not Telegizer's /api/auth/me, which gets a signed-in user below).
+  await page.route(/\/(?<!api\/)auth\/me$/, (r) => json(r, { id: '555', username: 'rayz', global_name: 'Rayz', avatar_url: null }));
+  await page.route('**/api/auth/me', (r) => json(r, { user: { id: 1, email: 'e2e@example.com', email_verified: true,
+    role: 'user', subscription_tier: 'free', telegram_connected: true, telegram_username: 'rayz_tg' } }));
   await page.route('**/api/guilds', (r) => json(r, { guilds: GUILDS, invite_url: 'https://gz.example/auth/discord/add', full_access_invite: true }));
   await page.route('**/api/custom-bots', (r) => json(r, { bots: [], entitled: false }));
 }
@@ -43,4 +46,27 @@ test('Manage servers: red badge, Re-add, missing permissions', async ({ page }) 
   await expect(page.getByRole('button', { name: /Re-add Guildizer/ })).toBeVisible();
   await expect(page.getByText('1 missing')).toBeVisible();
   await page.screenshot({ path: path.join(OUT, `discord-servers-${test.info().project.name}.png`), fullPage: true });
+});
+
+test('Server page: first-five-minutes checklist', async ({ page }) => {
+  await setup(page);
+  const guild = { ...GUILDS[0], channels: [{ id: '1', name: 'general', type: 0 }], roles: [], your_role: 'owner' };
+  await page.route('**/api/guilds/101', (r) => json(r, guild));
+  await page.route('**/api/guilds/101/setup-checklist', (r) => json(r, { log_channel: false, moderation: true, welcome: false, dismissed: false, read_only: false }));
+  await page.route('**/api/guilds/101/bot-access', (r) => json(r, { admin: false, missing_guild: [], roles_above: { count: 2, names: ['VIP', 'Members'] }, channels: {} }));
+  await page.goto('/guildizer/servers/101');
+  await expect(page.getByText('First five minutes · 1 of 4 done')).toBeVisible({ timeout: 20000 });
+  await page.screenshot({ path: path.join(OUT, `discord-checklist-${test.info().project.name}.png`), fullPage: true });
+  await page.getByRole('listitem').filter({ hasText: 'Set the welcome message' }).getByRole('button', { name: 'Open' }).click();
+  await expect(page).toHaveURL(/tab=Members&sub=Welcome/);
+});
+
+test('Settings: one Connections section for Telegram and Discord', async ({ page }) => {
+  await setup(page);
+  await page.goto('/settings');
+  await expect(page.getByText('Connections', { exact: true })).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('#discord')).toContainText('Connected as');
+  await expect(page.locator('#discord')).toContainText('Disconnect Discord');
+  await page.locator('#telegram').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(OUT, `discord-settings-${test.info().project.name}.png`) });
 });

@@ -21,6 +21,7 @@ import RoleDirectory from './tabs/RoleDirectory';
 import CommandsTab from './tabs/CommandsTab';
 import ProtectionTab from './tabs/ProtectionTab';
 import BotAccessBanner from './BotAccessBanner';
+import SetupChecklist from './SetupChecklist';
 import LevelingTab from './tabs/LevelingTab';
 import GuildizerCampaignsEntry from './campaigns/GuildizerCampaignsEntry';
 import BillingTab from './tabs/BillingTab';
@@ -298,6 +299,10 @@ function GuildizerServerDetailInner() {
 
       {guild?.bot_present && (
         <Box sx={{ mt: 2 }}><BotAccessBanner guildId={guildId} /></Box>
+      )}
+
+      {guild?.bot_present && (
+        <SetupChecklist guildId={guildId} onOpen={(tab, sub) => setSearchParams({ tab, sub }, { replace: true })} />
       )}
 
       {guild && (
