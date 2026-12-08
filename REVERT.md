@@ -4375,7 +4375,7 @@ git push origin main
 
 ---
 
-## `PHASE6_SHA` — Discord cards: clickable mentions, link buttons, banners, DM welcome
+## `c8710e6` — Discord cards: clickable mentions, link buttons, banners, DM welcome
 **Date:** 2026-12-08 · **Risk:** low · **Touches:** hot path (welcome/leave messages, scheduled posts, campaign posts, DMs)
 
 ### What changed
@@ -4386,7 +4386,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert PHASE6_SHA
+git revert c8710e6
 git push origin main
 ```
 
