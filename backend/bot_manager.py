@@ -2024,20 +2024,24 @@ class BotInstance:
                     "username": getattr(sender, "username", None) or "",
                     "thread_id": getattr(update.message, "message_thread_id", None),
                 },
-                app=self.app,
+                app=self.app_context,
                 group_id=group.id,
                 telegram_group_id=getattr(group, "telegram_group_id", None),
                 original_message=update.message,
             )
             escalated = event_id is not None
         except Exception as exc:
+            event_id = None
             logger.warning(f"/ask escalation failed: {exc}")
 
         if escalated:
-            await update.message.reply_text(
+            ack = await update.message.reply_text(
                 "✅ I've forwarded your question to the group admins — "
                 "you'll get an answer shortly."
             )
+            # An admin may answer by replying to this message instead of the question.
+            from .bot_features.escalation import remember_ack
+            remember_ack(self.app_context, event_id, getattr(ack, "message_id", None))
         else:
             await update.message.reply_text(
                 "I don't have that in the knowledge base yet — an admin can help with this one."
@@ -2762,6 +2766,25 @@ class BotInstance:
                                 logger.error(f"Auto-response error: {e}")
                             break
 
+        # An admin replying in the group to an escalated question answers it (see
+        # escalation.maybe_learn_from_group_reply). Kill switch: ESCALATION_GROUP_REPLY_LEARN=0.
+        if update.message.text and update.message.reply_to_message:
+            try:
+                from .bot_features.escalation import maybe_learn_from_group_reply
+                _msg = update.message
+
+                async def _sender_is_admin():
+                    try:
+                        cm = await context.bot.get_chat_member(_msg.chat_id, _msg.from_user.id)
+                        return cm.status in ("creator", "administrator")
+                    except Exception:
+                        return False
+
+                if await maybe_learn_from_group_reply(_msg, self.app_context, _sender_is_admin, group_id=group.id):
+                    return
+            except Exception as _esc_exc:
+                logger.debug(f"escalation group-reply error: {_esc_exc}")
+
         # Multimodal image AI
         image_settings = group.settings.get("image_ai", {})
         if image_settings.get("enabled", False) and (update.message.photo or update.message.document):
@@ -2883,7 +2906,7 @@ class BotInstance:
         auto_reply_triggers = []
         if kb_settings.get("use_auto_replies_as_knowledge", False):
             try:
-                with self.app.app_context():
+                with self.app_context.app_context():
                     from .models import AutoResponse
                     triggers = AutoResponse.query.filter_by(
                         group_id=group.id,
@@ -2945,7 +2968,7 @@ class BotInstance:
                         "username": uname,
                         "thread_id": getattr(update.message, "message_thread_id", None),
                     },
-                    app=self.app,
+                    app=self.app_context,
                     group_id=group.id,
                     telegram_group_id=getattr(group, "telegram_group_id", None),
                     original_message=update.message,
@@ -2954,10 +2977,12 @@ class BotInstance:
                 esc_settings = group.settings.get("escalation", {})
                 if event_id and esc_settings.get("public_ack", False):
                     try:
-                        await update.message.reply_text(
+                        ack = await update.message.reply_text(
                             "✅ I've passed your question along to the group admins — "
                             "you'll get an answer shortly."
                         )
+                        from .bot_features.escalation import remember_ack
+                        remember_ack(self.app_context, event_id, getattr(ack, "message_id", None))
                     except Exception:
                         pass
             except Exception as exc:

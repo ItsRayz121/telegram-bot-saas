@@ -49,6 +49,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `INACTIVE_GROUP_NUDGES` | `off` | **Telegizer (official and custom-linked groups).** Stops every "your group has been quiet" DM. `INACTIVE_NUDGE_AI=off` keeps the reminders but uses the fixed text instead of AI; `INACTIVE_NUDGE_MAX` (1–5, default 3) and `INACTIVE_NUDGE_GAP_DAYS` (default 7) tune the cap and spacing. |
 | `OFFICIAL_MENU_BUTTON` | `commands` / `off` | **Telegizer official bot.** At startup the bot sets its chat menu button to "Open App" (`FRONTEND_URL/mini-app`). `commands` shows Telegram's plain "/" menu instead; `off` leaves whatever BotFather has. Needs the ~30s restart. |
 | `OFFICIAL_WEBHOOKS` | `off` | **Telegizer.** Webhook URLs of official-bot groups answer 503 and post nothing. Custom-bot webhooks are not affected. |
+| `ESCALATION_GROUP_REPLY_LEARN` | `0` | **Telegizer (official and custom bots).** An admin replying in the group to an escalated question no longer resolves it or teaches the bot; the message is handled like any other. Answering by DM or from the dashboard still works. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4342,6 +4343,33 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - Guildizer backend suite: 436 passed; the one failure (one-click add expected "never Administrator") was updated to the new default and passes, plus a new test proves a lapsed bot is paused but never removed across 400 days.
 - Telegizer: analytics/command tests pass (new test: export returns every ranked member and honours the cap); frontend unit tests 192/192; production build OK; Playwright check at 375 px and 1440 px: Settings › General shows the timezone, Scheduler has no timezone card, Reports list refreshes on the 20 s poll, no page errors.
+
+---
+
+## `PHASE5_SHA` — answer escalations from the dashboard or by replying in the group; custom-bot escalations fixed
+**Date:** 2026-12-08 · **Risk:** medium · **Touches:** hot path (group message handler of the official and custom bots)
+
+### What changed
+- Escalation log shows one tab at a time (Waiting first) with counts. A waiting question can be answered in the dashboard: it is marked answered, can teach the bot (auto-reply saved), and can be posted in the group as a reply to the asker.
+- In the group, an admin replying to the escalated question (or to the bot's "I've passed this on" message) resolves it and, with auto-learn on, saves the answer. Only text replies reach a DB lookup; admin rights are checked only when the replied-to message is a pending escalation.
+- DM replies, group replies and dashboard answers share one resolve-and-learn path (`escalation.resolve_event`).
+- Bug fix: custom bots referenced `self.app`, which does not exist, so `/ask` and auto-reply escalations from custom bots were never recorded and auto-reply triggers never loaded. Now `self.app_context`.
+
+### To revert
+```bash
+git revert PHASE5_SHA
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old two-card escalation log, DM-only answering, and the old custom-bot code (escalations from custom bots silently fail again).
+- ⚠️ Answers already posted in groups stay posted. Auto-replies already learned stay in the Knowledge Base (delete them under AI › Auto Reply). Escalations already marked answered stay answered.
+
+### Kill switch (if any)
+`ESCALATION_GROUP_REPLY_LEARN=0` stops in-group reply matching. Dashboard posting only happens when an admin ticks "Post in the group".
+
+### Safety properties (verified, not assumed)
+- New tests: dashboard answer resolves, learns and posts as a reply in the right thread; `learn: false` saves nothing; admin replies to the question or the ack resolve and learn; non-admins, unrelated replies, commands, another group and the kill switch change nothing. Isolation tests still pass.
 
 ---
 

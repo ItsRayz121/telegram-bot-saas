@@ -2832,7 +2832,7 @@ function GroupSettingsInner() {
               <CollapsibleCard
                 id="tg.ai.escalation_auto_learn" status={esc.auto_learn !== false}
                 title="Auto-learn"
-                help="Saves each admin reply to an escalation as a Knowledge Base auto-reply, so the same question is answered automatically next time. See what was learned below."
+                help="Saves each admin answer to an escalation (a DM reply, a reply to the question in the group, or an answer from the dashboard) as a Knowledge Base auto-reply, so the same question is answered automatically next time. See the Learned tab below."
                 sx={{ mb: 2 }}
               >
                   <FormControlLabel
@@ -2848,6 +2848,7 @@ function GroupSettingsInner() {
                 onOpenKb={() => goToTarget(aiStatusTargets['Knowledge Base'])}
                 CardComponent={CollapsibleCard}
                 autoLearnOn={esc.auto_learn !== false}
+                canAnswer={!isViewer}
               />
             </>
           );

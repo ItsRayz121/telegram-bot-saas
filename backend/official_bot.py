@@ -2889,12 +2889,34 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as _se:
             _log.debug("social_reply error: %s", _se)
 
+    # An admin replying in the group to an escalated question answers it: the
+    # escalation is resolved and (with auto-learn on) the answer is saved for next
+    # time. Only text replies reach a DB lookup; admin rights are checked only on a
+    # match. Kill switch: ESCALATION_GROUP_REPLY_LEARN=0.
+    _answered_escalation = False
+    if text and flask_app and message.reply_to_message and message.from_user:
+        try:
+            from .bot_features.escalation import maybe_learn_from_group_reply
+
+            async def _sender_is_admin():
+                try:
+                    cm = await context.bot.get_chat_member(message.chat_id, message.from_user.id)
+                    return cm.status in ("creator", "administrator")
+                except Exception:
+                    return False
+
+            _answered_escalation = await maybe_learn_from_group_reply(
+                message, flask_app, _sender_is_admin, telegram_group_id=group_id)
+        except Exception as _esc_exc:
+            _log.debug("escalation group-reply error: %s", _esc_exc)
+
     # AI Knowledge-Base auto-reply — the "AI Auto-Reply" toggle. Off by default;
     # requires _msg_settings so we never call the AI on a settings-lookup failure.
     if (
         text and not text.startswith("/") and flask_app
         and message.from_user and not message.from_user.is_bot
         and _msg_settings is not None
+        and not _answered_escalation
         and not _feature_off("knowledge_base", "auto_reply_enabled")
     ):
         try:
@@ -6172,7 +6194,7 @@ async def cmd_auditlog(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def _maybe_escalate_kb(bot, flask_app, group_id, question, message, confidence):
     """Escalate a low-confidence / no-answer KB question to the group's admins.
 
-    Returns True if an escalation DM was actually sent. Honors the group's
+    Returns the escalation id (truthy) when one was recorded, else a falsy value. Honors the group's
     Escalation settings (enabled + ai_kb type + admin_ids); silently no-ops
     otherwise so we never spam.
     """
@@ -6212,10 +6234,10 @@ async def _maybe_escalate_kb(bot, flask_app, group_id, question, message, confid
             telegram_group_id=str(group_id),
             original_message=message,
         )
-        return event_id is not None
+        return event_id
     except Exception as exc:
         _log.debug("KB escalation failed: %s", exc)
-        return False
+        return None
 
 
 async def cmd_ask(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -6277,10 +6299,13 @@ async def cmd_ask(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.bot, flask_app, group_id, question, update.message, confidence
         )
         if escalated:
-            await update.message.reply_text(
+            ack = await update.message.reply_text(
                 "✅ I've forwarded your question to the group admins — "
                 "you'll get an answer shortly."
             )
+            # An admin may answer by replying to this message instead of the question.
+            from .bot_features.escalation import remember_ack
+            remember_ack(flask_app, escalated, getattr(ack, "message_id", None))
         else:
             await update.message.reply_text(
                 "I don't have that in the knowledge base yet — an admin can help with this one."
@@ -6402,10 +6427,12 @@ async def _maybe_auto_kb_reply(context, message, group_id, settings, flask_app):
     )
     if escalated and (settings or {}).get("escalation", {}).get("public_ack", False):
         try:
-            await message.reply_text(
+            ack = await message.reply_text(
                 "✅ I've passed your question along to the group admins — "
                 "you'll get an answer shortly."
             )
+            from .bot_features.escalation import remember_ack
+            remember_ack(flask_app, escalated, getattr(ack, "message_id", None))
         except Exception:
             pass
 

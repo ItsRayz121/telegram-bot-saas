@@ -2159,6 +2159,53 @@ def update_custom_command_table(bot_id, group_id):
 
 # ── Escalation endpoints ──────────────────────────────────────────────────────
 
+def _escalation_list(q):
+    """Shared list response: newest first, optional status filter, plus counts so
+    the dashboard can show Waiting / Answered tabs without loading everything."""
+    from sqlalchemy import func
+    counts = dict(q.with_entities(EscalationEvent.status, func.count(EscalationEvent.id))
+                  .group_by(EscalationEvent.status).all())
+    learned = q.filter(EscalationEvent.learned.is_(True)).count()
+    status = request.args.get("status")
+    if status in ("pending", "resolved", "ignored"):
+        q = q.filter_by(status=status)
+    elif status == "learned":
+        q = q.filter(EscalationEvent.learned.is_(True))
+    limit = max(1, min(request.args.get("limit", 100, type=int) or 100, 200))
+    events = q.order_by(EscalationEvent.created_at.desc()).limit(limit).all()
+    return jsonify({
+        "escalations": [e.to_dict() for e in events],
+        "counts": {"pending": counts.get("pending", 0), "resolved": counts.get("resolved", 0),
+                   "ignored": counts.get("ignored", 0), "learned": learned},
+    })
+
+
+def _apply_escalation_patch(ev):
+    """Status edits as before; `answer` resolves it the same way a Telegram reply
+    does (auto-learn per `learn`, else the group's setting) and can post the
+    answer in the group as a reply to the question."""
+    data = request.get_json(silent=True) or {}
+    answer = (data.get("answer") or "").strip()
+    if answer:
+        from ..bot_features.escalation import resolve_event, post_answer_to_group
+        learn = data.get("learn")
+        learned = resolve_event(ev, answer, None, source="dashboard",
+                                learn=None if learn is None else bool(learn))
+        posted = bool(data.get("post_to_group")) and post_answer_to_group(ev, answer)
+        if posted:
+            ev.context_data = {**(ev.context_data or {}), "posted_to_group": True}
+            db.session.commit()
+        return jsonify({**ev.to_dict(), "learned_now": learned, "posted": posted})
+    if "status" in data and data["status"] in ("pending", "resolved", "ignored"):
+        ev.status = data["status"]
+        if data["status"] == "resolved" and not ev.resolved_at:
+            ev.resolved_at = datetime.utcnow()
+    if "admin_answer" in data:
+        ev.admin_answer = str(data["admin_answer"])[:4000]
+    db.session.commit()
+    return jsonify(ev.to_dict())
+
+
 @settings_bp.route("/bots/<int:bot_id>/groups/<int:group_id>/escalations", methods=["GET"])
 @jwt_required()
 def list_escalations(bot_id, group_id):
@@ -2170,12 +2217,7 @@ def list_escalations(bot_id, group_id):
     bot, group = get_legacy_bot_group(user_id, bot_id, group_id)
     if not bot or not group:
         return jsonify({"error": "Not found"}), 404
-    status = request.args.get("status")
-    q = EscalationEvent.query.filter_by(group_id=group_id)
-    if status:
-        q = q.filter_by(status=status)
-    events = q.order_by(EscalationEvent.created_at.desc()).limit(100).all()
-    return jsonify({"escalations": [e.to_dict() for e in events]})
+    return _escalation_list(EscalationEvent.query.filter_by(group_id=group_id))
 
 
 @settings_bp.route("/telegram-groups/<telegram_group_id>/escalations", methods=["GET"])
@@ -2185,16 +2227,12 @@ def list_official_escalations(telegram_group_id):
     from ..group_access import get_group_for_user
     if not get_group_for_user(user_id, telegram_group_id):
         return jsonify({"error": "Not found"}), 404
-    status = request.args.get("status")
-    q = EscalationEvent.query.filter_by(telegram_group_id=str(telegram_group_id), bot_id=None)
-    if status:
-        q = q.filter_by(status=status)
-    events = q.order_by(EscalationEvent.created_at.desc()).limit(100).all()
-    return jsonify({"escalations": [e.to_dict() for e in events]})
+    return _escalation_list(EscalationEvent.query.filter_by(telegram_group_id=str(telegram_group_id), bot_id=None))
 
 
 @settings_bp.route("/bots/<int:bot_id>/groups/<int:group_id>/escalations/<int:event_id>", methods=["PATCH"])
 @jwt_required()
+@rate_limit(requests_per_minute=30)
 def patch_escalation(bot_id, group_id, event_id):
     user_id = int(get_jwt_identity())
     from ..group_access import get_legacy_bot_group
@@ -2204,35 +2242,20 @@ def patch_escalation(bot_id, group_id, event_id):
     ev = EscalationEvent.query.get(event_id)
     if not ev or ev.group_id != group_id:
         return jsonify({"error": "Not found"}), 404
-    data = request.get_json(silent=True) or {}
-    if "status" in data and data["status"] in ("pending", "resolved", "ignored"):
-        ev.status = data["status"]
-        if data["status"] == "resolved" and not ev.resolved_at:
-            ev.resolved_at = datetime.utcnow()
-    if "admin_answer" in data:
-        ev.admin_answer = str(data["admin_answer"])[:4000]
-    db.session.commit()
-    return jsonify(ev.to_dict())
+    return _apply_escalation_patch(ev)
 
 
 @settings_bp.route("/telegram-groups/<telegram_group_id>/escalations/<int:event_id>", methods=["PATCH"])
 @jwt_required()
+@rate_limit(requests_per_minute=30)
 def patch_official_escalation(telegram_group_id, event_id):
     from ..group_access import get_group_for_user
     if not get_group_for_user(int(get_jwt_identity()), telegram_group_id):
         return jsonify({"error": "Not found"}), 404
     ev = EscalationEvent.query.get(event_id)
-    if not ev or ev.telegram_group_id != str(telegram_group_id):
+    if not ev or ev.telegram_group_id != str(telegram_group_id) or ev.bot_id is not None:
         return jsonify({"error": "Not found"}), 404
-    data = request.get_json(silent=True) or {}
-    if "status" in data and data["status"] in ("pending", "resolved", "ignored"):
-        ev.status = data["status"]
-        if data["status"] == "resolved" and not ev.resolved_at:
-            ev.resolved_at = datetime.utcnow()
-    if "admin_answer" in data:
-        ev.admin_answer = str(data["admin_answer"])[:4000]
-    db.session.commit()
-    return jsonify(ev.to_dict())
+    return _apply_escalation_patch(ev)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
