@@ -4346,7 +4346,7 @@ git push origin main
 
 ---
 
-## `PHASE5_SHA` — answer escalations from the dashboard or by replying in the group; custom-bot escalations fixed
+## `5f514a7` — answer escalations from the dashboard or by replying in the group; custom-bot escalations fixed
 **Date:** 2026-12-08 · **Risk:** medium · **Touches:** hot path (group message handler of the official and custom bots)
 
 ### What changed
@@ -4357,7 +4357,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert PHASE5_SHA
+git revert 5f514a7
 git push origin main
 ```
 
