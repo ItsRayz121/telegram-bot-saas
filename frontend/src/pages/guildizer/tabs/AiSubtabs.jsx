@@ -176,11 +176,8 @@ function HumanLikeCard({ guildId }) {
   }
   if (!cfg) return null;
   return (
-    <GuildizerCollapsibleCard id="ai.human_like" status={!!cfg.enabled} title="Human-like community interaction">
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        Bot reacts and replies naturally to appreciation ("thanks", "helpful", "solved") — no AI
-        cost, personality-aware, with spam protection.
-      </Typography>
+    <GuildizerCollapsibleCard id="ai.human_like" status={!!cfg.enabled} title="Human-like interaction"
+      help={'The bot reacts and replies naturally to appreciation ("thanks", "helpful", "solved") in its personality. No AI cost, with spam protection.'}>
       <FormControlLabel control={<Switch checked={!!cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
         label="Enable human-like interaction" />
       {cfg.enabled && (

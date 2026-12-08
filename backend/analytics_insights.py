@@ -562,6 +562,25 @@ def audit_group_events(sc, user_id, action, label, days=30, search="", page=1, p
     }
 
 
+def feature_activity(sc, days=30, limit=200):
+    """Latest automatic moderation events with the feature that caused them, so
+    each settings section can show its own recent alerts (Smart moderation,
+    Language filter, Extended rules, ...). `rule` is the AutoMod rule key when the
+    bot recorded one (official groups), else a short label from the reason."""
+    since = _since_for(days)
+    events, truncated = sc.audit_events(since=since, search="", action=None, user_id=None)
+    out = []
+    for e in events:
+        if not e["automatic"]:
+            continue
+        row = _event_out(e)
+        row["feature"] = e["rule"] or categorize_reason(e["reason"])
+        out.append(row)
+        if len(out) >= limit:
+            break
+    return {"events": out, "truncated": truncated}
+
+
 # ── Warnings ───────────────────────────────────────────────────────────────────
 
 def _escalation_rules(sc):

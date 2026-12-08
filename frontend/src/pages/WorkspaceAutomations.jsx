@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import HelpTip from '../components/HelpTip';
-import FlowEmptyState from '../components/FlowEmptyState';
+import EmptyState from '../components/EmptyState';
 import {
   Box, Typography, Card, CardContent, Button, IconButton, Chip,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField,
@@ -471,10 +471,10 @@ export default function WorkspaceAutomations({ embeddedGroupId = null, planTier 
       {loading ? (
         <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress /></Box>
       ) : workflows.length === 0 ? (
-        <FlowEmptyState
-          title="No workflows yet"
-          steps={['Trigger', 'Condition', 'Action']}
-          action={<Button size="small" startIcon={<Add />} onClick={() => setCreateOpen(true)}>Start from a template</Button>}
+        <EmptyState
+          icon={<AccountTree />}
+          text="No workflows yet. Trigger → condition → action."
+          action={<Button size="small" variant="outlined" startIcon={<Add />} onClick={() => setCreateOpen(true)}>Use a template</Button>}
         />
       ) : (
         workflows.map(wf => (

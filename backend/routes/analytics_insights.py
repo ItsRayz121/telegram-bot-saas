@@ -95,6 +95,10 @@ def _audit_group_events(sc):
         page=_int("page", 1, 1, 100000), per_page=_int("per_page", 50, 1, 200)))
 
 
+def _feature_activity(sc):
+    return jsonify(ai.feature_activity(sc, days=_days(30, allow_all=False)))
+
+
 def _warnings_summary(sc):
     return jsonify(ai.warnings_summary(sc, days=_days(30, allow_all=False)))
 
@@ -167,6 +171,7 @@ _HANDLERS = {
     "audit-summary": _audit_summary,
     "audit-groups": _audit_groups,
     "audit-group-events": _audit_group_events,
+    "feature-activity": _feature_activity,
     "warnings-summary": _warnings_summary,
     "warnings-members": _warnings_members,
     "ai-overview": _ai_overview,

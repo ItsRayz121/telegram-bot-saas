@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Box, Button, Chip, FormControl, FormControlLabel, IconButton, InputLabel, MenuItem, Select,
+  Box, Button, FormControl, FormControlLabel, IconButton, InputLabel, MenuItem, Select,
   Switch, TextField, Typography,
 } from '@mui/material';
 import { Add, DeleteOutline } from '@mui/icons-material';
@@ -60,11 +60,10 @@ function StepRow({ step, onChange, onDelete }) {
     : action === 'tempban'
       ? { key: 'duration_hours', unit: 3600, list: withValue(BAN_HRS, step.duration_hours), value: step.duration_hours || 24 }
       : null;
-  const win = step.time_window_hours ? Number(step.time_window_hours) : 'all';
   return (
     <Box sx={{
       display: 'grid', alignItems: 'center', gap: 1,
-      gridTemplateColumns: { xs: '72px minmax(0,1fr) minmax(0,1fr) 36px', sm: '84px repeat(3, minmax(0,1fr)) 36px' },
+      gridTemplateColumns: { xs: '72px minmax(0,1fr) minmax(0,1fr) 36px', sm: '84px repeat(2, minmax(0,1fr)) 36px' },
     }}>
       <TextField
         size="small" type="number" label="At #" value={step.at_warning ?? ''}
@@ -89,29 +88,27 @@ function StepRow({ step, onChange, onDelete }) {
       )}
       <IconButton
         aria-label="Remove step" size="small" onClick={onDelete}
-        sx={{ order: { sm: 5 }, color: 'text.secondary', '&:hover': { color: 'error.main' } }}
+        sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}
       >
         <DeleteOutline fontSize="small" />
       </IconButton>
-      <FormControl size="small" sx={{ gridColumn: { xs: '1 / 4', sm: 'auto' }, order: { sm: 4 } }}>
-        <InputLabel>Counting</InputLabel>
-        <Select
-          label="Counting" value={win}
-          onChange={(e) => onChange({ time_window_hours: e.target.value === 'all' ? null : Number(e.target.value) })}
-        >
-          <MenuItem value="all">All active warnings</MenuItem>
-          {withValue(WINDOWS, step.time_window_hours).map((h) => (
-            <MenuItem key={h} value={h}>Last {formatDuration(h * 3600)}</MenuItem>
-          ))}
-        </Select>
-      </FormControl>
     </Box>
   );
+}
+
+// One "Counting" choice for the whole ladder: 'all', a number of hours, or
+// 'mixed' when older steps were saved with different windows.
+export function sharedWindow(steps = []) {
+  const set = new Set(steps.map((s) => (s.time_window_hours ? Number(s.time_window_hours) : 'all')));
+  if (set.size === 0) return 'all';
+  return set.size === 1 ? [...set][0] : 'mixed';
 }
 
 export default function WarningEscalationCard({ mod = {}, we = {}, updateSetting }) {
   const view = ladderView(mod, we);
   const steps = view.steps;
+  const win = sharedWindow(steps);
+  const winHours = win === 'all' || win === 'mixed' ? null : win;
 
   // Every edit writes the ladder and switches the older configs off, so the
   // bots never run two policies on one warning.
@@ -135,12 +132,12 @@ export default function WarningEscalationCard({ mod = {}, we = {}, updateSetting
     <CollapsibleCard
       id="tg.moderation.warning_escalation"
       title="Warning escalation"
-      badge={<Chip label={view.on ? 'Active' : 'Off'} size="small" color={view.on ? 'success' : 'default'} variant="outlined" />}
+      status={view.on}
       help={(
         <Typography variant="body2" color="text.secondary">
           Every warning adds up, from /warn and from AutoMod rules with "Warn user" on. When a member
           reaches a step, the bot takes that action. Only the highest step reached runs, once per warning.
-          "Counting" limits a step to recent warnings. Admins are never warned.
+          "Counting" decides which warnings add up: all active ones, or only recent ones. Admins are never warned.
         </Typography>
       )}
     >
@@ -151,6 +148,24 @@ export default function WarningEscalationCard({ mod = {}, we = {}, updateSetting
       />
       {view.on && (
         <>
+          {steps.length > 0 && (
+            <FormControl size="small" sx={{ mb: 1.5, minWidth: 220 }}>
+              <InputLabel>Counting</InputLabel>
+              <Select
+                label="Counting" value={win}
+                onChange={(e) => {
+                  const h = e.target.value === 'all' ? null : Number(e.target.value);
+                  save(steps.map((x) => ({ ...x, time_window_hours: h })));
+                }}
+              >
+                <MenuItem value="all">All active warnings</MenuItem>
+                {withValue(WINDOWS, winHours).map((h) => (
+                  <MenuItem key={h} value={h}>Last {formatDuration(h * 3600)}</MenuItem>
+                ))}
+                {win === 'mixed' && <MenuItem value="mixed" disabled>Different per step</MenuItem>}
+              </Select>
+            </FormControl>
+          )}
           <Box sx={{ display: 'grid', gap: 1.25 }}>
             {sorted.map(({ s, i }) => (
               <StepRow
@@ -168,7 +183,7 @@ export default function WarningEscalationCard({ mod = {}, we = {}, updateSetting
             size="small" startIcon={<Add />} sx={{ mt: 1.25 }}
             onClick={() => {
               const last = Math.max(0, ...steps.map((s) => s.at_warning || 0));
-              save([...steps, { at_warning: last + 1, action: 'mute', duration_minutes: 60, time_window_hours: null }]);
+              save([...steps, { at_warning: last + 1, action: 'mute', duration_minutes: 60, time_window_hours: winHours }]);
             }}
           >
             Add step

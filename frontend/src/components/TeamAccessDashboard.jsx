@@ -11,6 +11,7 @@ import {
 } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import { groupTeam } from '../services/api';
+import HelpTip from './HelpTip';
 import {
   ALWAYS_OWNER_ONLY, FILTERS, ROLE_LABEL, ROLE_PERMISSIONS, STAGE_META, buildRows, canInvite, filterCounts,
   fmtDate, fmtDateTime, matchesFilter, matchesSearch, overview, relativeTime, stepsFor, timelineFor,
@@ -516,7 +517,7 @@ function DetailDrawer({
   );
 }
 
-export default function TeamAccessDashboard({ group, onJoinCode }) {
+export default function TeamAccessDashboard({ group, onJoinCode, scopeNote = '' }) {
   const gid = group?.telegram_group_id;
   const [team, setTeam] = useState(null);
   const [teamErr, setTeamErr] = useState('');
@@ -734,16 +735,25 @@ export default function TeamAccessDashboard({ group, onJoinCode }) {
 
   return (
     <Box>
-      {/* Header */}
+      {/* Header: title + (i); actions in the order owners use them. On a phone the
+          three secondary actions share one row and Invite member takes the full row below. */}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-        <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '1 1 200px', minWidth: 0 }}>
           <Typography variant="h5" component="h2" fontWeight={600}>Team access</Typography>
-          <Typography variant="body2" color="text.secondary">
-            Invite this group’s Telegram admins, manage roles and see who can open it in Telegizer.
-          </Typography>
+          <HelpTip kind="info" title="Team access">
+            {`Invite this group’s Telegram admins, manage roles and see who can open it in Telegizer.${scopeNote ? ` ${scopeNote}` : ''}`}
+          </HelpTip>
         </Box>
-        {/* Shrinkable + gap-based so the buttons wrap on a phone instead of running off the right edge. */}
-        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ flex: '0 1 auto', minWidth: 0 }}>
+        <Box sx={{
+          display: 'grid', gap: 1, alignItems: 'center', flex: { xs: '1 1 100%', md: '0 1 auto' },
+          gridTemplateColumns: { xs: onJoinCode ? 'minmax(0,1fr) minmax(0,1fr) 40px' : 'minmax(0,1fr) 40px', md: 'auto auto 40px auto' },
+        }}>
+          {onJoinCode && (
+            <Button variant="outlined" onClick={onJoinCode} sx={{ whiteSpace: 'nowrap', px: 1.25 }}>Join with code</Button>
+          )}
+          <Button variant="outlined" startIcon={<VpnKey />} onClick={() => setCodesOpen(true)} sx={{ whiteSpace: 'nowrap', px: 1.25 }}>
+            {`Access codes${stats.codes ? ` (${stats.codes})` : ''}`}
+          </Button>
           <Tooltip describeChild title="Refresh">
             <span>
               <IconButton onClick={() => load()} disabled={refreshing || !!acting} aria-label="Refresh team access">
@@ -751,16 +761,11 @@ export default function TeamAccessDashboard({ group, onJoinCode }) {
               </IconButton>
             </span>
           </Tooltip>
-          {onJoinCode && (
-            <Button variant="outlined" onClick={onJoinCode} sx={{ whiteSpace: 'nowrap' }}>Join with access code</Button>
-          )}
-          <Button variant="outlined" startIcon={<VpnKey />} onClick={() => setCodesOpen(true)} sx={{ whiteSpace: 'nowrap' }}>
-            {`Access codes${stats.codes ? ` (${stats.codes})` : ''}`}
-          </Button>
-          <Button variant="contained" startIcon={<PersonAdd />} disabled={!!acting} onClick={() => openInvite()} sx={{ whiteSpace: 'nowrap' }}>
+          <Button variant="contained" startIcon={<PersonAdd />} disabled={!!acting} onClick={() => openInvite()}
+            sx={{ whiteSpace: 'nowrap', gridColumn: { xs: '1 / -1', md: 'auto' } }}>
             Invite member
           </Button>
-        </Stack>
+        </Box>
       </Box>
 
       {teamErr && <Alert severity="warning" sx={{ mb: 1.5 }} onClose={() => setTeamErr('')}>{teamErr}</Alert>}
@@ -789,16 +794,21 @@ export default function TeamAccessDashboard({ group, onJoinCode }) {
 
       {/* Toolbar */}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: 'center' }} sx={{ mb: 1.5 }}>
-        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap role="group" aria-label="Filter administrators">
+        {/* Equal-width chips: a grid, so "All" is as wide as "Not started". */}
+        <Box role="group" aria-label="Filter administrators" sx={{
+          display: 'grid', gap: 0.75, flex: 1,
+          gridTemplateColumns: { xs: 'repeat(3, minmax(0,1fr))', sm: `repeat(${FILTERS.length}, minmax(0,1fr))` },
+          maxWidth: { md: 120 * FILTERS.length },
+        }}>
           {FILTERS.map((f) => {
             const active = filter === f.id;
             return (
               <Chip key={f.id} clickable onClick={() => setFilter(f.id)} aria-pressed={active}
                 color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'}
-                label={`${f.label} · ${counts[f.id]}`} sx={{ fontWeight: 600 }} />
+                label={`${f.label} · ${counts[f.id]}`} sx={{ fontWeight: 600, width: '100%' }} />
             );
           })}
-        </Stack>
+        </Box>
         <TextField size="small" placeholder="Search name, username or ID" value={search}
           onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: { md: 280 } }}
           inputProps={{ 'aria-label': 'Search administrators' }}
@@ -888,9 +898,10 @@ export default function TeamAccessDashboard({ group, onJoinCode }) {
           </Box>
         )}
       </TableContainer>
-      <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }} aria-live="polite">
-        {`Showing ${visible.length} of ${rows.length}. Pending invitations refresh automatically.`}
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+        <Typography variant="caption" color="text.disabled" aria-live="polite">{`${visible.length} of ${rows.length}`}</Typography>
+        <HelpTip kind="info" title="About this list" size="small">Pending invitations refresh automatically.</HelpTip>
+      </Box>
 
       {/* Row menu */}
       <Menu open={!!menu} anchorEl={menu?.anchor} onClose={() => setMenu(null)}>

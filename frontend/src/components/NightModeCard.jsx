@@ -3,7 +3,7 @@ import {
   Alert, Box, Button, Chip, CircularProgress, FormControl, FormControlLabel, IconButton, InputLabel,
   MenuItem, Select, Switch, TextField, Tooltip, Typography,
 } from '@mui/material';
-import { AddPhotoAlternateOutlined, ArrowForward, Bedtime, DeleteOutline, WbSunnyOutlined } from '@mui/icons-material';
+import { AddPhotoAlternateOutlined, ArrowForward, Bedtime, DeleteOutline, RestartAlt, WbSunnyOutlined } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import CollapsibleCard from './CollapsibleCard';
 import HelpTip from './HelpTip';
@@ -214,6 +214,11 @@ export default function NightModeCard({ botId, groupId, settingsData, updateSett
           <Bedtime fontSize="small" sx={{ color: 'text.secondary' }} />
           <Typography variant="subtitle2" fontWeight={600}>Closing notice</Typography>
           <HelpTip title="Closing notice">Posted when the group closes. Leave the text empty and add no image to close silently. With an image the text becomes its caption (max 1024 characters).</HelpTip>
+          <Button size="small" startIcon={<RestartAlt fontSize="small" />} sx={{ ml: 'auto', textTransform: 'none' }}
+            disabled={nm.close_message === DEFAULT_CLOSE} onClick={() => set('close_message', DEFAULT_CLOSE)}
+            aria-label="Reset closing notice to the default text">
+            Reset
+          </Button>
         </Box>
         <Box sx={{ display: 'grid', gap: 1.5, mt: 1, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) 132px' } }}>
           <NoticeField label="Message" value={nm.close_message} max={captionMax}
@@ -253,6 +258,13 @@ export default function NightModeCard({ botId, groupId, settingsData, updateSett
           <Typography variant="subtitle2" fontWeight={600}>Opening notice</Typography>
           <Switch size="small" checked={nm.send_open_message} onChange={(e) => set('send_open_message', e.target.checked)}
             inputProps={{ 'aria-label': 'Post an opening notice' }} />
+          {nm.send_open_message && (
+            <Button size="small" startIcon={<RestartAlt fontSize="small" />} sx={{ ml: 'auto', textTransform: 'none' }}
+              disabled={nm.open_message === DEFAULT_OPEN} onClick={() => set('open_message', DEFAULT_OPEN)}
+              aria-label="Reset opening notice to the default text">
+              Reset
+            </Button>
+          )}
         </Box>
         {nm.send_open_message && (
           <Box sx={{ display: 'grid', gap: 1.5, mt: 1, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) 190px' }, alignItems: 'start' }}>

@@ -170,7 +170,7 @@ export function buildRows({ admins, members = [], invitations = [], inherited = 
 
 export const FILTERS = [
   { id: 'all', label: 'All' },
-  { id: 'ready', label: 'Ready to invite' },
+  { id: 'ready', label: 'Ready' },
   { id: 'pending', label: 'Pending' },
   { id: 'active', label: 'Active' },
   { id: 'not_started', label: 'Not started' },

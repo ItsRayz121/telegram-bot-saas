@@ -2,20 +2,24 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { ArrowForward } from '@mui/icons-material';
 
-/** A short "A → B → C" row of labels: how a feature works, without a paragraph. */
-export function FlowSteps({ steps = [], sx }) {
+/**
+ * A short "A → B → C" row of labels: how a feature works, without a paragraph.
+ * nowrap: keep the chain on one line; long labels shorten with "…" (full text on hover).
+ */
+export function FlowSteps({ steps = [], sx, nowrap = false }) {
   if (!steps.length) return null;
   return (
     <Box component="ol" aria-label="How it works" sx={{
-      listStyle: 'none', m: 0, p: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, ...sx,
+      listStyle: 'none', m: 0, p: 0, display: 'flex', alignItems: 'center', flexWrap: nowrap ? 'nowrap' : 'wrap', gap: 0.75, minWidth: 0, ...sx,
     }}
     >
       {steps.map((label, i) => (
-        <Box component="li" key={label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
-          {i > 0 && <ArrowForward aria-hidden sx={{ fontSize: 16, color: 'text.disabled' }} />}
-          <Box component="span" sx={{
+        <Box component="li" key={label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, flexShrink: nowrap ? 1 : 0 }}>
+          {i > 0 && <ArrowForward aria-hidden sx={{ fontSize: 16, color: 'text.disabled', flexShrink: 0 }} />}
+          <Box component="span" title={label} sx={{
             px: 1.25, py: 0.5, borderRadius: 1.5, border: 1, borderColor: 'divider',
             typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap',
+            ...(nowrap ? { overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, maxWidth: 220 } : {}),
           }}
           >
             {label}

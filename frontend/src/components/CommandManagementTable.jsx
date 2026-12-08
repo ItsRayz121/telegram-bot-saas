@@ -180,9 +180,9 @@ function TogglePill({ checked, disabled, onChange, label, ariaLabel }) {
 
 // Phone layout: one compact card per command, nothing cut off, no sideways scroll.
 //   /verify ·                                   [on/off]
-//   [Who: Everyone ▾]        [Where: Everywhere ▾]
+//   [Who can use it: Everyone      ▾] [Where ▾]
 //   Auto-delete after the bot replies
-//   (✓ Command) (✓ Reply)              [10s ▾]
+//   (✓ Command)    (✓ Reply)           [10s  ▾]
 function CommandCard({ row, accessMode, accessLabel, topics, limits, canDeleteCommand, set }) {
   const label = { fontSize: '0.72rem', color: 'text.secondary', mb: 0.25, display: 'block' };
   return (
@@ -201,16 +201,18 @@ function CommandCard({ row, accessMode, accessLabel, topics, limits, canDeleteCo
         />
       </Stack>
       {accessMode === 'topics' ? (
-        <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
+        // Same 3-column grid as the auto-delete row below: "Who" spans the two toggle
+        // columns, "Where" sits exactly above the timer at the same width.
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1, mt: 1 }}>
+          <Box sx={{ gridColumn: 'span 2', minWidth: 0 }}>
             <Typography component="span" sx={label}>Who can use it</Typography>
             <RolesSelect row={row} onChange={(patch) => set(row.command, patch)} />
           </Box>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Box sx={{ minWidth: 0 }}>
             <Typography component="span" sx={label}>Where</Typography>
             <WhereSelect row={row} onChange={(patch) => set(row.command, patch)} />
           </Box>
-        </Stack>
+        </Box>
       ) : (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           Who: {accessLabel ? accessLabel(row) : 'Everyone'}

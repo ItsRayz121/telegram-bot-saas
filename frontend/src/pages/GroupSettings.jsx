@@ -9,7 +9,7 @@ import {
   useTheme, useMediaQuery,
 } from '@mui/material';
 import {
-  ArrowBack, Save, Add, Delete, CheckCircle, Schedule,
+  ArrowBack, Save, Add, Delete, CheckCircle, Schedule, QuestionAnswerOutlined,
   Send, People, SmartToy,
   Warning as WarningIcon, FileDownload,
 } from '@mui/icons-material';
@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, digest as digestApi } from '../services/api';
+import { settings, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -46,6 +46,9 @@ import AdminMultiSelect from '../components/AdminMultiSelect';
 import CampaignsEntry from '../components/CampaignsEntry';
 import ForumTopicSelector from '../components/ForumTopicSelector';
 import TimezoneSelect from '../components/TimezoneSelect';
+import TrustedBotsEditor from '../components/TrustedBotsEditor';
+import FeatureAlerts from '../components/FeatureAlerts';
+import EmptyState from '../components/EmptyState';
 import {
   buildCategories,
   getSubTabIndex,
@@ -57,7 +60,7 @@ import { UiPrefsProvider, useUiPrefs } from '../context/UiPrefsContext';
 import CollapsibleCard from '../components/CollapsibleCard';
 import CommandManagementTable, { useCommandTable } from '../components/CommandManagementTable';
 import HelpTip from '../components/HelpTip';
-import DurationPicker, { formatDuration } from '../components/DurationPicker';
+import DurationPicker from '../components/DurationPicker';
 import WarningEscalationCard from '../components/WarningEscalationCard';
 import RankCardStyle from '../components/RankCardStyle';
 import NightModeCard from '../components/NightModeCard';
@@ -116,6 +119,16 @@ const PROTECTION_EVENT_META = {
   bot_join:            { icon: '🤖', label: 'Bot joined' },
   raid_mode_activated: { icon: '🚨', label: 'Raid mode activated' },
   raid_lockdown_join:  { icon: '🔒', label: 'Member locked down (raid)' },
+};
+
+// Which recorded AutoMod rule (official bot) or reason label (custom bots) belongs
+// to which settings section, for the per-section "Recent alerts" strip.
+const FEATURE_RULES = {
+  automod: ['spam', 'caps_lock', 'bad_words', 'external_links', 'telegram_links', 'excessive_emojis',
+    'forwarded_messages', 'nsfw_filter', 'Spam', 'Caps lock', 'Bad words', 'External link', 'Telegram link',
+    'Invite link', 'Excessive emojis', 'Forwarded message', 'Contains link'],
+  smart: ['smart_ai', 'hidden_url', 'promotional', 'inline_button_scan', 'Off-topic'],
+  language: ['language_filter'],
 };
 
 const AUTOMOD_EXTENDED_RULES = [
@@ -282,7 +295,6 @@ function GroupSettingsInner() {
   const [groupData, setGroupData] = useState(null);
   const [accessRole, setAccessRole] = useState(null); // owner | manager | viewer (null until loaded)
   const [settingsData, setSettingsData] = useState(null);
-  const [trustedBotInput, setTrustedBotInput] = useState('');
   const [allowlistInput, setAllowlistInput] = useState('');
   // Snapshot of last-saved settings (JSON string) — used to enable Save only when dirty (#12)
   const [origSettings, setOrigSettings] = useState(null);
@@ -378,6 +390,7 @@ function GroupSettingsInner() {
 
   // Protection Activity (bot policy + raid mode event log) — Moderation › AutoMod
   const [protectionLog, setProtectionLog] = useState([]);
+  const [featureActivity, setFeatureActivity] = useState([]);
   const [protectionLoading, setProtectionLoading] = useState(false);
   const [emergencyMins, setEmergencyMins] = useState(60);
 
@@ -562,6 +575,17 @@ function GroupSettingsInner() {
     }
   }, [botId, groupId, auditSearch, auditPeriod, auditAction]);
 
+  // Recent automatic actions with the feature that caused them (one request for
+  // every AutoMod section's "Recent alerts" strip). Non-fatal on failure.
+  const fetchFeatureActivity = useCallback(async () => {
+    try {
+      const res = await insights.get(botId, groupId, 'feature-activity', { days: 30 });
+      setFeatureActivity(res.data.events || []);
+    } catch {
+      setFeatureActivity([]);
+    }
+  }, [botId, groupId]);
+
   const fetchProtectionLog = useCallback(async () => {
     setProtectionLoading(true);
     try {
@@ -578,7 +602,7 @@ function GroupSettingsInner() {
   const fetchAutoResponses = useCallback(async () => {
     try {
       const res = await settings.getAutoResponses(botId, groupId);
-      setAutoResponses(res.data.auto_responses);
+      setAutoResponses(res.data.auto_responses || []);
     } catch {
       toast.error('Failed to load auto-responses');
     }
@@ -760,6 +784,7 @@ function GroupSettingsInner() {
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
   }, [cat, subTab, fetchReports]);
   useEffect(() => { if (cat === 'moderation' && subTab === 0) fetchProtectionLog(); }, [cat, subTab, fetchProtectionLog]);
+  useEffect(() => { if (cat === 'moderation' && subTab === 0) fetchFeatureActivity(); }, [cat, subTab, fetchFeatureActivity]);
   useEffect(() => { if (cat === 'analytics' && subTab === warningsSubTabIdx && warningsMode === 'records') fetchWarnings(); }, [cat, subTab, warningsSubTabIdx, fetchWarnings, warningsMode]);
   useEffect(() => { if (cat === 'analytics' && subTab === digestSubTabIdx) fetchDigest(); }, [cat, subTab, digestSubTabIdx, fetchDigest]);
   useEffect(() => { if (cat === 'analytics' && subTab === aiActivitySubTabIdx) fetchAIActivity(); }, [cat, subTab, aiActivitySubTabIdx, fetchAIActivity]);
@@ -812,16 +837,6 @@ function GroupSettingsInner() {
     } finally {
       setSaving(false);
     }
-  };
-
-  const addTrustedBot = () => {
-    const uname = (trustedBotInput || '').trim().replace(/^@/, '').toLowerCase();
-    if (!uname) return;
-    const current = (settingsData?.bot_policy?.trusted_bot_usernames) || [];
-    if (!current.includes(uname)) {
-      updateSetting('bot_policy.trusted_bot_usernames', [...current, uname]);
-    }
-    setTrustedBotInput('');
   };
 
   const addAllowlistEntry = () => {
@@ -948,6 +963,32 @@ function GroupSettingsInner() {
   // so every screen on this page reads consistently.
   const groupTz = settingsData?.timezone || 'UTC';
   const openReportCount = reports.filter((r) => r.status !== 'resolved').length;
+  const ACTION_WORD = { delete: 'Deleted', warn: 'Warned', mute: 'Muted', ban: 'Banned', kick: 'Kicked' };
+  const ruleAlerts = (keys) => featureActivity
+    .filter((e) => keys.includes(e.rule) || keys.includes(e.feature))
+    .map((e) => ({
+      id: `a${e.id}`,
+      title: `${ACTION_WORD[e.enforced] || ACTION_WORD[e.action] || 'Acted on'} ${e.username ? '@' + String(e.username).replace(/^@/, '') : (e.user_id ? `id ${e.user_id}` : 'a member')}`,
+      detail: e.reason || e.feature,
+      ts: e.timestamp,
+    }));
+  const protectionAlerts = (prefix) => protectionLog
+    .filter((ev) => String(ev.event_type || '').startsWith(prefix))
+    .map((ev) => {
+      const m = ev.metadata || {};
+      const who = m.target_username ? '@' + String(m.target_username).replace(/^@/, '') : (m.target_user_id ? `id ${m.target_user_id}` : '');
+      return {
+        id: `p${ev.id}`,
+        title: `${(PROTECTION_EVENT_META[ev.event_type] || { label: ev.event_type }).label}${who ? ` · ${who}` : ''}`,
+        detail: ev.message || m.reason || '',
+        ts: ev.created_at,
+      };
+    });
+  const seeAuditLog = () => setSearchParams({ tab: 'analytics', sub: 'Audit Log' });
+  const seeProtection = () => {
+    const el = document.getElementById('card-tg.moderation.protection_activity');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const fmtTs = (ts, opts = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) => {
     if (!ts) return '—';
     // The API sends UTC timestamps without a zone suffix; without "Z" the browser
@@ -1196,6 +1237,7 @@ function GroupSettingsInner() {
                   helperText="Added to the built-in adult/NSFW word list. Plain text is deleted + warned; NSFW on inline buttons is banned."
                   value={(am.nsfw_filter?.extra_words || []).join(', ')}
                   onChange={(e) => updateSetting('automod.nsfw_filter.extra_words', e.target.value.split(',').map(w => w.trim()).filter(Boolean))} />
+              <FeatureAlerts items={ruleAlerts(FEATURE_RULES.automod)} fmt={fmtTs} onSeeAll={seeAuditLog} />
             </CollapsibleCard>
 
             {/* Slow mode: Telegram's native slow mode can't be set by a bot. The old bot-enforced cooldown is
@@ -1205,13 +1247,8 @@ function GroupSettingsInner() {
             </CollapsibleCard>
 
             {/* Bot Protection — controls bots added to the group (Phase 1) */}
-            <CollapsibleCard id="tg.moderation.bot_protection" status={bp.enabled !== false} title="Bot protection">
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  Telegram never delivers another bot's <i>messages</i> to us, so bot spam
-                  (adult content, link-farm buttons, scam bots) can only be stopped when the
-                  bot <b>joins</b>. New bots are muted instantly and held for your approval —
-                  no spam reaches the group while you decide.
-                </Typography>
+            <CollapsibleCard id="tg.moderation.bot_protection" status={bp.enabled !== false} title="Bot protection"
+              help="Telegram never shows bots each other's messages, so bot spam (adult content, link-farm buttons, scam bots) can only be stopped when the bot joins. New bots are muted at once and held for your approval, so no spam reaches the group while you decide.">
 
                 <FormControlLabel
                   control={<Switch checked={bp.enabled !== false}
@@ -1279,30 +1316,11 @@ function GroupSettingsInner() {
                 />
 
                 <Divider sx={{ my: 2 }} />
-                <Typography variant="subtitle2" fontWeight={600} mb={1}>Trusted bots</Typography>
-                <Typography variant="body2" color="text.secondary" mb={1}>
-                  These bots are never restricted. Approving a bot from an alert adds it here automatically.
-                </Typography>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1 }}>
-                  {(bp.trusted_bot_usernames || []).length === 0 && (
-                    <Typography variant="body2" color="text.disabled">No bots added yet.</Typography>
-                  )}
-                  {(bp.trusted_bot_usernames || []).map((u) => (
-                    <Chip key={u} label={'@' + u} onDelete={() => {
-                      const next = (bp.trusted_bot_usernames || []).filter((x) => x !== u);
-                      updateSetting('bot_policy.trusted_bot_usernames', next);
-                    }} />
-                  ))}
-                </Box>
-                <Box sx={{ display: 'flex', gap: 1 }}>
-                  <TextField
-                    fullWidth size="small" placeholder="username (without @)"
-                    value={trustedBotInput}
-                    onChange={(e) => setTrustedBotInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTrustedBot(); } }}
-                  />
-                  <Button variant="outlined" onClick={addTrustedBot}>Add</Button>
-                </Box>
+                <TrustedBotsEditor
+                  value={bp.trusted_bot_usernames || []}
+                  onChange={(next) => updateSetting('bot_policy.trusted_bot_usernames', next)}
+                />
+              <FeatureAlerts items={protectionAlerts('bot_')} fmt={fmtTs} onSeeAll={seeProtection} />
             </CollapsibleCard>
 
             {/* Raid Mode — behaviour-based coordinated-spam lockdown (Phase 3) */}
@@ -1436,6 +1454,7 @@ function GroupSettingsInner() {
                     </Box>
                   );
                 })()}
+              <FeatureAlerts items={protectionAlerts('raid_')} fmt={fmtTs} onSeeAll={seeProtection} />
             </CollapsibleCard>
 
             {/* Smart Moderation — 3-layer AI-powered system (Pro only) */}
@@ -1597,6 +1616,7 @@ function GroupSettingsInner() {
                   />
                 </Box>
                 </PlanGate>
+              <FeatureAlerts items={ruleAlerts(FEATURE_RULES.smart)} fmt={fmtTs} onSeeAll={seeAuditLog} />
             </CollapsibleCard>
 
             <CollapsibleCard
@@ -1605,10 +1625,19 @@ function GroupSettingsInner() {
               badge={<ProBadge />}
             >
                 {/* Global defaults — apply once, inherited by all enabled rules */}
-                <Box sx={{ px: 1.5, py: 1, mb: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                  <Typography variant="body2" fontWeight={600} sx={{ mr: 0.5 }}>Defaults</Typography>
-                  <HelpTip title="Defaults for all rules">Pick an action and warning behaviour, then press Apply to copy them to every rule that is switched on below. You can still change any rule on its own afterwards.</HelpTip>
-                  <Select size="small" sx={{ height: 36, minWidth: 110 }}
+                {/* Grid, not a wrapping flex row. Phone: title + Apply, then action + Warn at
+                    equal widths, then the notice timer full width. Desktop: one line. */}
+                <Box sx={{
+                  px: 1.5, py: 1, mb: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2,
+                  display: 'grid', alignItems: 'center', columnGap: 1, rowGap: 1,
+                  gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'auto repeat(3, minmax(0, 160px)) 1fr' },
+                  gridTemplateAreas: { xs: '"title apply" "action warn" "expiry expiry"', sm: '"title action warn expiry apply"' },
+                }}>
+                  <Box sx={{ gridArea: 'title', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                    <Typography variant="body2" fontWeight={600}>Defaults</Typography>
+                    <HelpTip title="Defaults for all rules">Pick an action and warning behaviour, then press Apply to copy them to every rule that is switched on below. You can still change any rule on its own afterwards.</HelpTip>
+                  </Box>
+                  <Select size="small" fullWidth sx={{ gridArea: 'action', height: 36 }}
                     value={am.ext_default_action || 'delete'}
                     onChange={(e) => updateSetting('automod.ext_default_action', e.target.value)}
                     inputProps={{ 'aria-label': 'Default action' }}>
@@ -1617,26 +1646,26 @@ function GroupSettingsInner() {
                     <MenuItem value="mute">Mute</MenuItem>
                     <MenuItem value="ban">Ban</MenuItem>
                   </Select>
-                  <FormControlLabel sx={{ mx: 0 }}
+                  <FormControlLabel sx={{ gridArea: 'warn', mx: 0, justifyContent: 'center' }}
                     control={<Switch size="small" checked={!!am.ext_default_warn_user}
                       onChange={(e) => updateSetting('automod.ext_default_warn_user', e.target.checked)} />}
                     label={<Typography variant="body2">Warn</Typography>}
                   />
-                  {am.ext_default_warn_user && (
-                    <Select size="small" sx={{ height: 36, minWidth: 120 }}
-                      value={am.ext_default_warn_delete_seconds ?? 0}
-                      onChange={(e) => updateSetting('automod.ext_default_warn_delete_seconds', e.target.value)}
-                      renderValue={(v) => (v ? `Delete in ${v < 60 ? `${v}s` : `${v / 60}m`}` : 'Keep notice')}
-                      inputProps={{ 'aria-label': 'Delete warning after' }}>
-                      <MenuItem value={0}>Keep notice</MenuItem>
-                      <MenuItem value={5}>5 seconds</MenuItem>
-                      <MenuItem value={10}>10 seconds</MenuItem>
-                      <MenuItem value={30}>30 seconds</MenuItem>
-                      <MenuItem value={60}>1 minute</MenuItem>
-                      <MenuItem value={300}>5 minutes</MenuItem>
-                    </Select>
-                  )}
-                  <Button size="small" variant="outlined" sx={{ ml: 'auto', height: 32 }}
+                  {/* Always rendered so the row keeps its shape; disabled until Warn is on. */}
+                  <Select size="small" fullWidth sx={{ gridArea: 'expiry', height: 36 }}
+                    disabled={!am.ext_default_warn_user}
+                    value={am.ext_default_warn_delete_seconds ?? 0}
+                    onChange={(e) => updateSetting('automod.ext_default_warn_delete_seconds', e.target.value)}
+                    renderValue={(v) => (v ? `Delete in ${v < 60 ? `${v}s` : `${v / 60}m`}` : 'Keep notice')}
+                    inputProps={{ 'aria-label': 'Delete warning after' }}>
+                    <MenuItem value={0}>Keep notice</MenuItem>
+                    <MenuItem value={5}>5 seconds</MenuItem>
+                    <MenuItem value={10}>10 seconds</MenuItem>
+                    <MenuItem value={30}>30 seconds</MenuItem>
+                    <MenuItem value={60}>1 minute</MenuItem>
+                    <MenuItem value={300}>5 minutes</MenuItem>
+                  </Select>
+                  <Button size="small" variant="outlined" sx={{ gridArea: 'apply', justifySelf: 'end', height: 32, minWidth: 80 }}
                     onClick={() => {
                       const defaultAction = am.ext_default_action || 'delete';
                       const defaultWarn = !!am.ext_default_warn_user;
@@ -1690,6 +1719,7 @@ function GroupSettingsInner() {
                     );
                   })}
                 </Grid>
+              <FeatureAlerts items={ruleAlerts(AUTOMOD_EXTENDED_RULES.map((r) => r.key))} fmt={fmtTs} onSeeAll={seeAuditLog} />
             </CollapsibleCard>
 
             <CollapsibleCard
@@ -1731,13 +1761,12 @@ function GroupSettingsInner() {
                     );
                   })}
                 </Grid>
+              <FeatureAlerts items={ruleAlerts(FEATURE_RULES.language)} fmt={fmtTs} onSeeAll={seeAuditLog} />
             </CollapsibleCard>
 
             {/* Emoji Reactions */}
-            <CollapsibleCard id="tg.moderation.automod.emoji_reactions" status={!!(settingsData.reactions || {}).enabled} title="Emoji reactions">
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  React to messages with emojis based on their sentiment. Admin messages always get 👍. Member messages get ❤️ 🔥 😂 👍 🎉 🫂 based on tone.
-                </Typography>
+            <CollapsibleCard id="tg.moderation.automod.emoji_reactions" status={!!(settingsData.reactions || {}).enabled} title="Emoji reactions"
+              help="The bot reacts to messages by tone. Admin messages get 👍; member messages get ❤️ 🔥 😂 👍 🎉 🫂.">
                 <FormControlLabel
                   control={<Switch checked={!!(settingsData.reactions || {}).enabled}
                     onChange={(e) => updateSetting('reactions.enabled', e.target.checked)} />}
@@ -1844,34 +1873,6 @@ function GroupSettingsInner() {
               updateSetting={updateSetting} groupTitle={groupDisplayName} />
 
             {/* #10 — auto-delete warning/action notices from the group chat */}
-            <CollapsibleCard
-              id="tg.moderation.warning_messages"
-              title="Warning messages"
-              help="Auto-removes the bot's warning and action notices from the chat. Every warning stays in the audit log."
-            >
-              <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
-                <FormControlLabel
-                  sx={{ mr: 0 }}
-                  control={<Switch
-                    checked={mod.auto_delete_warnings !== false}
-                    onChange={(e) => updateSetting('moderation.auto_delete_warnings', e.target.checked)} />}
-                  label="Auto-delete notices"
-                />
-                {mod.auto_delete_warnings !== false && (
-                  <FormControl size="small" sx={{ width: 160 }}>
-                    <InputLabel>Delete after</InputLabel>
-                    <Select
-                      value={mod.auto_delete_warn_seconds || 30}
-                      label="Delete after"
-                      onChange={(e) => updateSetting('moderation.auto_delete_warn_seconds', parseInt(e.target.value))}
-                    >
-                      {[5, 10, 30, 60, 300].map((v) => <MenuItem key={v} value={v}>{formatDuration(v)}</MenuItem>)}
-                    </Select>
-                  </FormControl>
-                )}
-              </Box>
-            </CollapsibleCard>
-
             <CollapsibleCard id="tg.moderation.auto_clean" status={!!ac.enabled} title="Auto clean system messages">
                 <Typography variant="body2" color="text.secondary" mb={2}>
                   Automatically delete Telegram system messages to keep your chat clean.
@@ -1924,17 +1925,28 @@ function GroupSettingsInner() {
                 />
             </CollapsibleCard>
 
+            {/* One place for notice cleanup. "Warning messages" used to edit the same
+                timer here with a different default, so the two cards disagreed. */}
             <CollapsibleCard id="tg.moderation.auto_delete_notifications" title="Auto-delete notices"
-              help="How long AutoMod and moderation notices stay in the chat before the bot deletes them.">
+              status={mod.auto_delete_warnings !== false}
+              help="How long the bot's warning and mute/ban/kick notices stay in the chat. Every action stays in the audit log.">
+                <FormControlLabel
+                  sx={{ mr: 0, mb: 1.5 }}
+                  control={<Switch
+                    checked={mod.auto_delete_warnings !== false}
+                    onChange={(e) => updateSetting('moderation.auto_delete_warnings', e.target.checked)} />}
+                  label="Auto-delete warning notices"
+                />
                 <Grid container spacing={2}>
                   <Grid item xs={12} sm={6}>
-                    <DurationPicker label="Delete warn messages after" zeroLabel="Never"
-                      value={mod.auto_delete_warn_seconds ?? 0}
+                    <DurationPicker label="Warning notices" zeroLabel="Never"
+                      disabled={mod.auto_delete_warnings === false}
+                      value={mod.auto_delete_warn_seconds ?? 30}
                       onChange={(v) => updateSetting('moderation.auto_delete_warn_seconds', v)} />
                   </Grid>
                   <Grid item xs={12} sm={6}>
-                    <DurationPicker label="Delete action messages after" zeroLabel="Never"
-                      value={mod.auto_delete_action_seconds ?? 0}
+                    <DurationPicker label="Mute, ban and kick notices" zeroLabel="Never"
+                      value={mod.auto_delete_action_seconds ?? 30}
                       onChange={(v) => updateSetting('moderation.auto_delete_action_seconds', v)} />
                   </Grid>
                 </Grid>
@@ -2488,19 +2500,16 @@ function GroupSettingsInner() {
         {cat === 'automation' && subTab === autoReplySubTabIdx && (
           <Card>
             <CardContent>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                <Box>
-                  <Typography variant="h6" fontWeight={600}>Auto response triggers</Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    Bot auto-replies when a message matches a trigger keyword.
-                  </Typography>
-                </Box>
-                <Button variant="contained" startIcon={<Add />} onClick={() => setArDialogOpen(true)}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                <Typography variant="h6" fontWeight={600} sx={{ whiteSpace: 'nowrap' }}>Auto replies</Typography>
+                <HelpTip title="Auto replies">The bot replies automatically when a message matches a trigger keyword.</HelpTip>
+                <Box sx={{ flex: 1 }} />
+                <Button variant="contained" startIcon={<Add />} onClick={() => setArDialogOpen(true)} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                   Add trigger
                 </Button>
               </Box>
               {autoResponses.length === 0 ? (
-                <Typography color="text.secondary">No triggers configured yet.</Typography>
+                <EmptyState icon={<QuestionAnswerOutlined />} text="No triggers yet." />
               ) : isMobile ? (
                 <Stack spacing={1.5}>
                   {autoResponses.map((ar) => (
@@ -2628,6 +2637,8 @@ function GroupSettingsInner() {
         {/* COMMUNITY › Invite Links (default sub-tab; Raids retired, raids are campaigns) */}
         {cat === 'community' && subTab === 0 && (
           <>
+            {/* The links themselves first; their settings below. */}
+            <Box sx={{ mb: 2 }}><InviteLinks botId={botId} groupId={groupId} /></Box>
             <CollapsibleCard id="tg.community.invite_command_topic" title="Invite command topic" sx={{ mb: 2 }}>
                 <ForumTopicSelector
                   botId={botId}
@@ -2644,7 +2655,6 @@ function GroupSettingsInner() {
                 onChange={(v) => updateSetting('invites.xp_per_invite', v)}
               />
             </CollapsibleCard>
-            <InviteLinks botId={botId} groupId={groupId} />
             <CmdTableCard
               id="tg.community.invite_command_routing"
               title="Command management"
@@ -3658,11 +3668,8 @@ function GroupSettingsInner() {
           accessRole === 'owner' ? (
             <Box>
               <TeamAccessDashboard group={{ telegram_group_id: groupChatId, title: groupDisplayName }}
-                onJoinCode={() => setJoinCodeOpen(true)} />
-              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 2 }}>
-                This is access to this group only. To give someone every group a bot manages, use
-                "Share a whole bot" on My Groups; that is a broader permission.
-              </Typography>
+                onJoinCode={() => setJoinCodeOpen(true)}
+                scopeNote={'This is access to this group only. To give someone every group a bot manages, use "Share a whole bot" on My Groups; that is a broader permission.'} />
             </Box>
           ) : (
             <Card sx={{ maxWidth: 760 }}>

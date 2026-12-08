@@ -6,6 +6,9 @@ import {
   Select, Autocomplete,
 } from '@mui/material';
 import { Delete, Add } from '@mui/icons-material';
+import FeatureAlerts from '../../../components/FeatureAlerts';
+import HelpTip from '../../../components/HelpTip';
+import { FlowSteps } from '../../../components/FlowEmptyState';
 import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import BlockedWordPresets from '../../../components/BlockedWordPresets';
@@ -59,6 +62,18 @@ const CAT_LABEL = {
   smart_mod: 'Smart mod', image_ai: 'Image AI', bot_policy: 'Bot policy',
   anti_nuke: 'Anti-nuke',
 };
+// Event categories shown as "Recent alerts" inside each feature's own card.
+const FEATURE_CATS = {
+  'gz.moderation.automod': ['nsfw', 'csam', 'invite', 'link', 'custom', 'external_link', 'emoji_flood', 'caps_lock'],
+  'gz.moderation.anti_spam_flood': ['spam'],
+  'gz.moderation.bot_protection': ['bot_policy'],
+  'gz.moderation.raid_mode': ['raid', 'lockdown_join', 'join_gate', 'manual_lockdown'],
+  'gz.moderation.anti_nuke_guard': ['anti_nuke'],
+  'gz.moderation.smart_moderation': ['smart_mod', 'image_ai'],
+  'gz.moderation.extended_rules_media_content': ['attachment', 'sticker', 'voice_message'],
+  'gz.moderation.language_filter': ['language'],
+};
+
 const SCRIPTS = [
   { value: 'cyrillic', label: 'Cyrillic (Russian, Ukrainian…)' },
   { value: 'chinese', label: 'Chinese' },
@@ -75,6 +90,30 @@ const ESCALATION_TYPES = [
 ];
 
 // Pro gating chip — visual parity with Telegizer's ProBadge.
+// One numbered panel per smart-moderation layer.
+function LayerPanel({ n, title, help, children }) {
+  return (
+    <Box sx={{ mt: 2, border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+        <Box sx={{ width: 22, height: 22, borderRadius: '50%', bgcolor: 'action.selected', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700 }}>{n}</Box>
+        <Typography variant="subtitle2" fontWeight={600}>{title}</Typography>
+        {help && <HelpTip title={title}>{help}</HelpTip>}
+      </Box>
+      {children}
+    </Box>
+  );
+}
+
+// A switch with its label and an optional (?) explanation on one line.
+function ToggleRow({ checked, onChange, label, help }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+      <FormControlLabel sx={{ mr: 0 }} control={<Switch checked={checked} onChange={(e) => onChange(e.target.checked)} />} label={label} />
+      {help && <HelpTip title={label}>{help}</HelpTip>}
+    </Box>
+  );
+}
+
 function ProBadge() {
   return <Chip label="Pro" color="primary" size="small" sx={{ ml: 1, height: 18, fontSize: '0.6875rem', fontWeight: 600 }} />;
 }
@@ -108,6 +147,11 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
     return guildizerApi.get(`/api/guilds/${guildId}/protection/events?limit=50`)
       .then(({ data }) => setEvents(data.events || [])).catch(() => {}).finally(() => setEventsLoading(false));
   };
+  const alertsFor = (cardId) => events
+    .filter((e) => (FEATURE_CATS[cardId] || []).includes(e.category))
+    .map((e) => ({ id: e.id, title: `${e.action}${e.username ? ` · ${e.username}` : ''}`, detail: e.detail, ts: e.created_at }));
+  const fmtEventTs = (ts) => new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const seeActivity = () => document.getElementById('gz-protection-activity')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const loadReports = () => guildizerApi.get(`/api/guilds/${guildId}/reports?status=open`)
     .then(({ data }) => setReports(data.reports)).catch(() => {});
   const loadWarnings = () => guildizerApi.get(`/api/guilds/${guildId}/warnings?limit=15`)
@@ -128,6 +172,17 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
     if (section === 'automod') loadEvents();
     if (section === 'reports') loadReports();
     if (section === 'behavior') loadWarnings();
+    /* eslint-disable-next-line */
+  }, [guildId, section]);
+
+  // Live reports: poll every 20s while the Reports section is open and visible,
+  // and refresh as soon as the admin returns to the tab.
+  useEffect(() => {
+    if (section !== 'reports') return undefined;
+    const tick = () => { if (document.visibilityState === 'visible') loadReports(); };
+    const timer = setInterval(tick, 20000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
     /* eslint-disable-next-line */
   }, [guildId, section]);
 
@@ -363,6 +418,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
                       : 'Not synced yet.'}
                 </Typography>
               )}
+            <FeatureAlerts items={alertsFor('gz.moderation.automod')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
           {/* 1b ── Anti-Spam / Flood ───────────────────────────────────────── */}
@@ -414,6 +470,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
                   )}
                 </Grid>
               )}
+            <FeatureAlerts items={alertsFor('gz.moderation.anti_spam_flood')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
           {/* 1c ── Message Rate Limits (native per-channel + bot-managed server-wide) ── */}
@@ -501,11 +558,8 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
           </GuildizerCollapsibleCard>
 
           {/* 2 ── Bot Protection ───────────────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.bot_protection" status={!!cfg.bot_policy?.enabled} title="Bot protection" sx={{ mb: 2 }}>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                Guards against unknown bots being added to your server. New bots can be kicked
-                on join or simply flagged to admins — the alert message has a one-click Trust button.
-              </Typography>
+          <GuildizerCollapsibleCard id="gz.moderation.bot_protection" status={!!cfg.bot_policy?.enabled} title="Bot protection" sx={{ mb: 2 }}
+            help="Guards against unknown bots being added to your server. New bots can be kicked on join or flagged to admins; the alert has a one-click Trust button.">
               <FormControlLabel
                 control={<Switch checked={!!cfg.bot_policy?.enabled} onChange={(e) => setBp({ enabled: e.target.checked })} />}
                 label="Enable bot protection"
@@ -522,6 +576,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
 
               <Divider sx={{ my: 2 }} />
               <TrustedBots guildId={guildId} onListChange={syncTrustedBots} />
+            <FeatureAlerts items={alertsFor('gz.moderation.bot_protection')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
           {/* 3 ── Raid Mode + Emergency lockdown ───────────────────────────── */}
@@ -574,6 +629,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
                   </Stack>
                 </Box>
               )}
+            <FeatureAlerts items={alertsFor('gz.moderation.raid_mode')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
           {/* 4 ── Anti-nuke guard (Discord-native extra) ───────────────────── */}
@@ -616,103 +672,70 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
                 value={(cfg.anti_nuke?.whitelist_user_ids || []).join(', ')}
                 onChange={(e) => setAn({ whitelist_user_ids: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
                 helperText="Comma-separated user IDs the guard never acts on. The server owner and the bot are always exempt." />
+            <FeatureAlerts items={alertsFor('gz.moderation.anti_nuke_guard')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
           {/* 6 ── Smart Moderation — 3-layer system (Pro) ─────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.smart_moderation" status={!!am.smart_mod?.enabled} title="Smart moderation" badge={<ProBadge />} sx={{ mt: 2, mb: 2 }}>
-              <Box sx={{ mb: 1 }}>
-                <Chip
-                  label={am.smart_mod?.ai_enabled ? 'AI active' : 'Rule-based · AI optional'}
-                  size="small"
-                  color={am.smart_mod?.ai_enabled ? 'primary' : 'default'}
-                  variant="outlined"
-                />
-              </Box>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                Three-layer system: fast rules → obfuscated-URL detection → optional AI relevance
-                check. Layers 1 &amp; 2 run with no AI cost; Layer 3 runs only when enabled below
-                <b> and</b> an AI key is configured on the backend.
-              </Typography>
-              <FormControlLabel
-                control={<Switch checked={!!am.smart_mod?.enabled} onChange={(e) => setAm('smart_mod', { enabled: e.target.checked })} />}
-                label="Enable smart moderation"
+          <GuildizerCollapsibleCard id="gz.moderation.smart_moderation" status={!!am.smart_mod?.enabled} title="Smart moderation" sx={{ mt: 2, mb: 2 }}
+            help="Each message is checked in order: fast rules, then hidden or disguised links, then an optional AI relevance check. The first two layers cost nothing; the AI layer runs only when it is on and an AI key is configured."
+            badge={<>
+              <Chip
+                label={am.smart_mod?.ai_enabled ? 'AI active' : 'Rule-based · AI optional'}
+                size="small"
+                color={am.smart_mod?.ai_enabled ? 'primary' : 'default'}
+                variant="outlined"
               />
-              <TextField fullWidth label="Community topic (helps the AI judge)" sx={{ mt: 2 }}
+              <ProBadge />
+            </>}>
+              <FlowSteps steps={['Rules', 'Hidden links', 'AI check (optional)']} sx={{ mb: 2 }} />
+              <Box sx={{ display: 'grid', gap: 2, alignItems: 'center', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+                <FormControlLabel sx={{ m: 0 }}
+                  control={<Switch checked={!!am.smart_mod?.enabled} onChange={(e) => setAm('smart_mod', { enabled: e.target.checked })} />}
+                  label="Enable smart moderation"
+                />
+                <FormControl fullWidth size="small">
+                  <InputLabel>Action on a flagged message</InputLabel>
+                  <Select label="Action on a flagged message"
+                    value={am.smart_mod?.action || 'delete'} onChange={(e) => setAm('smart_mod', { action: e.target.value })}>
+                    {CF_ACTIONS.map((a) => <MenuItem key={a} value={a}>{a}</MenuItem>)}
+                  </Select>
+                </FormControl>
+              </Box>
+              <TextField fullWidth size="small" label="Community topic" sx={{ mt: 2 }}
                 placeholder="e.g. CreatorX — creator economy tools"
                 value={am.smart_mod?.group_topic || ''} onChange={(e) => setAm('smart_mod', { group_topic: e.target.value })}
-                helperText="Describe what this server is about. Used by Layer 3 AI to judge relevance." />
+                InputProps={{ endAdornment: <HelpTip title="Community topic">What this server is about. The AI layer uses it to judge whether a message is on topic.</HelpTip> }} />
 
-              <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" fontWeight={600} mb={1}>Layer 2 — Pattern Detection</Typography>
-              <Grid container spacing={1}>
-                <Grid item xs={12} sm={6}>
-                  <FormControlLabel
-                    control={<Switch checked={!!am.smart_mod?.promotional_detection} onChange={(e) => setAm('smart_mod', { promotional_detection: e.target.checked })} />}
-                    label="Detect promotional content"
-                  />
-                  <Typography variant="caption" color="text.secondary" display="block" ml={4}>
-                    DM-me spam, referral/promo codes, fake earnings, crypto shilling
-                  </Typography>
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <FormControlLabel
-                    control={<Switch checked={!!am.smart_mod?.hidden_url_detection} onChange={(e) => setAm('smart_mod', { hidden_url_detection: e.target.checked })} />}
-                    label="Detect hidden / obfuscated URLs"
-                  />
-                  <Typography variant="caption" color="text.secondary" display="block" ml={4}>
-                    "site dot com", hxxps://, example_com, t . me / x, etc.
-                  </Typography>
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <FormControlLabel
-                    control={<Switch checked={!!am.smart_mod?.allow_referral_codes} onChange={(e) => setAm('smart_mod', { allow_referral_codes: e.target.checked })} />}
-                    label="Allow referral codes"
-                  />
-                  <Typography variant="caption" color="text.secondary" display="block" ml={4}>
-                    Exempts bare referral mentions from promotional detection
-                  </Typography>
-                </Grid>
-              </Grid>
+              <LayerPanel n={2} title="Pattern detection" help="Runs on every message at no AI cost.">
+                <ToggleRow checked={!!am.smart_mod?.promotional_detection} onChange={(v) => setAm('smart_mod', { promotional_detection: v })}
+                  label="Detect promotional content" help="DM-me spam, referral or promo codes, fake earnings, crypto shilling." />
+                <ToggleRow checked={!!am.smart_mod?.hidden_url_detection} onChange={(v) => setAm('smart_mod', { hidden_url_detection: v })}
+                  label="Detect hidden links" help={'Disguised URLs such as "site dot com", hxxps://, example_com or t . me / x.'} />
+                <ToggleRow checked={!!am.smart_mod?.allow_referral_codes} onChange={(v) => setAm('smart_mod', { allow_referral_codes: v })}
+                  label="Allow referral codes" help="Bare referral mentions are not treated as promotion." />
+              </LayerPanel>
 
-              <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" fontWeight={600} mb={1}>Layer 3 — AI Relevance Check</Typography>
-              <FormControlLabel
-                control={<Switch checked={am.smart_mod?.ai_enabled !== false} onChange={(e) => setAm('smart_mod', { ai_enabled: e.target.checked })} />}
-                label="AI flags off-topic / unsolicited promotion"
-              />
-              <Typography variant="caption" color="text.secondary" display="block" ml={4} mb={1}>
-                Uses your backend AI key. Only runs after Layers 1 &amp; 2 pass. Skips very short messages.
-              </Typography>
-              <FormControl fullWidth size="small" sx={{ ml: 4, mb: 1, maxWidth: 'calc(100% - 32px)' }}>
-                <InputLabel>AI verdict handling</InputLabel>
-                <Select label="AI verdict handling"
-                  value={am.smart_mod?.ai_mode || 'enforce'} onChange={(e) => setAm('smart_mod', { ai_mode: e.target.value })}>
-                  <MenuItem value="enforce">Act on confident verdicts</MenuItem>
-                  <MenuItem value="observe">Review only — log what would be removed, never act</MenuItem>
-                </Select>
-              </FormControl>
-              <Typography variant="caption" color="text.secondary" display="block" ml={4} mb={1}>
-                Unsure or failed AI answers never remove a message. In review mode, would-be removals appear in Protection Activity as &quot;review&quot;.
-              </Typography>
-              <FormControlLabel
-                control={<Switch checked={!!am.image_ai?.enabled} onChange={(e) => setAm('image_ai', { enabled: e.target.checked })} />}
-                label="Image AI — remove NSFW images"
-              />
+              <LayerPanel n={3} title="AI relevance check" help="Uses your backend AI key. Runs only after layers 1 and 2 pass and skips very short messages. Unsure or failed AI answers never remove a message.">
+                <ToggleRow checked={am.smart_mod?.ai_enabled !== false} onChange={(v) => setAm('smart_mod', { ai_enabled: v })}
+                  label="Flag off-topic or unsolicited promotion" />
+                <ToggleRow checked={!!am.image_ai?.enabled} onChange={(v) => setAm('image_ai', { enabled: v })}
+                  label="Remove NSFW images (Image AI)" />
+                <FormControl fullWidth size="small" sx={{ mt: 1 }}>
+                  <InputLabel>AI verdict handling</InputLabel>
+                  <Select label="AI verdict handling"
+                    value={am.smart_mod?.ai_mode || 'enforce'} onChange={(e) => setAm('smart_mod', { ai_mode: e.target.value })}>
+                    <MenuItem value="enforce">Act on confident verdicts</MenuItem>
+                    <MenuItem value="observe">Review only (log, never act)</MenuItem>
+                  </Select>
+                </FormControl>
+              </LayerPanel>
 
-              <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" fontWeight={600} mb={1}>Action &amp; trusted users</Typography>
-              <FormControl fullWidth size="small">
-                <InputLabel>Action on a flagged message</InputLabel>
-                <Select label="Action on a flagged message"
-                  value={am.smart_mod?.action || 'delete'} onChange={(e) => setAm('smart_mod', { action: e.target.value })}>
-                  {CF_ACTIONS.map((a) => <MenuItem key={a} value={a}>{a}</MenuItem>)}
-                </Select>
-              </FormControl>
-              <TextField size="small" fullWidth sx={{ mt: 2 }} label="Trusted user IDs (bypass smart moderation)"
+              <TextField size="small" fullWidth sx={{ mt: 2 }} label="Trusted user IDs"
                 placeholder="123456789, 987654321"
                 value={(am.smart_mod?.trusted_user_ids || []).join(', ')}
-                onChange={(e) => setAm('smart_mod', { trusted_user_ids: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
-                helperText="Comma-separated Discord user IDs whose messages skip all smart-moderation checks." />
+                onChange={(e) => setAm('smart_mod', { trusted_user_ids: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })}
+                InputProps={{ endAdornment: <HelpTip title="Trusted user IDs">Comma-separated Discord user IDs whose messages skip every smart-moderation check.</HelpTip> }} />
+            <FeatureAlerts items={alertsFor('gz.moderation.smart_moderation')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
           {/* 7 ── Extended Rules accordion (Media & Content) ───────────────── */}
@@ -782,6 +805,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
                   );
                 })}
               </Grid>
+            <FeatureAlerts items={alertsFor('gz.moderation.extended_rules_media_content')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
           {/* 8 ── Language Filter accordion ────────────────────────────────── */}
@@ -808,14 +832,12 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
                   );
                 })}
               </Grid>
+            <FeatureAlerts items={alertsFor('gz.moderation.language_filter')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
           {/* 9 ── Emoji Reactions ──────────────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.emoji_reactions" status={!!cfg.emoji_reactions?.enabled} title="Emoji reactions" sx={{ mt: 2, mb: 2 }}>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                The bot reacts to messages to keep the community warm. Admin messages always get 👍.
-                Member messages get ❤️ 🔥 😂 👍 🎉 based on tone, with the cooldown below.
-              </Typography>
+          <GuildizerCollapsibleCard id="gz.moderation.emoji_reactions" status={!!cfg.emoji_reactions?.enabled} title="Emoji reactions" sx={{ mt: 2, mb: 2 }}
+            help="The bot reacts to messages by tone. Admin messages get 👍; member messages get ❤️ 🔥 😂 👍 🎉, with the cooldown below.">
               <FormControlLabel
                 control={<Switch checked={!!cfg.emoji_reactions?.enabled} onChange={(e) => setEr({ enabled: e.target.checked })} />}
                 label="Enable emoji reactions"
@@ -927,6 +949,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
 
           {/* Protection Activity feed — kept LAST on the AutoMod page (it's a
               read-only log, not a setting) so the configurable rules come first. */}
+          <Box id="gz-protection-activity" sx={{ scrollMarginTop: 80 }} />
           <GuildizerCollapsibleCard
             id="gz.moderation.protection_activity"
             title="Protection activity"
@@ -1000,7 +1023,8 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
 
           {/* Warning Escalation sits right after Thresholds to match Telegizer's Behavior order. */}
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.warning_escalation" status={!!cfg.warn_ladder?.enabled} title="Warning escalation">
+            <GuildizerCollapsibleCard id="gz.moderation.warning_escalation" status={!!cfg.warn_ladder?.enabled} title="Warning escalation"
+              help="Each step fires once, on the warning that reaches it. Warnings below the first step stay plain warnings. Staff and members above the bot are never punished.">
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <FormControlLabel sx={{ mr: 0 }} control={<Switch checked={!!cfg.warn_ladder?.enabled} onChange={(e) => setWl({ enabled: e.target.checked })} />} label={cfg.warn_ladder?.enabled ? 'On' : 'Off'} />
                 <TextField select size="small" label="Count warnings from" sx={{ minWidth: 170 }}
@@ -1010,10 +1034,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
                     <MenuItem value={cfg.warnings?.window_hours}>{cfg.warnings?.window_hours} h (custom)</MenuItem>}
                 </TextField>
               </Stack>
-              <Typography variant="caption" color="text.secondary" display="block" mb={1} mt={0.5}>
-                Each step fires <b>once</b>, on the warning that reaches it. Warnings below the first step stay plain warnings.
-                Staff and members above the bot are never punished.
-              </Typography>
+              <Box sx={{ mb: 1 }} />
               {(cfg.warn_ladder?.steps || []).map((s, i) => {
                 const upd = (patch) => setWl({ steps: cfg.warn_ladder.steps.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
                 const mins = Number(s.minutes) || 30;

@@ -4,6 +4,7 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions, TextField, Autocomplete,
 } from '@mui/material';
 import { Add, Close, SmartToy } from '@mui/icons-material';
+import HelpTip from '../../../components/HelpTip';
 import guildizerApi from '../../../services/guildizerApi';
 
 const STATUS = {
@@ -62,15 +63,16 @@ export default function TrustedBots({ guildId, onListChange }) {
   return (
     <Box>
       <Stack direction="row" alignItems="center" justifyContent="space-between" mb={0.5}>
-        <Typography variant="subtitle2" fontWeight={600}>Trusted bots &amp; apps</Typography>
+        <Stack direction="row" alignItems="center" spacing={0.5}>
+          <Typography variant="subtitle2" fontWeight={600}>Trusted bots &amp; apps</Typography>
+          <HelpTip kind="info" title="Trusted bots">
+            Trusted bots may join without being kicked or flagged by Bot protection. This does not exempt them from anti-nuke, spam, raid or content rules.
+          </HelpTip>
+        </Stack>
         <Button size="small" variant="outlined" startIcon={<Add />} onClick={() => { setOpen(true); setDlgErr(null); }}>
-          Add trusted bot
+          Add
         </Button>
       </Stack>
-      <Typography variant="body2" color="text.secondary" mb={1}>
-        Trusted bots may join without being kicked or flagged by <b>Bot protection</b> above.
-        This does <b>not</b> exempt them from anti-nuke, spam, raid or content rules.
-      </Typography>
       {err && <Alert severity="warning" sx={{ mb: 1 }}>{err}</Alert>}
       {!data && !err && <CircularProgress size={20} />}
       {data && data.trusted.length === 0 && (

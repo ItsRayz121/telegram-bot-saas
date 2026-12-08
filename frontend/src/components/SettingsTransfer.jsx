@@ -7,6 +7,7 @@ import {
 import {
   FileDownload, FileUpload, WorkspacePremium, LinkOff, CheckCircle,
 } from '@mui/icons-material';
+import HelpTip from './HelpTip';
 import { toast } from 'react-toastify';
 
 const MAX_FILE_BYTES = 512 * 1024;
@@ -139,45 +140,40 @@ export default function SettingsTransfer({
 
   return (
     <Box>
+      {/* One row per action: title + (i) on the left, the button on the right. */}
       <Card sx={{ mb: 2 }}>
-        <CardContent>
-          <Typography variant="h6" gutterBottom>Export settings</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Download this {scopeLabel}'s configuration as a file you can keep as a backup,
-            or send to someone else to import into their own {scopeLabel}.
-          </Typography>
-
-          <Alert severity="info" icon={<LinkOff fontSize="inherit" />} sx={{ mb: 2 }}>
-            The file contains no API keys and no private data. Channel, topic and admin
-            links are left out too, because they only mean something inside this {scopeLabel}.
-          </Alert>
-
+        <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', '&:last-child': { pb: 2 } }}>
+          <FileDownload color="action" aria-hidden />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '1 1 180px', minWidth: 0 }}>
+            <Typography variant="subtitle1" fontWeight={600}>Export settings</Typography>
+            <HelpTip kind="info" title="Export settings">
+              {`Download this ${scopeLabel}'s configuration as a backup, or to import into another ${scopeLabel}. The file has no API keys or private data; channel, topic and admin links are left out because they only work inside this ${scopeLabel}.`}
+            </HelpTip>
+          </Box>
           <Button
             variant="contained"
             startIcon={exporting ? <CircularProgress size={16} color="inherit" /> : <FileDownload />}
             onClick={handleExport}
             disabled={exporting}
+            sx={{ minWidth: 160 }}
           >
-            {exporting ? 'Exporting…' : 'Export settings'}
+            {exporting ? 'Exporting…' : 'Export'}
           </Button>
         </CardContent>
       </Card>
 
       <Card>
-        <CardContent>
-          <Typography variant="h6" gutterBottom>Import settings</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Load a settings file into this {scopeLabel}. You'll see exactly what changes
-            before anything is saved. Settings not present in the file are left as they are.
-          </Typography>
-
-          {!isPaid && gatesOnFree && (
-            <Alert severity="warning" icon={<WorkspacePremium fontSize="inherit" />} sx={{ mb: 2 }}>
-              You're on the Free plan. Any Pro features in the file will be imported but
-              left switched off — upgrade to turn them on.
-            </Alert>
-          )}
-
+        <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', '&:last-child': { pb: 2 } }}>
+          <FileUpload color="action" aria-hidden />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '1 1 180px', minWidth: 0 }}>
+            <Typography variant="subtitle1" fontWeight={600}>Import settings</Typography>
+            <HelpTip kind="info" title="Import settings">
+              {`Load a settings file into this ${scopeLabel}. You see every change before anything is saved; settings not in the file stay as they are.${!isPaid && gatesOnFree ? ' On the Free plan, Pro features in the file are imported but left off.' : ''}`}
+            </HelpTip>
+            {!isPaid && gatesOnFree && (
+              <WorkspacePremium fontSize="small" color="warning" titleAccess="Free plan: Pro features import switched off" />
+            )}
+          </Box>
           <input
             ref={fileInputRef}
             type="file"
@@ -190,8 +186,9 @@ export default function SettingsTransfer({
             startIcon={checking ? <CircularProgress size={16} /> : <FileUpload />}
             onClick={() => fileInputRef.current?.click()}
             disabled={checking}
+            sx={{ minWidth: 160 }}
           >
-            {checking ? 'Reading file…' : 'Choose settings file'}
+            {checking ? 'Reading file…' : 'Choose file'}
           </Button>
         </CardContent>
       </Card>

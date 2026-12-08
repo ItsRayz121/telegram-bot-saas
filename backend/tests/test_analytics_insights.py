@@ -223,6 +223,17 @@ def test_leaderboard_export_returns_every_ranked_member(env, monkeypatch):
     assert len(d["members"]) == 2 and d["total_ranked"] == 4
 
 
+def test_feature_activity_lists_only_automatic_actions_with_their_rule(env):
+    client, hdr, *_ = env
+    code, d = get(client, hdr, "/api/telegram-groups/-100A/insights/feature-activity?days=30")
+    assert code == 200
+    assert len(d["events"]) == 3                                   # the manual ban/warn are left out
+    assert {e["rule"] for e in d["events"]} == {"link"} and all(e["feature"] == "link" for e in d["events"])
+    assert d["events"][0]["enforced"] == "warn" and d["events"][0]["username"] == "bob"
+    code, d = get(client, hdr, "/api/telegram-groups/-100B/insights/feature-activity")
+    assert code == 404                                             # not your group: nothing is returned
+
+
 def test_ai_overview_reports_only_recorded_statuses(env):
     client, hdr, *_ = env
     code, d = get(client, hdr, "/api/telegram-groups/-100A/insights/ai-overview?days=30")

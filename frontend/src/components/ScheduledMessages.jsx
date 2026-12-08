@@ -187,26 +187,27 @@ export default function ScheduledMessages({ botId, groupId, defaultTimezone }) {
                     sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}><Delete fontSize="small" /></IconButton>
                 </Tooltip>
               </Stack>
+              {/* Line 1: when it sends. Line 2: auto-delete on the left, repeat on the right. */}
               <Box sx={{
-                display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.75, rowGap: 0.5, mt: 0.5, pl: 2,
+                display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', alignItems: 'center', columnGap: 1.5, rowGap: 0.5, mt: 0.5, pl: 2,
                 color: 'text.secondary', '& svg': { fontSize: 15 },
               }}
               >
                 <Tooltip title={`${m.timezone} · UTC ${m.send_at}`}>
-                  <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-                    <AccessTime /><Typography variant="caption" color="text.primary">{formatInTimezone(m.send_at, m.timezone)} <Box component="span" sx={{ color: 'text.secondary' }}>({m.timezone || 'UTC'})</Box></Typography>
+                  <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, gridColumn: '1 / -1', minWidth: 0 }}>
+                    <AccessTime /><Typography variant="caption" color="text.primary" noWrap>{formatInTimezone(m.send_at, m.timezone)} <Box component="span" sx={{ color: 'text.secondary' }}>({m.timezone || 'UTC'})</Box></Typography>
                   </Box>
                 </Tooltip>
-                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: m.repeat_interval ? 'primary.main' : 'inherit' }}>
-                  <Repeat /><Typography variant="caption">{m.repeat_interval ? `Every ${formatInterval(m.repeat_interval)}` : 'Once'}</Typography>
-                </Box>
                 {m.auto_delete_after ? (
                   <Tooltip title={`The post is deleted ${formatDuration(m.auto_delete_after)} after it is sent`}>
                     <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
                       <AutoDelete /><Typography variant="caption">{formatDuration(m.auto_delete_after)}</Typography>
                     </Box>
                   </Tooltip>
-                ) : null}
+                ) : <Box />}
+                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, justifySelf: 'end', color: m.repeat_interval ? 'primary.main' : 'inherit' }}>
+                  <Repeat /><Typography variant="caption">{m.repeat_interval ? `Every ${formatInterval(m.repeat_interval)}` : 'Once'}</Typography>
+                </Box>
               </Box>
             </Paper>
           ))}

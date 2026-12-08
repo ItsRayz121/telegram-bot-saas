@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import HelpTip from '../components/HelpTip';
-import FlowEmptyState from '../components/FlowEmptyState';
+import { FlowSteps } from '../components/FlowEmptyState';
 import {
   Box, Typography, Card, CardContent, Button, IconButton, Chip,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField,
@@ -10,7 +10,7 @@ import {
 import {
   Add, Delete, Send, ExpandMore, ExpandLess, CheckCircle,
   Cancel, ArrowBack, FilterList, PlayArrow, Pause,
-  Warning, ErrorOutline, HelpOutline,
+  Warning, ErrorOutline, HelpOutline, ArrowForward as ArrowForwardIcon,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
@@ -599,11 +599,21 @@ export default function WorkspaceForwarding({ embeddedGroupId = null, embeddedGr
         loading ? (
           <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress /></Box>
         ) : rules.length === 0 ? (
-          <FlowEmptyState
-            title="No forwarding rules yet"
-            steps={[embedded ? (embeddedGroupName || 'This group') : 'Source group', 'Filter', 'Channel, group or DM']}
-            action={<Button size="small" startIcon={<Add />} onClick={() => setCreateOpen(true)}>Create a rule</Button>}
-          />
+          <Box sx={{ border: '1px dashed', borderColor: 'divider', borderRadius: 2, px: 2, py: 1.5, display: 'grid', gap: 1.25 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Send sx={{ color: 'text.secondary', fontSize: 22 }} aria-hidden />
+              <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0 }}>No forwarding rules yet.</Typography>
+              <Button size="small" variant="outlined" startIcon={<Add />} onClick={() => setCreateOpen(true)} sx={{ flexShrink: 0 }}>Create rule</Button>
+            </Box>
+            {/* Source on its own if it needs the room; "→ Filter → destination" always stays together. */}
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+              <FlowSteps nowrap steps={[embedded ? (embeddedGroupName || 'This group') : 'Source group']} sx={{ maxWidth: '100%' }} />
+              <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                <ArrowForwardIcon aria-hidden sx={{ fontSize: 16, color: 'text.disabled' }} />
+                <FlowSteps steps={['Filter', 'Channel, group or DM']} />
+              </Box>
+            </Box>
+          </Box>
         ) : (
           rules.map(rule => (
             <RuleCard

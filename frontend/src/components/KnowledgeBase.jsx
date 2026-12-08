@@ -772,7 +772,7 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
             id="tg.ai.social_replies"
             badge={<Chip label="AI" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.6875rem' }} />}
             icon={<EmojiPeople />}
-            title="Human-like community interaction"
+            title="Human-like interaction"
             help={'The bot reacts to thank-you messages ("thanks", "helpful", "solved") in its personality. No AI cost, with spam protection.'}
           >
               <FormControlLabel
