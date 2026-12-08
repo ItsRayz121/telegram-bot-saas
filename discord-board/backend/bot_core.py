@@ -471,6 +471,7 @@ class CoreMixin:
             await asyncio.to_thread(self._auto_link_guilds, ids)
         await asyncio.to_thread(_load_routing)
         served = [gid for gid in ids if serves(self, gid)]
+        await asyncio.to_thread(self._seed_permissions, [gd for gd in guilds if serves(self, gd.id)])
         await command_registrar.register_all(self, served)
         for gd in guilds:
             if serves(self, gd.id):
@@ -521,6 +522,7 @@ class CoreMixin:
         await asyncio.to_thread(_load_routing)
         if serves(self, dguild.id):
             await command_registrar.register_guild_commands(self, dguild.id)
+            await asyncio.to_thread(self._seed_permissions, [dguild])
         # Last, after the sync: points whoever added the bot at the dashboard.
         # Official bot only; never raises.
         import onboarding
@@ -568,6 +570,23 @@ class CoreMixin:
                 self, to_dm, f"Guildizer lost permissions in {guild.name}",
                 f"These stopped working:\n{lines}\n\nGive them back in Server Settings > Roles > Guildizer.",
                 _dashboard_url(guild.id), "Open the dashboard")
+
+    @staticmethod
+    def _seed_permissions(guilds) -> None:
+        """Store each served guild's missing permissions silently (removal_alerts)."""
+        import removal_alerts
+        db = SessionLocal()
+        try:
+            for gd in guilds:
+                if gd.me is not None:
+                    removal_alerts.seed_permissions(db, gd.id, int(gd.me.guild_permissions.value))
+            db.commit()
+        except Exception:  # noqa: BLE001 - display data only; never block boot or join
+            db.rollback()
+            log.warning("permission seed failed", exc_info=True)
+        finally:
+            db.close()
+            SessionLocal.remove()
 
     @staticmethod
     def _record_permissions(guild_id, value):
@@ -1792,11 +1811,10 @@ class CoreMixin:
                                after: discord.Member) -> None:
         if not serves(self, after.guild.id):
             return
-        if self.user is not None and after.id == self.user.id:
-            # A role was taken off (or given to) the bot itself.
-            if {r.id for r in before.roles} != {r.id for r in after.roles}:
-                await self._check_own_permissions(after.guild)
-            return
+        if self.user is not None and after.id == self.user.id                 and {r.id for r in before.roles} != {r.id for r in after.roles}:
+            # A role was taken off (or given to) the bot itself. The role history
+            # below still records it, as before.
+            await self._check_own_permissions(after.guild)
         # Role changes made OUTSIDE Guildizer (in Discord, or by another bot) join the award
         # history. We wait a few seconds so a change Guildizer made itself has time to write its
         # own row first; audit_external then skips anything already recorded with a real source.

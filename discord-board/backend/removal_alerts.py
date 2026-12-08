@@ -77,8 +77,12 @@ def record_removed(db, guild_id: int, name: str | None) -> list[int]:
     Returns the user ids to DM (empty when alerts are off). Caller commits."""
     guild = db.get(Guild, guild_id)
     if guild is not None:
-        guild.bot_removed_at = datetime.utcnow()
         guild.perm_alert_missing = None
+        if guild.custom_bot_id is not None:
+            # The owner's own bot runs this server: the official bot leaving is expected
+            # (often the owner kicked it after switching). No badge, no alert.
+            return []
+        guild.bot_removed_at = datetime.utcnow()
     if not enabled():
         return []
     import access
@@ -161,6 +165,16 @@ def missing_permissions(perm_value: int) -> list[dict]:
     import channel_access
     needs = list(_ESSENTIAL) + list(channel_access.GUILD_NEEDS)
     return [{"name": n, "used_for": u} for bit, n, u in needs if not perm_value & bit]
+
+
+def seed_permissions(db, guild_id: int, perm_value: int) -> None:
+    """Record what's missing without alerting (bot just joined, or restarted), so the
+    server card is right from the start and a later role edit only reports real losses.
+    Caller commits."""
+    guild = db.get(Guild, guild_id)
+    if guild is not None:
+        names = [m["name"] for m in missing_permissions(perm_value)]
+        guild.perm_alert_missing = ",".join(names)[:300] or None
 
 
 def record_permissions(db, guild_id: int, perm_value: int, now: datetime | None = None):

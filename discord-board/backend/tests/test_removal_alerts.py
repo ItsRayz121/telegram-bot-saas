@@ -160,3 +160,26 @@ def test_dm_one_try_each_and_custom_bots_never_dm():
     assert sent == 1 and len(ok.sent) == 1
     custom = NS(custom_bot_id=7, get_user=lambda uid: users[uid])
     assert asyncio.run(ra.dm_users(custom, [1], "t", "d", "https://x", "Re-add")) == 0
+
+
+def test_official_bot_leaving_a_custom_bot_server_is_not_an_alert():
+    db = _db()
+    db.get(Guild, G).custom_bot_id = 7
+    db.commit()
+    assert ra.record_removed(db, G, "Pixel Club") == []
+    db.commit()
+    assert _notes(db, OWNER) == [] and db.get(Guild, G).bot_removed_at is None
+
+
+def test_seed_records_missing_silently_so_later_edits_only_report_real_losses():
+    db = _db()
+    limited = EVERYTHING_BUT_ADMIN & ~(1 << 5)            # Manage Server unticked when added
+    ra.seed_permissions(db, G, limited)
+    db.commit()
+    assert _notes(db, OWNER) == []
+    assert db.get(Guild, G).to_dict()["missing_permissions"] == ["Manage Server"]
+    # An unrelated role edit: same set, nothing "lost".
+    assert ra.record_permissions(db, G, limited)[0] == []
+    assert _notes(db, OWNER) == []
+    # A real loss alerts.
+    assert ra.record_permissions(db, G, limited & ~(1 << 2))[0] == [OWNER]

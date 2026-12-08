@@ -4551,6 +4551,10 @@ git push origin main
 - One DM try per person, never retried; custom bots never DM (`test_removal_alerts.py`).
 - Only the server owner is told; if the owner never signed in, at most 3 managers.
 - A permission alert fires only when something NEW goes missing; repeat role edits stay quiet.
+- Cross-check fixes (`fix(xcheck-alerts)`): no alert or badge when the official bot leaves a
+  server that runs on the owner's own custom bot; missing permissions are recorded silently
+  when the bot joins or restarts (so the card is right and only real losses alert); the
+  bot's own role changes still go into the role history.
 
 ## Template — copy this for the next change
 

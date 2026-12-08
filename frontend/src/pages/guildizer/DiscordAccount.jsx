@@ -3,6 +3,7 @@ import {
   Avatar, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography,
 } from '@mui/material';
 import { guildizerLoginUrl } from '../../services/guildizerApi';
+import { isDiscordActivity } from '../../utils/discordActivity';
 
 export const discordHandle = (me) => (me?.username ? `@${me.username}` : (me?.global_name || 'your Discord account'));
 
@@ -38,16 +39,19 @@ export default function DiscordAccount({ me, dense = false }) {
   const [open, setOpen] = useState(false);
   if (!me?.id) return null;
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flexWrap: 'wrap' }}>
       <Avatar src={me.avatar_url || undefined} alt="" sx={{ width: dense ? 22 : 28, height: dense ? 22 : 28, fontSize: 12 }}>
         {(me.username || '?').slice(0, 1).toUpperCase()}
       </Avatar>
       <Typography variant="body2" color="text.secondary" noWrap>
         Connected as <b>{discordHandle(me)}</b>
       </Typography>
-      <Button size="small" variant="text" onClick={() => setOpen(true)} sx={{ textTransform: 'none', flexShrink: 0 }}>
-        Not you? Switch account
-      </Button>
+      {/* Inside Discord (Activity) the account is whoever runs Discord: nothing to switch here. */}
+      {!isDiscordActivity() && (
+        <Button size="small" variant="text" onClick={() => setOpen(true)} sx={{ textTransform: 'none', flexShrink: 0 }}>
+          Not you? Switch account
+        </Button>
+      )}
       <SwitchAccountDialog open={open} onClose={() => setOpen(false)} me={me} />
     </Box>
   );
