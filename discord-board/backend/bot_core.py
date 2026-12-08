@@ -2068,6 +2068,10 @@ class CoreMixin:
         except Exception:  # noqa: BLE001
             log.exception("ticket panel processing failed")
         try:
+            await tickets.auto_close_inactive(self)
+        except Exception:  # noqa: BLE001
+            log.exception("ticket auto-close failed")
+        try:
             await automod_sync.process_pending(self)
         except Exception:  # noqa: BLE001
             log.exception("native automod sync failed")

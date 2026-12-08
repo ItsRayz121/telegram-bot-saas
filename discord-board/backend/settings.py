@@ -100,19 +100,25 @@ TICKETS_DEFAULTS = {
     "panel_channel_id": None,        # where the "open a ticket" panel lives
     "panel_title": "Need help?",
     "panel_message": "Click the button below to open a private support ticket.",
-    "button_label": "🎫 Open a ticket",
+    "button_label": "Open a ticket",
     "support_role_id": None,         # pinged into each ticket thread
     "alert_channel_id": None,        # staff get a "new ticket" alert here (with jump link)
     "transcript_channel_id": None,   # closing posts the transcript here
     "welcome_message": "",           # extra first message inside a new ticket
     "max_open_per_member": 1,
+    "questions": [],                 # intake questions (max 5) for the default button
+    "topics": [],                    # ticket types: [{label, questions, support_role_id}] (max 5)
+    "dm_transcript": True,           # send the opener a copy on close
+    "auto_close_hours": 0,           # close after this many quiet hours (0 = never)
+    "delete_on_close": False,        # delete the thread instead of archiving it
     # bot-owned
     "panel_message_id": None,
     "needs_post": False,
     "needs_delete": False,
     "post_error": None,
     "counter": 0,                    # lifetime ticket number
-    "open": {},                      # thread_id -> {user_id, username, number, opened_at}
+    "open": {},                      # thread_id -> {user_id, username, number, opened_at, topic?}
+    "recent_closed": [],             # last 20 closed tickets, newest first (dashboard only)
 }
 
 

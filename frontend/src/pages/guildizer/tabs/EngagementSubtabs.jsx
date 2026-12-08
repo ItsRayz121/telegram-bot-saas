@@ -9,7 +9,7 @@ import {
   FormControlLabel, Switch, IconButton, Tooltip,
 } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import { RocketLaunch, Send, DeleteOutline } from '@mui/icons-material';
+import { RocketLaunch, Send, DeleteOutline, Add } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import ReferralDashboard from '../../../components/guildizer/ReferralDashboard';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
@@ -202,6 +202,66 @@ export function InviteLinksSubtab({ guildId }) {
 }
 
 // ── Tickets: button → private support thread, transcript on close ─────────────
+const AUTO_CLOSE_CHOICES = [
+  { v: 0, label: 'Never' }, { v: 12, label: 'After 12 hours' }, { v: 24, label: 'After 1 day' },
+  { v: 48, label: 'After 2 days' }, { v: 72, label: 'After 3 days' }, { v: 168, label: 'After 7 days' },
+];
+const MAX_TICKET_TYPES = 5;
+
+// Intake questions: one per line, up to 5, 45 characters each (Discord form limit).
+function QuestionsField({ value = [], onChange, label = 'Questions asked before the ticket opens (optional)' }) {
+  const [text, setText] = useState((value || []).join('\n'));
+  useEffect(() => { setText((value || []).join('\n')); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const tooLong = lines.some((l) => l.length > 45);
+  return (
+    <TextField fullWidth multiline minRows={2} size="small" margin="dense" label={label} value={text}
+      placeholder={'What do you need help with?\nYour order or wallet ID'}
+      error={lines.length > 5 || tooLong}
+      helperText={lines.length > 5 ? 'Up to 5 questions.' : tooLong ? 'Keep each question to 45 characters.' : 'One per line, up to 5.'}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => onChange(lines.slice(0, 5).map((l) => l.slice(0, 45)))} />
+  );
+}
+
+// Ticket types: one button each on the panel, with their own questions and role.
+function TicketTypesEditor({ topics, roles, onChange }) {
+  const update = (i, patch) => onChange(topics.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  return (
+    <Box sx={{ mt: 1 }}>
+      <Typography variant="subtitle2">Ticket types</Typography>
+      <Typography variant="caption" color="text.secondary" display="block">
+        {topics.length ? 'Each type is its own button on the panel.' : 'Optional: add types to show one button per topic, e.g. Billing, Report a member.'}
+      </Typography>
+      {topics.map((t, i) => (
+        <Box key={i} sx={{ pl: 1, my: 1, borderLeft: '3px solid', borderColor: 'divider' }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 1 }} alignItems={{ sm: 'flex-start' }}>
+            <TextField size="small" margin="dense" label={`Type ${i + 1} button`} value={t.label}
+              inputProps={{ maxLength: 80 }} onChange={(e) => update(i, { label: e.target.value })} sx={{ flex: 1 }} />
+            <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ flex: 1 }}>
+              <TextField select fullWidth size="small" margin="dense" label="Role to ping"
+                SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}
+                value={t.support_role_id || ''} onChange={(e) => update(i, { support_role_id: e.target.value || null })}>
+                <MenuItem value="">Default support role</MenuItem>
+                {roles.map((r) => <MenuItem key={r.id} value={r.id}>{r.name}</MenuItem>)}
+              </TextField>
+              <IconButton aria-label={`Remove type ${i + 1}`} size="small" sx={{ mt: 1.5 }}
+                onClick={() => onChange(topics.filter((_, j) => j !== i))}>
+                <DeleteOutline fontSize="small" />
+              </IconButton>
+            </Stack>
+          </Stack>
+          <QuestionsField value={t.questions} onChange={(questions) => update(i, { questions })} />
+        </Box>
+      ))}
+      <Button size="small" startIcon={<Add />} disabled={topics.length >= MAX_TICKET_TYPES}
+        onClick={() => onChange([...topics, { label: '', questions: [], support_role_id: null }])}>
+        Add ticket type
+      </Button>
+    </Box>
+  );
+}
+
 export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
   const textChannels = channels.filter((c) => TEXT_TYPES.has(c.type));
   const assignableRoles = roles.filter((r) => !r.managed && r.name !== '@everyone');
@@ -265,15 +325,12 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
         <GuildizerCollapsibleCard
           id="gz.engagement.ticket_system" status={!!cfg.enabled}
           title="Ticket system"
+          help="Members click a button on the panel to open a private support thread. Closing it saves a transcript."
           action={(
             <FormControlLabel sx={{ mr: 0 }} label="Enabled"
               control={<Switch checked={!!cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} />} />
           )}
         >
-          <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-            Members click a button on the panel to open a private support thread.
-            Closing a ticket posts its transcript to the channel you pick below.
-          </Typography>
           <TextField select fullWidth size="small" margin="dense" label="Panel channel"
             value={cfg.panel_channel_id || ''} onChange={(e) => set({ panel_channel_id: e.target.value || null })}>
             <MenuItem value="">— pick a channel —</MenuItem>
@@ -283,8 +340,15 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
             value={cfg.panel_title} inputProps={{ maxLength: 256 }} onChange={(e) => set({ panel_title: e.target.value })} />
           <TextField fullWidth multiline minRows={2} size="small" margin="dense" label="Panel message"
             value={cfg.panel_message} inputProps={{ maxLength: 2000 }} onChange={(e) => set({ panel_message: e.target.value })} />
-          <TextField fullWidth size="small" margin="dense" label="Button label"
-            value={cfg.button_label} inputProps={{ maxLength: 80 }} onChange={(e) => set({ button_label: e.target.value })} />
+          {!(cfg.topics || []).length && (
+            <>
+              <TextField fullWidth size="small" margin="dense" label="Button label"
+                value={cfg.button_label} inputProps={{ maxLength: 80 }} onChange={(e) => set({ button_label: e.target.value })} />
+              <QuestionsField value={cfg.questions} onChange={(questions) => set({ questions })} />
+            </>
+          )}
+          <TicketTypesEditor topics={cfg.topics || []} roles={assignableRoles}
+            onChange={(topics) => set({ topics })} />
           <TextField select fullWidth size="small" margin="dense" label="Support role (pinged into each ticket)"
             value={cfg.support_role_id || ''} onChange={(e) => set({ support_role_id: e.target.value || null })}>
             <MenuItem value="">— none —</MenuItem>
@@ -305,9 +369,20 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
           <TextField fullWidth multiline minRows={2} size="small" margin="dense"
             label="First message inside a new ticket (optional)"
             value={cfg.welcome_message} inputProps={{ maxLength: 1500 }} onChange={(e) => set({ welcome_message: e.target.value })} />
-          <TextField type="number" size="small" margin="dense" label="Max open tickets per member"
-            value={cfg.max_open_per_member} inputProps={{ min: 1, max: 10 }}
-            onChange={(e) => set({ max_open_per_member: Number(e.target.value) })} sx={{ width: 220 }} />
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 1 }}>
+            <TextField type="number" size="small" margin="dense" label="Max open tickets per member"
+              value={cfg.max_open_per_member} inputProps={{ min: 1, max: 10 }}
+              onChange={(e) => set({ max_open_per_member: Number(e.target.value) })} sx={{ flex: 1 }} />
+            <TextField select size="small" margin="dense" label="Auto-close when quiet"
+              value={AUTO_CLOSE_CHOICES.some((c) => c.v === cfg.auto_close_hours) ? cfg.auto_close_hours : 0}
+              onChange={(e) => set({ auto_close_hours: Number(e.target.value) })} sx={{ flex: 1 }}>
+              {AUTO_CLOSE_CHOICES.map((c) => <MenuItem key={c.v} value={c.v}>{c.label}</MenuItem>)}
+            </TextField>
+          </Stack>
+          <FormControlLabel sx={{ display: 'flex' }} label={<Typography variant="body2">Send the member a copy of the transcript</Typography>}
+            control={<Switch size="small" checked={cfg.dm_transcript !== false} onChange={(e) => set({ dm_transcript: e.target.checked })} />} />
+          <FormControlLabel sx={{ display: 'flex' }} label={<Typography variant="body2">Delete the thread when closed (instead of archiving)</Typography>}
+            control={<Switch size="small" checked={!!cfg.delete_on_close} onChange={(e) => set({ delete_on_close: e.target.checked })} />} />
           <Stack direction="row" spacing={1} alignItems="center" mt={1} flexWrap="wrap" useFlexGap>
             <Button variant="contained" size="small" disabled={busy} onClick={save}>
               {saved ? 'Saved ✓' : 'Save'}
@@ -331,24 +406,49 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
         <GuildizerCollapsibleCard
           id="gz.engagement.open_tickets"
           title={`Open tickets${cfg.open?.length ? ` (${cfg.open.length})` : ''}`}
+          defaultOpen
         >
-          <Typography variant="body2" color="text.secondary" mb={2}>Currently open support threads members have opened from the panel.</Typography>
           {(!cfg.open || cfg.open.length === 0) &&
             <Typography variant="body2" color="text.secondary">No open tickets. {cfg.counter > 0 ? `${cfg.counter} handled so far.` : ''}</Typography>}
           <List dense>
             {(cfg.open || []).map((t) => (
               <ListItem key={t.thread_id} disableGutters
                 secondaryAction={<Typography variant="caption" color="text.disabled">
-                  {t.opened_at ? new Date(t.opened_at + 'Z').toLocaleString() : ''}
+                  {t.opened_at ? new Date(t.opened_at + 'Z').toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : ''}
                 </Typography>}>
                 <Chip size="small" variant="outlined" label={`#${String(t.number).padStart(4, '0')}`} sx={{ mr: 1 }} />
                 <ListItemText primary={t.username || t.user_id}
-                  primaryTypographyProps={{ variant: 'body2', noWrap: true }} />
+                  secondary={[t.topic, t.claimed_by_name && `claimed by ${t.claimed_by_name}`].filter(Boolean).join(' · ') || null}
+                  primaryTypographyProps={{ variant: 'body2', noWrap: true }}
+                  secondaryTypographyProps={{ variant: 'caption', noWrap: true }} sx={{ pr: 10 }} />
               </ListItem>
             ))}
           </List>
         </GuildizerCollapsibleCard>
       </Grid>
+
+      {(cfg.recent_closed || []).length > 0 && (
+        <Grid item xs={12}>
+          <GuildizerCollapsibleCard id="gz.engagement.closed_tickets"
+            title={`Recently closed (${cfg.recent_closed.length})`}
+            help="The last 20 closed tickets. Full transcripts are in the transcript channel.">
+            <List dense>
+              {cfg.recent_closed.map((t) => (
+                <ListItem key={`${t.number}-${t.closed_at}`} disableGutters
+                  secondaryAction={<Typography variant="caption" color="text.disabled">
+                    {t.closed_at ? new Date(t.closed_at + 'Z').toLocaleDateString() : ''}
+                  </Typography>}>
+                  <Chip size="small" variant="outlined" label={`#${String(t.number).padStart(4, '0')}`} sx={{ mr: 1 }} />
+                  <ListItemText primary={t.username || '-'}
+                    secondary={[t.topic, t.reason === 'inactive' ? 'auto-closed' : `closed by ${t.closed_by}`].filter(Boolean).join(' · ')}
+                    primaryTypographyProps={{ variant: 'body2', noWrap: true }}
+                    secondaryTypographyProps={{ variant: 'caption', noWrap: true }} sx={{ pr: 10 }} />
+                </ListItem>
+              ))}
+            </List>
+          </GuildizerCollapsibleCard>
+        </Grid>
+      )}
     </Grid>
   );
 }

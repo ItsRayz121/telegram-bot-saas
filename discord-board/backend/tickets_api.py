@@ -38,6 +38,12 @@ def _public(cfg: dict) -> dict:
         "transcript_channel_id": cfg.get("transcript_channel_id"),
         "welcome_message": cfg.get("welcome_message") or "",
         "max_open_per_member": int(cfg.get("max_open_per_member") or 1),
+        "questions": list(cfg.get("questions") or []),
+        "topics": list(cfg.get("topics") or []),
+        "dm_transcript": bool(cfg.get("dm_transcript", True)),
+        "auto_close_hours": int(cfg.get("auto_close_hours") or 0),
+        "delete_on_close": bool(cfg.get("delete_on_close")),
+        "recent_closed": list(cfg.get("recent_closed") or [])[:20],
         "panel_message_id": cfg.get("panel_message_id"),
         "needs_post": bool(cfg.get("needs_post")),
         "needs_delete": bool(cfg.get("needs_delete")),
@@ -53,6 +59,30 @@ def _public(cfg: dict) -> dict:
 
 def _id_or_none(value) -> str | None:
     return str(value) if value and str(value).isdigit() else None
+
+
+def _clean_questions(raw) -> list[str]:
+    """Up to 5 intake questions, 45 characters each (Discord's form label limit)."""
+    if not isinstance(raw, list):
+        return []
+    out = [str(q or "").strip()[:45] for q in raw]
+    return [q for q in out if q][:5]
+
+
+def _clean_topics(raw) -> list[dict]:
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for t in raw[:5]:
+        if not isinstance(t, dict):
+            continue
+        label = str(t.get("label") or "").strip()[:80]
+        if not label:
+            continue
+        out.append({"label": label,
+                    "questions": _clean_questions(t.get("questions")),
+                    "support_role_id": _id_or_none(t.get("support_role_id"))})
+    return out
 
 
 @tickets_bp.get("/api/guilds/<int:guild_id>/tickets")
@@ -90,9 +120,22 @@ def update_tickets(guild_id: int):
     if "panel_message" in body:
         cfg["panel_message"] = str(body["panel_message"] or "").strip()[:2000]
     if "button_label" in body:
-        cfg["button_label"] = str(body["button_label"] or "").strip()[:80] or "🎫 Open a ticket"
+        cfg["button_label"] = str(body["button_label"] or "").strip()[:80] or "Open a ticket"
     if "welcome_message" in body:
         cfg["welcome_message"] = str(body["welcome_message"] or "").strip()[:1500]
+    if "questions" in body:
+        cfg["questions"] = _clean_questions(body["questions"])
+    if "topics" in body:
+        cfg["topics"] = _clean_topics(body["topics"])
+    if "dm_transcript" in body:
+        cfg["dm_transcript"] = bool(body["dm_transcript"])
+    if "delete_on_close" in body:
+        cfg["delete_on_close"] = bool(body["delete_on_close"])
+    if "auto_close_hours" in body:
+        try:
+            cfg["auto_close_hours"] = max(0, min(720, int(body["auto_close_hours"] or 0)))
+        except (TypeError, ValueError):
+            pass
     if "max_open_per_member" in body:
         try:
             cfg["max_open_per_member"] = max(1, min(10, int(body["max_open_per_member"])))

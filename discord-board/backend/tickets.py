@@ -1,5 +1,11 @@
 """Ticket system: button -> private support thread, transcript on close. Both lineages.
 
+Phase 7: a panel can carry up to 5 ticket types (one button each, own intake
+questions and support role); intake questions are asked in a form before the
+thread opens; the opener gets the transcript by DM; inactive tickets close on
+their own (kill switch TICKET_AUTO_CLOSE_ENABLED=0); closed tickets can be
+deleted instead of archived, and the last 20 are listed in the dashboard.
+
 Admins configure a panel in the dashboard (GuildSettings.extra["tickets"], no
 migration needed) and queue it; the bot's 20s post loop publishes the panel
 with a persistent Open button (DynamicItem — survives restarts). Clicking it
@@ -91,7 +97,7 @@ def next_number(guild_id: int) -> int:
 
 
 def record_open(guild_id: int, thread_id: int, user_id: int, username: str,
-                number: int) -> None:
+                number: int, topic: str = "", support_role_id: str | None = None) -> None:
     """Register a newly created ticket thread under its reserved number."""
     db = SessionLocal()
     try:
@@ -105,6 +111,8 @@ def record_open(guild_id: int, thread_id: int, user_id: int, username: str,
             "username": username[:100],
             "number": number,
             "opened_at": datetime.utcnow().isoformat(),
+            **({"topic": topic} if topic else {}),
+            **({"support_role_id": support_role_id} if support_role_id else {}),
         }
         extra = dict(row.extra or {})
         extra["tickets"] = {**cfg, "open": open_map}
@@ -218,14 +226,135 @@ def mark_panel_deleted(guild_id: int) -> None:
                        "needs_post": False, "needs_delete": False})
 
 
+# ── ticket types (topics) and intake questions ─────────────────────────────────
+MAX_TOPICS = 5
+MAX_QUESTIONS = 5
+RECENT_CLOSED_KEEP = 20
+AUTO_CLOSE_EVERY = 600            # seconds between inactivity sweeps per bot
+AUTO_CLOSE_MAX_TRIES = 3          # then the record is dropped (retry cap policy)
+
+
+def auto_close_enabled() -> bool:
+    import os
+    return os.environ.get("TICKET_AUTO_CLOSE_ENABLED", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def topics_of(cfg: dict) -> list[dict]:
+    """Ticket types shown as buttons on the panel. Empty = one default button."""
+    out = []
+    for t in (cfg.get("topics") or [])[:MAX_TOPICS]:
+        if isinstance(t, dict) and str(t.get("label") or "").strip():
+            out.append(t)
+    return out
+
+
+def topic_for(cfg: dict, index) -> dict:
+    """The topic behind a button; index None = the default button."""
+    topics = topics_of(cfg)
+    if index is not None and 0 <= int(index) < len(topics):
+        return topics[int(index)]
+    return {"label": "", "questions": cfg.get("questions") or [],
+            "support_role_id": None}
+
+
+def questions_of(topic: dict) -> list[str]:
+    raw = topic.get("questions")
+    if not isinstance(raw, list):
+        return []
+    return [str(q).strip()[:45] for q in raw if str(q).strip()][:MAX_QUESTIONS]
+
+
+def record_closed(guild_id: int, entry: dict, closed_by: str, reason: str) -> None:
+    """Keep a short 'recently closed' list for the dashboard (bounded)."""
+    db = SessionLocal()
+    try:
+        row = db.get(GuildSettings, guild_id)
+        if row is None:
+            return
+        cfg = merged(row.extra)
+        recent = list(cfg.get("recent_closed") or [])
+        recent.insert(0, {
+            "number": entry.get("number"),
+            "username": entry.get("username"),
+            "topic": entry.get("topic") or "",
+            "opened_at": entry.get("opened_at"),
+            "closed_at": datetime.utcnow().isoformat(),
+            "closed_by": str(closed_by)[:100],
+            "reason": reason,
+        })
+        extra = dict(row.extra or {})
+        extra["tickets"] = {**cfg, "recent_closed": recent[:RECENT_CLOSED_KEEP]}
+        row.extra = extra
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("record_closed failed for guild %s", guild_id)
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
+def bump_close_attempt(guild_id: int, thread_id: int) -> int:
+    """Count a failed auto-close; returns the new count (record dropped at the cap)."""
+    db = SessionLocal()
+    try:
+        row = db.get(GuildSettings, guild_id)
+        if row is None:
+            return AUTO_CLOSE_MAX_TRIES
+        cfg = merged(row.extra)
+        open_map = dict(cfg.get("open") or {})
+        entry = open_map.get(str(thread_id))
+        if entry is None:
+            return AUTO_CLOSE_MAX_TRIES
+        tries = int(entry.get("close_tries") or 0) + 1
+        if tries >= AUTO_CLOSE_MAX_TRIES:
+            open_map.pop(str(thread_id), None)
+        else:
+            open_map[str(thread_id)] = {**entry, "close_tries": tries}
+        extra = dict(row.extra or {})
+        extra["tickets"] = {**cfg, "open": open_map}
+        row.extra = extra
+        db.commit()
+        return tries
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        return AUTO_CLOSE_MAX_TRIES
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
+def auto_close_candidates() -> list[tuple[int, int, list[tuple[str, dict]]]]:
+    """(guild_id, hours, [(thread_id, entry), ...]) for guilds with auto-close on."""
+    out = []
+    db = SessionLocal()
+    try:
+        rows = (db.query(GuildSettings.guild_id, GuildSettings.extra)
+                .filter(GuildSettings.extra.isnot(None)).all())
+        for gid, extra in rows:
+            t = (extra or {}).get("tickets") or {}
+            try:
+                hours = max(0, min(720, int(t.get("auto_close_hours") or 0)))
+            except (TypeError, ValueError):
+                hours = 0
+            if t.get("enabled") and hours > 0 and isinstance(t.get("open"), dict) and t["open"]:
+                out.append((gid, hours, list(t["open"].items())))
+        return out
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
 # ── permissions ────────────────────────────────────────────────────────────────
-def _is_support(member: discord.Member, cfg: dict) -> bool:
+def _is_support(member: discord.Member, cfg: dict, entry: dict | None = None) -> bool:
     perms = getattr(member, "guild_permissions", None)
     if perms and (perms.administrator or perms.manage_guild or perms.manage_messages):
         return True
-    rid = cfg.get("support_role_id")
-    return bool(rid and str(rid).isdigit()
-                and any(r.id == int(rid) for r in member.roles))
+    role_ids = {str(cfg.get("support_role_id") or "")}
+    if entry and entry.get("support_role_id"):
+        role_ids.add(str(entry["support_role_id"]))
+    role_ids.discard("")
+    return any(str(r.id) in role_ids for r in getattr(member, "roles", []))
 
 
 def _thread_name(number: int, member: discord.Member) -> str:
@@ -233,103 +362,159 @@ def _thread_name(number: int, member: discord.Member) -> str:
     return f"ticket-{number:04d}-{base}"[:100]
 
 
-# ── persistent buttons ─────────────────────────────────────────────────────────
-class TicketOpenButton(discord.ui.DynamicItem[discord.ui.Button],
-                       template=r"gz:ticket:(?P<gid>\d+)"):
-    def __init__(self, gid: int, label: str = "🎫 Open a ticket") -> None:
-        self.gid = gid
-        super().__init__(discord.ui.Button(
-            label=label[:80], style=discord.ButtonStyle.primary,
-            custom_id=f"gz:ticket:{gid}",
-        ))
+# ── opening ────────────────────────────────────────────────────────────────────
+async def _precheck(interaction: discord.Interaction):
+    """Shared checks before opening. Returns cfg, or None after replying."""
+    guild = interaction.guild
+    member = interaction.user
+    if guild is None or not isinstance(member, discord.Member):
+        await interaction.response.send_message("Use this in a server.", ephemeral=True)
+        return None
+    cfg = await asyncio.to_thread(snapshot, guild.id)
+    if not cfg or not cfg.get("enabled"):
+        await interaction.response.send_message(
+            "Tickets are currently disabled on this server.", ephemeral=True)
+        return None
+    max_open = max(1, int(cfg.get("max_open_per_member") or 1))
+    if count_open_for(cfg, member.id) >= max_open:
+        await interaction.response.send_message(
+            "You already have an open ticket. Please use that one.", ephemeral=True)
+        return None
+    if not isinstance(interaction.channel, discord.TextChannel):
+        await interaction.response.send_message(
+            "Tickets can only be opened from a text channel.", ephemeral=True)
+        return None
+    return cfg
 
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["gid"]))
 
-    async def callback(self, interaction: discord.Interaction) -> None:
-        guild = interaction.guild
-        member = interaction.user
-        if guild is None or not isinstance(member, discord.Member):
-            await interaction.response.send_message("Use this in a server.", ephemeral=True)
-            return
-        cfg = await asyncio.to_thread(snapshot, guild.id)
+async def open_ticket(interaction: discord.Interaction, cfg: dict, topic: dict,
+                      answers: list[tuple[str, str]]) -> None:
+    """Create the private thread. The interaction must not be answered yet."""
+    guild = interaction.guild
+    member = interaction.user
+    channel = interaction.channel
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    # Reserve the number first so two quick clicks can't share one.
+    number = await asyncio.to_thread(next_number, guild.id)
+    if not number:
+        await interaction.followup.send("Something went wrong. Please try again.", ephemeral=True)
+        return
+    try:
+        thread = await channel.create_thread(
+            name=_thread_name(number, member),
+            type=discord.ChannelType.private_thread,
+            invitable=False,
+            reason=f"Ticket #{number} for {member}",
+        )
+    except discord.Forbidden:
+        await interaction.followup.send(
+            "I can't create private threads here. An admin should grant me "
+            "**Create Private Threads** in this channel.", ephemeral=True)
+        return
+    except discord.HTTPException as exc:
+        log.warning("ticket thread create failed for guild %s: %s", guild.id, exc)
+        await interaction.followup.send(
+            "Discord wouldn't let me open a thread just now. Please try again shortly.",
+            ephemeral=True)
+        return
+
+    topic_label = str(topic.get("label") or "").strip()[:80]
+    topic_role = topic.get("support_role_id")
+    await asyncio.to_thread(record_open, guild.id, thread.id, member.id,
+                            str(member), number, topic_label,
+                            str(topic_role) if topic_role and str(topic_role).isdigit() else None)
+    rid = topic_role if topic_role and str(topic_role).isdigit() else cfg.get("support_role_id")
+    support_ping = f" <@&{int(rid)}>" if rid and str(rid).isdigit() else ""
+
+    embed = discord.Embed(
+        title=f"Ticket #{number:04d}" + (f" · {topic_label}" if topic_label else ""),
+        description=(str(cfg.get("welcome_message") or "").strip()[:1500]
+                     or "A staff member will be with you shortly."),
+        colour=ACCENT,
+    )
+    for question, answer in answers:
+        embed.add_field(name=question[:256], value=(answer or "-")[:1024], inline=False)
+    embed.set_footer(text="Close the ticket when you're done.")
+    view = discord.ui.View(timeout=None)
+    view.add_item(TicketClaimButton(guild.id))
+    view.add_item(TicketCloseButton(guild.id))
+    # Mentioning the support role pulls its members into the private thread.
+    await governor.safe(thread.send(
+        f"{member.mention}{support_ping}", embed=embed, view=view,
+        allowed_mentions=discord.AllowedMentions(users=True, roles=True),
+    ), what="ticket opening message")
+
+    # Staff alert: a separate notice so admins see it outside the thread.
+    alert_id = cfg.get("alert_channel_id")
+    alert_ch = guild.get_channel(int(alert_id)) if alert_id and str(alert_id).isdigit() else None
+    if alert_ch is not None and hasattr(alert_ch, "send"):
+        alert = discord.Embed(
+            title=f"New ticket #{number:04d}" + (f" · {topic_label}" if topic_label else ""),
+            description=f"{member.mention} opened a support ticket.\nJump in: {thread.mention}",
+            colour=ACCENT,
+        )
+        await governor.safe(alert_ch.send(
+            content=support_ping.strip() or None, embed=alert,
+            allowed_mentions=discord.AllowedMentions(roles=True),
+        ), what="ticket staff alert")
+
+    await interaction.followup.send(f"Your ticket is open: {thread.mention}", ephemeral=True)
+
+
+class TicketIntakeModal(discord.ui.Modal):
+    """The intake questions, asked before the thread is created."""
+
+    def __init__(self, cfg: dict, topic: dict, questions: list[str]) -> None:
+        title = (f"Ticket: {topic.get('label')}" if topic.get("label") else "Open a ticket")[:45]
+        super().__init__(title=title, timeout=600)
+        self.cfg, self.topic = cfg, topic
+        self.inputs = []
+        for q in questions:
+            field = discord.ui.TextInput(label=q[:45], style=discord.TextStyle.paragraph,
+                                         required=True, max_length=1000)
+            self.add_item(field)
+            self.inputs.append(field)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        # Re-check: the member may have opened another ticket while typing.
+        cfg = await asyncio.to_thread(snapshot, interaction.guild.id) if interaction.guild else None
         if not cfg or not cfg.get("enabled"):
             await interaction.response.send_message(
                 "Tickets are currently disabled on this server.", ephemeral=True)
             return
-        max_open = max(1, int(cfg.get("max_open_per_member") or 1))
-        if count_open_for(cfg, member.id) >= max_open:
+        if count_open_for(cfg, interaction.user.id) >= max(1, int(cfg.get("max_open_per_member") or 1)):
             await interaction.response.send_message(
-                "You already have an open ticket — please use that one.", ephemeral=True)
+                "You already have an open ticket. Please use that one.", ephemeral=True)
             return
-        channel = interaction.channel
-        if not isinstance(channel, discord.TextChannel):
-            await interaction.response.send_message(
-                "Tickets can only be opened from a text channel.", ephemeral=True)
-            return
+        answers = [(f.label, str(f.value or "").strip()) for f in self.inputs]
+        await open_ticket(interaction, cfg, self.topic, answers)
 
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        # Reserve the number first so two quick clicks can't share one.
-        number = await asyncio.to_thread(next_number, guild.id)
-        if not number:
-            await interaction.followup.send("Something went wrong — try again.", ephemeral=True)
-            return
-        try:
-            thread = await channel.create_thread(
-                name=_thread_name(number, member),
-                type=discord.ChannelType.private_thread,
-                invitable=False,
-                reason=f"Guildizer ticket #{number} for {member}",
-            )
-        except discord.Forbidden:
-            await interaction.followup.send(
-                "I can't create private threads here — an admin should grant me "
-                "**Create Private Threads** in this channel.", ephemeral=True)
-            return
-        except discord.HTTPException as exc:
-            log.warning("ticket thread create failed for guild %s: %s", guild.id, exc)
-            await interaction.followup.send(
-                "Discord wouldn't let me open a thread just now — try again shortly.",
-                ephemeral=True)
-            return
 
-        await asyncio.to_thread(record_open, guild.id, thread.id, member.id,
-                                str(member), number)
-        rid = cfg.get("support_role_id")
-        support_ping = f" <@&{int(rid)}>" if rid and str(rid).isdigit() else ""
-        lines = [f"🎫 **Ticket #{number:04d}** — {member.mention}{support_ping}"]
-        if cfg.get("welcome_message"):
-            lines.append(str(cfg["welcome_message"])[:1500])
-        lines.append("A staff member will be with you shortly. "
-                     "Close the ticket when you're done.")
-        view = discord.ui.View(timeout=None)
-        view.add_item(TicketClaimButton(guild.id))
-        view.add_item(TicketCloseButton(guild.id))
-        # Mentioning the support role pulls its members into the private thread.
-        await governor.safe(thread.send(
-            "\n".join(lines)[:1900], view=view,
-            allowed_mentions=discord.AllowedMentions(users=True, roles=True),
-        ), what="ticket opening message")
+# ── persistent buttons ─────────────────────────────────────────────────────────
+class TicketOpenButton(discord.ui.DynamicItem[discord.ui.Button],
+                       template=r"gz:ticket:(?P<gid>\d+)(?::(?P<t>\d))?"):
+    def __init__(self, gid: int, label: str = "Open a ticket", topic: int | None = None) -> None:
+        self.gid = gid
+        self.topic = topic
+        super().__init__(discord.ui.Button(
+            label=label[:80], style=discord.ButtonStyle.primary,
+            custom_id=f"gz:ticket:{gid}" + (f":{topic}" if topic is not None else ""),
+        ))
 
-        # Staff alert: a separate "new ticket" notice in the configured channel so
-        # admins see it even when they're not watching the thread/role ping.
-        alert_id = cfg.get("alert_channel_id")
-        alert_ch = guild.get_channel(int(alert_id)) if alert_id and str(alert_id).isdigit() else None
-        if alert_ch is not None and hasattr(alert_ch, "send"):
-            embed = discord.Embed(
-                title=f"🎫 New ticket #{number:04d}",
-                description=(f"{member.mention} opened a support ticket.\n"
-                            f"Jump in: {thread.mention}"),
-                color=ACCENT,
-            )
-            await governor.safe(alert_ch.send(
-                content=support_ping or None, embed=embed,
-                allowed_mentions=discord.AllowedMentions(roles=True),
-            ), what="ticket staff alert")
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["gid"]), topic=int(match["t"]) if match["t"] else None)
 
-        await interaction.followup.send(
-            f"✅ Your ticket is open: {thread.mention}", ephemeral=True)
+    async def callback(self, interaction: discord.Interaction) -> None:
+        cfg = await _precheck(interaction)
+        if cfg is None:
+            return
+        topic = topic_for(cfg, self.topic)
+        questions = questions_of(topic)
+        if questions:
+            await interaction.response.send_modal(TicketIntakeModal(cfg, topic, questions))
+            return
+        await open_ticket(interaction, cfg, topic, [])
 
 
 class TicketClaimButton(discord.ui.DynamicItem[discord.ui.Button],
@@ -338,7 +523,7 @@ class TicketClaimButton(discord.ui.DynamicItem[discord.ui.Button],
     def __init__(self, gid: int) -> None:
         self.gid = gid
         super().__init__(discord.ui.Button(
-            label="Claim", style=discord.ButtonStyle.success, emoji="🙋",
+            label="Claim", style=discord.ButtonStyle.success,
             custom_id=f"gz:tclaim:{gid}",
         ))
 
@@ -355,11 +540,11 @@ class TicketClaimButton(discord.ui.DynamicItem[discord.ui.Button],
             await interaction.response.send_message("Use this inside a ticket.", ephemeral=True)
             return
         cfg = await asyncio.to_thread(snapshot, guild.id) or {}
-        if not _is_support(member, cfg):
+        entry = (cfg.get("open") or {}).get(str(thread.id))
+        if not _is_support(member, cfg, entry):
             await interaction.response.send_message(
                 "Only support staff can claim tickets.", ephemeral=True)
             return
-        entry = (cfg.get("open") or {}).get(str(thread.id))
         if entry and entry.get("claimed_by"):
             await interaction.response.send_message(
                 f"Already claimed by {entry.get('claimed_by_name') or 'a staff member'}.",
@@ -368,9 +553,9 @@ class TicketClaimButton(discord.ui.DynamicItem[discord.ui.Button],
         ok = await asyncio.to_thread(mark_claimed, guild.id, thread.id, member.id, str(member))
         if not ok:
             await interaction.response.send_message(
-                "Couldn't claim this ticket — it may already be claimed or closed.", ephemeral=True)
+                "Couldn't claim this ticket. It may already be claimed or closed.", ephemeral=True)
             return
-        await interaction.response.send_message(f"🙋 {member.mention} has claimed this ticket.")
+        await interaction.response.send_message(f"{member.mention} is handling this ticket.")
 
 
 class TicketCloseButton(discord.ui.DynamicItem[discord.ui.Button],
@@ -378,7 +563,7 @@ class TicketCloseButton(discord.ui.DynamicItem[discord.ui.Button],
     def __init__(self, gid: int) -> None:
         self.gid = gid
         super().__init__(discord.ui.Button(
-            label="Close ticket", style=discord.ButtonStyle.secondary, emoji="🔒",
+            label="Close ticket", style=discord.ButtonStyle.secondary,
             custom_id=f"gz:tclose:{gid}",
         ))
 
@@ -401,57 +586,135 @@ class TicketCloseButton(discord.ui.DynamicItem[discord.ui.Button],
                 "This thread isn't an open ticket.", ephemeral=True)
             return
         is_opener = str(entry.get("user_id")) == str(member.id)
-        if not is_opener and not _is_support(member, cfg):
+        if not is_opener and not _is_support(member, cfg, entry):
             await interaction.response.send_message(
                 "Only the ticket opener or support staff can close this.", ephemeral=True)
             return
-
         await interaction.response.defer()   # transcript can take a moment
-        await asyncio.to_thread(close_entry, guild.id, thread.id)
-        await self._post_transcript(guild, thread, entry, cfg, closed_by=member)
         try:
-            await interaction.followup.send(
-                f"🔒 Ticket closed by {member.mention}. This thread is now archived.")
+            await interaction.followup.send(f"Ticket closed by {member.mention}.")
         except discord.HTTPException:
             pass
-        await governor.safe(thread.edit(archived=True, locked=True),
-                            what="archive ticket thread")
+        await close_ticket(guild, thread, entry, cfg, closed_by=member, reason="closed")
 
-    @staticmethod
-    async def _post_transcript(guild: discord.Guild, thread: discord.Thread,
-                               entry: dict, cfg: dict, *, closed_by) -> None:
-        ch_id = cfg.get("transcript_channel_id")
-        channel = guild.get_channel(int(ch_id)) if ch_id and str(ch_id).isdigit() else None
-        if channel is None or not hasattr(channel, "send"):
-            return
-        lines = [
-            f"Transcript of {thread.name} ({guild.name})",
-            f"Opened by: {entry.get('username') or entry.get('user_id')} "
-            f"at {entry.get('opened_at') or 'unknown'}",
-            f"Closed by: {closed_by} at {datetime.utcnow().isoformat()}",
-            "-" * 60,
-        ]
-        count = 0
-        try:
-            async for msg in thread.history(limit=TRANSCRIPT_MESSAGE_LIMIT,
-                                            oldest_first=True):
-                stamp = msg.created_at.strftime("%Y-%m-%d %H:%M")
-                body = msg.content or ""
-                for att in msg.attachments:
-                    body += ("\n" if body else "") + f"[attachment] {att.url}"
-                lines.append(f"[{stamp}] {msg.author}: {body}")
-                count += 1
-        except discord.HTTPException as exc:
-            lines.append(f"[transcript truncated: {exc}]")
-        if count >= TRANSCRIPT_MESSAGE_LIMIT:
-            lines.append(f"[only the first {TRANSCRIPT_MESSAGE_LIMIT} messages are included]")
-        data = io.BytesIO("\n".join(lines).encode("utf-8"))
-        number = int(entry.get("number") or 0)
+
+# ── closing (button and auto-close) ────────────────────────────────────────────
+async def _transcript_bytes(guild, thread, entry, closed_by) -> bytes:
+    lines = [
+        f"Transcript of {thread.name} ({guild.name})",
+        f"Opened by: {entry.get('username') or entry.get('user_id')} "
+        f"at {entry.get('opened_at') or 'unknown'}",
+        f"Closed by: {closed_by} at {datetime.utcnow().isoformat()}",
+        "-" * 60,
+    ]
+    count = 0
+    try:
+        async for msg in thread.history(limit=TRANSCRIPT_MESSAGE_LIMIT, oldest_first=True):
+            stamp = msg.created_at.strftime("%Y-%m-%d %H:%M")
+            body = msg.content or ""
+            for emb in msg.embeds:
+                for f in emb.fields:
+                    body += ("\n" if body else "") + f"{f.name}: {f.value}"
+            for att in msg.attachments:
+                body += ("\n" if body else "") + f"[attachment] {att.url}"
+            lines.append(f"[{stamp}] {msg.author}: {body}")
+            count += 1
+    except discord.HTTPException as exc:
+        lines.append(f"[transcript truncated: {exc}]")
+    if count >= TRANSCRIPT_MESSAGE_LIMIT:
+        lines.append(f"[only the first {TRANSCRIPT_MESSAGE_LIMIT} messages are included]")
+    return "\n".join(lines).encode("utf-8")
+
+
+async def close_ticket(guild: discord.Guild, thread: discord.Thread, entry: dict, cfg: dict,
+                       *, closed_by, reason: str) -> None:
+    """Forget the ticket, send transcripts, then archive (or delete) the thread."""
+    if await asyncio.to_thread(close_entry, guild.id, thread.id) is None:
+        return                                     # someone else closed it meanwhile
+    await asyncio.to_thread(record_closed, guild.id, entry, str(closed_by), reason)
+    number = int(entry.get("number") or 0)
+    want_channel = cfg.get("transcript_channel_id")
+    want_dm = cfg.get("dm_transcript", True)
+    data = await _transcript_bytes(guild, thread, entry, closed_by) if (want_channel or want_dm) else b""
+
+    channel = guild.get_channel(int(want_channel)) if want_channel and str(want_channel).isdigit() else None
+    if channel is not None and hasattr(channel, "send"):
         await governor.safe(channel.send(
-            f"📑 Transcript for **ticket #{number:04d}** "
+            f"Transcript for **ticket #{number:04d}** "
             f"(opened by {entry.get('username') or 'unknown'}, closed by {closed_by})",
-            file=discord.File(data, filename=f"{thread.name}.txt"),
+            file=discord.File(io.BytesIO(data), filename=f"{thread.name}.txt"),
         ), what="ticket transcript")
+
+    if want_dm and entry.get("user_id") and str(entry["user_id"]).isdigit():
+        opener = guild.get_member(int(entry["user_id"]))
+        if opener is not None:
+            note = ("closed after a period of inactivity" if reason == "inactive" else "closed")
+            await governor.safe(opener.send(
+                f"Your ticket **#{number:04d}** in **{guild.name}** was {note}. "
+                "A copy of the conversation is attached.",
+                file=discord.File(io.BytesIO(data), filename=f"{thread.name}.txt"),
+            ), what="ticket transcript DM")
+
+    if cfg.get("delete_on_close"):
+        try:
+            await thread.delete()
+            return
+        except discord.HTTPException as exc:      # no Manage Threads: archive instead
+            log.info("ticket thread delete failed in guild %s: %s", guild.id, exc)
+    await governor.safe(thread.edit(archived=True, locked=True), what="archive ticket thread")
+
+
+_last_sweep: dict[int, float] = {}
+
+
+def _last_activity(thread, entry: dict) -> datetime | None:
+    if getattr(thread, "last_message_id", None):
+        return discord.utils.snowflake_time(thread.last_message_id).replace(tzinfo=None)
+    try:
+        return datetime.fromisoformat(entry.get("opened_at"))
+    except (TypeError, ValueError):
+        return None
+
+
+async def auto_close_inactive(bot, now: float | None = None) -> int:
+    """Close tickets with no messages for `auto_close_hours`. Every 10 min per bot."""
+    import time
+    from bot_core import serves   # local import — bot_core imports this module
+
+    if not auto_close_enabled():
+        return 0
+    now = time.monotonic() if now is None else now
+    key = id(bot)
+    if now - _last_sweep.get(key, -AUTO_CLOSE_EVERY) < AUTO_CLOSE_EVERY:
+        return 0
+    _last_sweep[key] = now
+    closed = 0
+    for gid, hours, items in await asyncio.to_thread(auto_close_candidates):
+        if not serves(bot, gid):
+            continue
+        guild = bot.get_guild(gid)
+        if guild is None:
+            continue
+        cfg = await asyncio.to_thread(snapshot, gid) or {}
+        for tid, entry in items:
+            thread = guild.get_thread(int(tid))
+            if thread is None:
+                try:
+                    thread = await guild.fetch_channel(int(tid))
+                except discord.NotFound:
+                    await asyncio.to_thread(forget_thread, gid, int(tid))
+                    continue
+                except discord.HTTPException:
+                    await asyncio.to_thread(bump_close_attempt, gid, int(tid))
+                    continue
+            last = _last_activity(thread, entry)
+            if last is None or (datetime.utcnow() - last).total_seconds() < hours * 3600:
+                continue
+            await governor.safe(thread.send(
+                f"Closing this ticket: no messages for {hours} hours."), what="ticket auto-close note")
+            await close_ticket(guild, thread, entry, cfg, closed_by="auto-close", reason="inactive")
+            closed += 1
+    return closed
 
 
 # ── panel posting (called from the bot's 20s post loop) ────────────────────────
@@ -496,7 +759,12 @@ async def process_pending(bot) -> None:
             color=ACCENT,
         )
         view = discord.ui.View(timeout=None)
-        view.add_item(TicketOpenButton(gid, label=str(cfg.get("button_label") or "🎫 Open a ticket")))
+        topics = topics_of(cfg)
+        if topics:
+            for i, t in enumerate(topics):
+                view.add_item(TicketOpenButton(gid, label=str(t["label"]), topic=i))
+        else:
+            view.add_item(TicketOpenButton(gid, label=str(cfg.get("button_label") or "Open a ticket")))
         try:
             msg = await channel.send(embed=embed, view=view)
             await asyncio.to_thread(mark_panel_posted, gid, msg.id)

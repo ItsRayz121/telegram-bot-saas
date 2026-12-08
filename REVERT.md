@@ -52,6 +52,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `ESCALATION_GROUP_REPLY_LEARN` | `0` | **Telegizer (official and custom bots).** An admin replying in the group to an escalated question no longer resolves it or teaches the bot; the message is handled like any other. Answering by DM or from the dashboard still works. |
 | `MENTION_LINKIFY_ENABLED` | `0` | **Guildizer.** `#channel`, `@Role` and `/command` names in welcome/leave messages, scheduled posts and campaign cards are posted as plain text again instead of clickable mentions. |
 | `DM_WELCOME_ENABLED` | `0` | **Guildizer.** The bot stops sending its welcome card (app / add-to-server / support buttons) in DMs; DM replies work as before. |
+| `TICKET_AUTO_CLOSE_ENABLED` | `0` | **Guildizer.** Tickets stop closing on their own after the quiet period an admin set; members and staff can still close them with the button. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4401,6 +4402,35 @@ git push origin main
 - Buttons and banners accept https URLs only (server-side), max 5 buttons.
 - Mentions only resolve to channels/roles that exist in that server; unknown names stay as typed.
 - The DM card shows at most once per person per bot every 12 hours unless they say hi/help/menu; the in-memory record is capped at 50,000 entries.
+
+## `PHASE7_SHA` — Tickets: types, intake questions, transcript DM, auto-close, delete on close
+**Date:** 2026-12-08 · **Risk:** medium · **Touches:** data deletion (optional thread delete) / hot path (ticket buttons, 20s post loop)
+
+### What changed
+- A ticket panel can show up to 5 ticket types, one button each, with their own intake questions and role to ping. Without types, the single button can ask up to 5 questions. Answers are asked in a Discord form and shown in the ticket's first message.
+- On close the member gets the transcript by DM (on by default, can be turned off).
+- Optional auto-close after 12 h to 7 days without messages, checked every 10 minutes per bot. A failing ticket is retried 3 times, then forgotten.
+- Optional "delete the thread when closed" (falls back to archiving without Manage Threads). The dashboard keeps the last 20 closed tickets in a collapsed list.
+- Old panels keep working: their button id `gz:ticket:<guild>` still matches.
+
+### To revert
+```bash
+git revert PHASE7_SHA
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Single-button tickets with no questions, no DM transcript, no auto-close, archive-only closing.
+- ⚠️ Threads already deleted by "delete on close" do **not** come back. Their transcript is in the transcript channel (if one was set) and in the member's DMs.
+- ⚠️ Transcripts already DM'd and tickets already auto-closed stay that way. Panels with type buttons (`gz:ticket:<guild>:<n>`) stop responding after a revert: re-post the panel.
+
+### Kill switch (if any)
+`TICKET_AUTO_CLOSE_ENABLED=0` stops auto-close. To stop deletion, an admin turns off "Delete the thread when closed" in the dashboard (per server).
+
+### Safety properties (verified, not assumed)
+- Deleting is opt-in per server (default off), and happens only after the transcript is sent.
+- `close_ticket` removes the open record first; if it was already gone (closed by someone else) it does nothing, so a ticket is never closed twice.
+- Auto-close retries are capped at 3 per ticket (retry cap policy); a deleted thread is forgotten at once.
 
 ## Template — copy this for the next change
 
