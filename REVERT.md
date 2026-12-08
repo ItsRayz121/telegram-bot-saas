@@ -4403,7 +4403,7 @@ git push origin main
 - Mentions only resolve to channels/roles that exist in that server; unknown names stay as typed.
 - The DM card shows at most once per person per bot every 12 hours unless they say hi/help/menu; the in-memory record is capped at 50,000 entries.
 
-## `PHASE7_SHA` — Tickets: types, intake questions, transcript DM, auto-close, delete on close
+## `08841ba` — Tickets: types, intake questions, transcript DM, auto-close, delete on close
 **Date:** 2026-12-08 · **Risk:** medium · **Touches:** data deletion (optional thread delete) / hot path (ticket buttons, 20s post loop)
 
 ### What changed
@@ -4415,7 +4415,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert PHASE7_SHA
+git revert 08841ba
 git push origin main
 ```
 
