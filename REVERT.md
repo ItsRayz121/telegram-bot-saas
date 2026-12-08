@@ -4314,7 +4314,7 @@ git push origin main
 
 ---
 
-## `(Phase 1 commit, see git log "fix(phase1)")` — reports live refresh, custom bots never auto-deleted, timezone in Settings, full CSV export, Administrator invite
+## `f30c943` — reports live refresh, custom bots never auto-deleted, timezone in Settings, full CSV export, Administrator invite
 **Date:** 2026-12-08 · **Risk:** medium · **Touches:** data deletion (custom-bot lifecycle) / bot permissions / plan check
 
 ### What changed
@@ -4325,7 +4325,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <phase 1 sha>
+git revert f30c943
 git push origin main
 ```
 
