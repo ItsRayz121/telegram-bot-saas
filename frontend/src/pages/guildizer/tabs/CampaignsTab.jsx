@@ -59,6 +59,23 @@ function PDialogActions({ children, ...rest }) {
 // Discord text channels (0 = GUILD_TEXT, 5 = GUILD_ANNOUNCEMENT).
 const TEXT_TYPES = new Set([0, 5]);
 
+// Banner image and accent colour of the announcement card in Discord.
+function CardLookFields({ banner = '', accent = '', onChange }) {
+  const bad = !!banner.trim() && !/^https:\/\/\S+$/i.test(banner.trim());
+  return (
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 1 }} alignItems={{ sm: 'flex-start' }} sx={{ mt: 1 }}>
+      <TextField size="small" margin="dense" fullWidth label="Card banner image (https://…)" value={banner}
+        error={bad} helperText={bad ? 'Must start with https://' : 'Optional. Shown large at the bottom of the post.'}
+        onChange={(e) => onChange({ banner_url: e.target.value })} />
+      <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
+        <TextField type="color" size="small" margin="dense" label="Accent" value={accent || '#5865f2'}
+          onChange={(e) => onChange({ accent_color: e.target.value })} sx={{ width: 90 }} InputLabelProps={{ shrink: true }} />
+        {accent && <Button size="small" onClick={() => onChange({ accent_color: '' })}>Auto</Button>}
+      </Stack>
+    </Stack>
+  );
+}
+
 export const TYPES = [
   { value: 'social_task',       label: 'Social Task',         emoji: '📢', chip: 'Social',   help: 'Like / repost / follow / subscribe / join a channel.' },
   { value: 'proof_collection',  label: 'Proof Collection',   emoji: '📋', chip: 'Proof',    help: 'Collect UID, wallet, referral link, screenshot or custom fields.' },
@@ -192,6 +209,8 @@ const EMPTY_FORM = {
   show_leaderboard: false,   // Pro: surface a ranked board (default set per type)
   post_hide: [],             // announcement parts switched off
   post_template: '',         // whole announcement text written by the admin ('' = automatic)
+  banner_url: '',            // big image at the bottom of the announcement card
+  accent_color: '',          // colour bar on the card ('' = automatic per type)
   custom_fields: [],
   multitask: false,   // Pro: campaign holds several sub-tasks
   sequential_tasks: false,  // multi-task: lock each task until the previous is done
@@ -1203,6 +1222,8 @@ export function CampaignWizard({ guildId, initialType, isPaid = false, channels 
         leaderboard: !!form.show_leaderboard,
         post_hide: form.post_hide || [],
         post_template: form.post_template || '',
+        banner_url: (form.banner_url || '').trim(),
+        accent_color: form.accent_color || '',
         ...(form.type === 'raid'
           ? {
               raid_goals: RAID_GOALS.reduce((acc, g) => {
@@ -1603,6 +1624,7 @@ function WizardReview({ guildId, form, typeMeta, payload, channels, groupName, p
             fetchDefault={() => engagement.preview(guildId, { type: form.type, title: form.title || 'Title' })
               .then((r) => r.data.default_template)} />
         )}
+        {onPatch && <CardLookFields banner={form.banner_url} accent={form.accent_color} onChange={onPatch} />}
       </Box>
       <Box>
         <Typography variant="subtitle2" sx={{ mb: 1 }}>What members will see in Discord</Typography>
@@ -2021,6 +2043,8 @@ export function CampaignEditDialog({ guildId, campaign, channels = [], isPaid, h
     show_leaderboard: leaderboardSettingFor(campaign),
     post_hide: (campaign.settings || {}).post_hide || [],
     post_template: (campaign.settings || {}).post_template || '',
+    banner_url: (campaign.settings || {}).banner_url || '',
+    accent_color: (campaign.settings || {}).accent_color || '',
     multitask: isMulti,
     custom_fields: (campaign.custom_fields || []).map((f) => ({
       label: f.label, field_type: f.field_type, required: f.required, example: f.example || '',
@@ -2072,6 +2096,8 @@ export function CampaignEditDialog({ guildId, campaign, channels = [], isPaid, h
           leaderboard: !!form.show_leaderboard,
           post_hide: form.post_hide || [],
           post_template: form.post_template || '',
+          banner_url: (form.banner_url || '').trim(),
+          accent_color: form.accent_color || '',
           ...(campaign.type === 'raid'
             ? {
                 raid_goals: RAID_GOALS.reduce((acc, g) => {
@@ -2258,6 +2284,8 @@ export function CampaignEditDialog({ guildId, campaign, channels = [], isPaid, h
             onChange={(patch) => Object.entries(patch).forEach(([k2, v]) => set(k2, v))}
             fetchDefault={() => engagement.preview(guildId, { type: campaign.type, title: form.title || 'Title' })
               .then((r) => r.data.default_template)} />
+          <CardLookFields banner={form.banner_url} accent={form.accent_color}
+            onChange={(patch) => Object.entries(patch).forEach(([k2, v]) => set(k2, v))} />
 
           {!structureLocked && !isMulti && (
             <>

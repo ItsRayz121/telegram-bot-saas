@@ -64,8 +64,19 @@ def _clean_embed(value) -> dict | None:
             out[key] = url
     if str(value.get("footer") or "").strip():
         out["footer"] = str(value["footer"]).strip()[:2048]
+    # Link buttons under the card ("Open task", "Read more"): up to 5, https only.
+    buttons = []
+    for btn in (value.get("buttons") or [])[:5] if isinstance(value.get("buttons"), list) else []:
+        if not isinstance(btn, dict):
+            continue
+        label = str(btn.get("label") or "").strip()[:80]
+        url = _clean_url(btn.get("url"))
+        if label and url:
+            buttons.append({"label": label, "url": url})
+    if buttons:
+        out["buttons"] = buttons
     # color alone renders as an invisible sliver — require real content
-    return out if set(out) - {"color"} else None
+    return out if set(out) - {"color", "buttons"} else None
 
 
 # --- scheduled messages -------------------------------------------------------------

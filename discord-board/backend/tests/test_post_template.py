@@ -29,7 +29,7 @@ def _names(e):
 def test_automatic_embed_unchanged():
     e = cv.build_embed(_data())
     assert e.title == "Elyon KOLs" and e.description == "Share your post."
-    assert _names(e) == ["Reward", "\U0001F4DD Proof", "\u23F3 Ends"]
+    assert _names(e) == ["Reward", "Proof", "Ends"]
     assert e.to_dict()["fields"][0]["value"] == "10 XP \u00B7 Up To 100$"
 
 
@@ -60,9 +60,31 @@ def test_default_template_matches_automatic_content():
 def test_kill_switch(monkeypatch):
     monkeypatch.setenv("POST_CUSTOMIZE_ENABLED", "0")
     e = cv.build_embed(_data(post_template="custom only", post_hide=["proof"]))
-    assert e.title == "Elyon KOLs" and "\U0001F4DD Proof" in _names(e)
+    assert e.title == "Elyon KOLs" and "Proof" in _names(e)
 
 
 def test_settings_cleaning():
     out = campaign_limits.clean_settings({"post_template": "  ", "post_hide": ["proof", "bogus"]})
     assert "post_template" not in out and out["post_hide"] == ["proof"]
+
+
+def test_card_look_banner_accent_and_open_task_button():
+    e = cv.build_embed(_data(banner_url="https://cdn.example.com/b.png", accent_color="#ff8800"))
+    d = e.to_dict()
+    assert d["image"]["url"] == "https://cdn.example.com/b.png" and d["color"] == 0xFF8800
+    assert cv.build_embed(_data()).to_dict()["color"] == cv.ACCENT          # default accent
+    import asyncio
+
+    async def _view():                     # discord.ui.View needs a running loop
+        return cv.build_view({**_data(), "task_url": "https://x.com/p/1", "tasks": [], "is_open": True})
+    view = asyncio.run(_view())
+    links = [c for c in view.children if getattr(c, "url", None)]
+    assert [b.label for b in links] == ["Open task"] and links[0].url == "https://x.com/p/1"
+
+
+def test_card_look_settings_are_cleaned():
+    import campaign_limits
+    out = campaign_limits.clean_settings({"banner_url": "javascript:alert(1)", "accent_color": "zzz"})
+    assert "banner_url" not in out and "accent_color" not in out
+    out = campaign_limits.clean_settings({"banner_url": "https://ok.example/x.png", "accent_color": "ABCDEF"})
+    assert out["banner_url"] == "https://ok.example/x.png" and out["accent_color"] == "#abcdef"

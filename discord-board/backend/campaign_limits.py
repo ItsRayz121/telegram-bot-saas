@@ -61,7 +61,26 @@ def clean_settings(settings: dict) -> dict:
         raise ValueError("Required submissions can't be more than the maximum.")
     import post_template
     post_template.clean_settings(out)
+    _clean_card_look(out)
     return out
+
+
+def _clean_card_look(out: dict) -> None:
+    """Banner image (https URL) and accent colour (#rrggbb) of the announcement card."""
+    if "banner_url" in out:
+        url = str(out.get("banner_url") or "").strip()
+        if url.lower().startswith("https://") and len(url) <= 1000 and " " not in url:
+            out["banner_url"] = url
+        else:
+            out.pop("banner_url", None)
+    if "accent_color" in out:
+        col = str(out.get("accent_color") or "").strip().lstrip("#")
+        try:
+            out["accent_color"] = f"#{int(col, 16):06x}" if len(col) == 6 else None
+        except ValueError:
+            out["accent_color"] = None
+        if not out["accent_color"]:
+            out.pop("accent_color", None)
 
 
 def count(db, cid, task_id, user_id, exclude_id=None) -> int:

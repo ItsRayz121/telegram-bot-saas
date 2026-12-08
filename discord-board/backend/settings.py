@@ -204,13 +204,18 @@ def self_heal_all(db, guild_ids: list[int]) -> int:
     return created
 
 
-def render_message(template: str, *, member, guild) -> str:
-    """Render welcome/leave placeholders from discord.py member/guild objects."""
+def render_message(template: str, *, member, guild, bot_key: int = 0) -> str:
+    """Render welcome/leave placeholders from discord.py member/guild objects.
+
+    `#channel`, `@Role` and `/command` names the server has become clickable
+    mentions (see mentions.linkify)."""
     if not template:
         return ""
+    import mentions
     name = getattr(member, "mention", None) or getattr(member, "display_name", "")
+    text = mentions.linkify(template, guild, bot_key)
     return (
-        template.replace("{user}", str(name))
+        text.replace("{user}", str(name))
         .replace("{server}", getattr(guild, "name", ""))
         .replace("{member_count}", str(getattr(guild, "member_count", "") or ""))
     )

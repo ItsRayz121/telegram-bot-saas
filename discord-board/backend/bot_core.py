@@ -36,6 +36,7 @@ import campaign_views
 import command_cleanup
 import command_registrar
 import digest_runtime
+import dm_welcome
 import flood_guard
 import mod_approvals
 import campaign_roles
@@ -53,6 +54,7 @@ import guild_sync
 import invite_tracking
 import level_roles
 import leveling
+import mentions
 import reply_split
 import automod_sync
 import auto_threads
@@ -305,15 +307,18 @@ def _publish_budget_ok(channel_id: int) -> bool:
     return True
 
 
-def _build_scheduled_embed(cfg: dict) -> discord.Embed:
-    """Render a sanitized scheduler embed dict (content_api._clean_embed)."""
+def _build_scheduled_embed(cfg: dict, guild=None, bot_key: int = 0) -> discord.Embed:
+    """Render a sanitized scheduler embed dict (content_api._clean_embed).
+
+    The colour is the card's accent bar and image_url its banner. `#channel`,
+    `@Role` and `/command` names in the text become clickable mentions."""
     try:
         color = int(str(cfg.get("color") or "#5865F2").lstrip("#"), 16)
     except ValueError:
         color = 0x5865F2
     embed = discord.Embed(
         title=cfg.get("title") or None,
-        description=cfg.get("description") or None,
+        description=mentions.linkify(cfg.get("description") or "", guild, bot_key) or None,
         color=color,
     )
     if cfg.get("image_url"):
@@ -325,6 +330,19 @@ def _build_scheduled_embed(cfg: dict) -> discord.Embed:
     # The API guarantees at least one renderable field; a bad legacy dict just
     # fails the send, which governor.safe absorbs.
     return embed
+
+
+def _link_buttons_view(buttons) -> discord.ui.View | None:
+    """Link buttons under a scheduled card; None when there are none."""
+    if not buttons:
+        return None
+    view = discord.ui.View(timeout=None)
+    for btn in buttons[:5]:
+        try:
+            view.add_item(discord.ui.Button(label=str(btn["label"])[:80], url=btn["url"]))
+        except Exception:  # noqa: BLE001 - a malformed legacy button is skipped
+            continue
+    return view if view.children else None
 
 # ── Activity buffers (Phase 15) — flushed every ~60s by process_mod_actions ────
 _activity_buffer: dict[tuple[int, int], list] = {}   # (gid, uid) -> [add_msgs, username]
@@ -676,7 +694,23 @@ class CoreMixin:
     async def _handle_dm(self, message: discord.Message) -> None:
         """DM assistant (Phase 17): AI replies grounded on the member's own
         tasks/reminders/notes. White-label bots answer as themselves — the
-        custom-assistant lineage rides the same fleet."""
+        custom-assistant lineage rides the same fleet.
+
+        A first DM (or hi / help / menu) gets the welcome card first; a bare
+        greeting gets only the card."""
+        bot_key = self.custom_bot_id or 0
+        if dm_welcome.should_show(bot_key, message.author.id, message.content or ""):
+            if self.custom_bot_id is None:
+                embed, view = dm_welcome.official_card(self.application_id)
+            else:
+                name = self.user.name if self.user else ""
+                embed, view = dm_welcome.custom_card(name, [g.name for g in self.guilds])
+            kwargs = {"embed": embed}
+            if view is not None:
+                kwargs["view"] = view
+            await governor.safe(message.channel.send(**kwargs), what="dm welcome")
+            if dm_welcome.is_greeting(message.content or ""):
+                return
         if not ai.is_configured():
             await governor.safe(message.channel.send(
                 "Hi! I can track things for you in servers — try /remind, /note or /task "
@@ -1512,7 +1546,7 @@ class CoreMixin:
         if w2.get("dm_enabled") and w2.get("dm_message"):
             await governor.safe(
                 member.send(settings_mod.render_message(
-                    w2["dm_message"], member=member, guild=member.guild)[:2000]),
+                    w2["dm_message"], member=member, guild=member.guild, bot_key=self.custom_bot_id or 0)[:2000]),
                 what="welcome DM",
             )
 
@@ -1594,7 +1628,7 @@ class CoreMixin:
         channel = guild.get_channel(int(cfg["welcome_channel_id"]))
         if channel is None or not hasattr(channel, "send"):
             return
-        text = settings_mod.render_message(cfg["welcome_message"], member=member, guild=guild)
+        text = settings_mod.render_message(cfg["welcome_message"], member=member, guild=guild, bot_key=self.custom_bot_id or 0)
         w2 = cfg.get("welcome2") or {}
         if w2.get("ai_welcome") and ai.is_configured():
             result = await asyncio.to_thread(
@@ -1680,7 +1714,7 @@ class CoreMixin:
             return
         await self._send_to_channel(
             member.guild, cfg["leave_channel_id"],
-            settings_mod.render_message(cfg["leave_message"], member=member, guild=member.guild),
+            settings_mod.render_message(cfg["leave_message"], member=member, guild=member.guild, bot_key=self.custom_bot_id or 0),
         )
 
     async def on_member_update(self, before: discord.Member,
@@ -2436,9 +2470,15 @@ class CoreMixin:
             sent = False
             why = "channel not found" if channel is None or not hasattr(channel, "send")                 else ("nothing to send" if not (item["content"] or item["embed"]) else None)
             if channel is not None and hasattr(channel, "send") and (item["content"] or item["embed"]):
-                embed = _build_scheduled_embed(item["embed"]) if item["embed"] else None
+                bot_key = self.custom_bot_id or 0
+                embed = _build_scheduled_embed(item["embed"], guild, bot_key) if item["embed"] else None
+                view = _link_buttons_view((item["embed"] or {}).get("buttons"))
+                content = mentions.linkify(item["content"] or "", guild, bot_key) or None
+                kwargs = {"embed": embed}
+                if view is not None:
+                    kwargs["view"] = view
                 sent = bool(await governor.safe(
-                    channel.send(item["content"] or None, embed=embed),
+                    channel.send(content, **kwargs),
                     what="scheduled message"))
                 why = None if sent else "missing permission to post"
             await asyncio.to_thread(content_runtime.advance_schedule, item["id"], sent, why)

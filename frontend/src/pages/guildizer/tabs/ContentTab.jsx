@@ -145,7 +145,9 @@ export function DigestCard({ guildId, channels }) {
   );
 }
 
-const EMPTY_EMBED = { title: '', description: '', color: '#5865F2', image_url: '', thumbnail_url: '', footer: '' };
+const EMPTY_EMBED = { title: '', description: '', color: '#5865F2', image_url: '', thumbnail_url: '', footer: '', buttons: [] };
+const MAX_LINK_BUTTONS = 5;
+const isHttps = (u) => /^https:\/\/\S+$/i.test((u || '').trim());
 
 export function SchedulerCard({ guildId, messages, channels, onChanged }) {
   const [content, setContent] = useState('');
@@ -158,6 +160,9 @@ export function SchedulerCard({ guildId, messages, channels, onChanged }) {
   const [editingId, setEditingId] = useState(null);
 
   const setEm = (patch) => setEmbed((e) => ({ ...e, ...patch }));
+  // Only complete rows are sent; the server drops anything that isn't https.
+  const readyButtons = (embed.buttons || []).filter((x) => x.label.trim() && isHttps(x.url))
+    .map((x) => ({ label: x.label.trim(), url: x.url.trim() }));
   const embedHasContent = !!(embed.title.trim() || embed.description.trim()
     || embed.image_url.trim() || embed.thumbnail_url.trim() || embed.footer.trim());
 
@@ -178,7 +183,7 @@ export function SchedulerCard({ guildId, messages, channels, onChanged }) {
     const payload = {
       content, channel_id: channelId, recurrence,
       next_run_at: new Date(when).toISOString(),
-      embed: withEmbed && embedHasContent ? embed : null,
+      embed: withEmbed && embedHasContent ? { ...embed, buttons: readyButtons } : null,
     };
     try {
       if (editingId) await guildizerApi.put(`/api/guilds/${guildId}/scheduled-messages/${editingId}`, payload);
@@ -226,6 +231,30 @@ export function SchedulerCard({ guildId, messages, channels, onChanged }) {
             value={embed.image_url} onChange={(e) => setEm({ image_url: e.target.value })} />
           <TextField fullWidth size="small" margin="dense" label="Thumbnail URL (https://…)"
             value={embed.thumbnail_url} onChange={(e) => setEm({ thumbnail_url: e.target.value })} />
+          {(embed.buttons || []).map((btn, i) => {
+            const setBtn = (patch) => setEm({ buttons: embed.buttons.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+            const badUrl = !!btn.url && !isHttps(btn.url);
+            return (
+              <Stack key={i} direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 1 }} alignItems={{ sm: 'flex-start' }}>
+                <TextField size="small" margin="dense" label={`Button ${i + 1} label`} value={btn.label}
+                  inputProps={{ maxLength: 80 }} onChange={(e) => setBtn({ label: e.target.value })} sx={{ flex: 1 }} />
+                <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ flex: 2 }}>
+                  <TextField fullWidth size="small" margin="dense" label="Link (https://…)" value={btn.url}
+                    error={badUrl} helperText={badUrl ? 'Must start with https://' : undefined}
+                    onChange={(e) => setBtn({ url: e.target.value })} />
+                  <IconButton aria-label={`Remove button ${i + 1}`} size="small" sx={{ mt: 1.5 }}
+                    onClick={() => setEm({ buttons: embed.buttons.filter((_, j) => j !== i) })}>
+                    <Delete fontSize="small" />
+                  </IconButton>
+                </Stack>
+              </Stack>
+            );
+          })}
+          <Button size="small" startIcon={<Add />} sx={{ mt: 0.5 }}
+            disabled={(embed.buttons || []).length >= MAX_LINK_BUTTONS}
+            onClick={() => setEm({ buttons: [...(embed.buttons || []), { label: '', url: '' }] })}>
+            Add link button
+          </Button>
         </Box>
       )}
       {/* Preview only: renders this draft locally. Posted text is sent as written (no placeholders). */}
@@ -236,6 +265,7 @@ export function SchedulerCard({ guildId, messages, channels, onChanged }) {
             title: embed.title, description: embed.description, color: embed.color, footer: embed.footer,
             imageLabel: embed.image_url || undefined,
           } : undefined}
+          buttons={withEmbed && embedHasContent ? [readyButtons.map((x) => ({ text: x.label }))] : undefined}
           destination={channelId ? `# ${(channels.find((c) => c.id === channelId) || {}).name || 'channel'}` : 'Choose a channel'}
           notes={embed.thumbnail_url && withEmbed ? ['The thumbnail is shown small at the top right of the embed in Discord; it is not loaded here.'] : []} />
       </PreviewPanel>

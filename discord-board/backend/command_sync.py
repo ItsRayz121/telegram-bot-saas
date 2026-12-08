@@ -44,6 +44,15 @@ async def _tree_payload(tree) -> list[dict]:
     return [c.to_dict(tree) for c in commands]
 
 
+def _remember(client, commands) -> None:
+    """Keep the command ids so posts can show clickable </name:id> mentions."""
+    try:
+        import mentions
+        mentions.remember_commands(getattr(client, "custom_bot_id", None) or 0, commands)
+    except Exception:  # noqa: BLE001 - mentions are cosmetic, never block a boot
+        log.debug("could not remember command ids", exc_info=True)
+
+
 async def sync_global(client) -> int:
     """Overwrite the global command list, keeping the entry point. Returns the count."""
     app_id = client.application_id
@@ -51,9 +60,12 @@ async def sync_global(client) -> int:
         remote = await client.http.get_global_commands(app_id)
     except Exception:  # noqa: BLE001 - can't read: behave exactly as before
         log.warning("Could not read global commands; falling back to tree.sync()", exc_info=True)
-        return len(await client.tree.sync())
+        synced = await client.tree.sync()
+        _remember(client, synced)
+        return len(synced)
     payload = merge_entry_point(await _tree_payload(client.tree), remote)
     data = await client.http.bulk_upsert_global_commands(app_id, payload=payload)
+    _remember(client, data)
     kept = len(payload) - len(client.tree._get_all_commands(guild=None))
     if kept:
         log.info("Kept %d Activity entry point command(s) in the global sync.", kept)

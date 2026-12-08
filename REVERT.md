@@ -50,6 +50,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `OFFICIAL_MENU_BUTTON` | `commands` / `off` | **Telegizer official bot.** At startup the bot sets its chat menu button to "Open App" (`FRONTEND_URL/mini-app`). `commands` shows Telegram's plain "/" menu instead; `off` leaves whatever BotFather has. Needs the ~30s restart. |
 | `OFFICIAL_WEBHOOKS` | `off` | **Telegizer.** Webhook URLs of official-bot groups answer 503 and post nothing. Custom-bot webhooks are not affected. |
 | `ESCALATION_GROUP_REPLY_LEARN` | `0` | **Telegizer (official and custom bots).** An admin replying in the group to an escalated question no longer resolves it or teaches the bot; the message is handled like any other. Answering by DM or from the dashboard still works. |
+| `MENTION_LINKIFY_ENABLED` | `0` | **Guildizer.** `#channel`, `@Role` and `/command` names in welcome/leave messages, scheduled posts and campaign cards are posted as plain text again instead of clickable mentions. |
+| `DM_WELCOME_ENABLED` | `0` | **Guildizer.** The bot stops sending its welcome card (app / add-to-server / support buttons) in DMs; DM replies work as before. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4372,6 +4374,33 @@ git push origin main
 - New tests: dashboard answer resolves, learns and posts as a reply in the right thread; `learn: false` saves nothing; admin replies to the question or the ack resolve and learn; non-admins, unrelated replies, commands, another group and the kill switch change nothing. Isolation tests still pass.
 
 ---
+
+## `PHASE6_SHA` — Discord cards: clickable mentions, link buttons, banners, DM welcome
+**Date:** 2026-12-08 · **Risk:** low · **Touches:** hot path (welcome/leave messages, scheduled posts, campaign posts, DMs)
+
+### What changed
+- `#channel`, `@Role` and `/command` names in welcome/leave messages, scheduled posts and campaign cards become clickable Discord mentions (`mentions.py`). Code spans, links and existing mentions are left alone; `@everyone`/`@here` are never converted.
+- Scheduled posts can carry up to 5 link buttons; campaign cards get an optional banner image and accent colour, an "Open task" button and plain field names.
+- The bot's DMs open with a welcome card: the official bot links to the app, add-to-server, servers, bots, referrals and support; a custom bot only names itself (no Telegizer links).
+- Fix: closing a campaign post no longer fails when the channel object has no guild.
+
+### To revert
+```bash
+git revert PHASE6_SHA
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Messages are posted as plain text again, without buttons, banners or the DM card.
+- ⚠️ Messages already posted keep their mentions and buttons. Banner/accent/button values saved in campaign or scheduled-post settings stay in the database (ignored by the old code).
+
+### Kill switch (if any)
+`MENTION_LINKIFY_ENABLED=0` (plain text again) and `DM_WELCOME_ENABLED=0` (no DM card).
+
+### Safety properties (verified, not assumed)
+- Buttons and banners accept https URLs only (server-side), max 5 buttons.
+- Mentions only resolve to channels/roles that exist in that server; unknown names stay as typed.
+- The DM card shows at most once per person per bot every 12 hours unless they say hi/help/menu; the in-memory record is capped at 50,000 entries.
 
 ## Template — copy this for the next change
 

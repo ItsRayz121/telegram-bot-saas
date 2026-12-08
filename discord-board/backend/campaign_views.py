@@ -723,28 +723,52 @@ def default_post_template(data: dict) -> str:
             "\U0001F4DD **Proof:** {proof}\n\u23F3 **Ends:** {deadline}")
 
 
-def build_embed(data: dict, brand: str = "Guildizer") -> discord.Embed:
+def _accent(data: dict) -> int:
+    """The card's accent bar: the campaign's own colour when set, else the brand colour."""
+    try:
+        col = str(data.get("accent_color") or "").lstrip("#")
+        return int(col, 16) if len(col) == 6 else ACCENT
+    except ValueError:
+        return ACCENT
+
+
+def _finish_card(embed: discord.Embed, data: dict, brand: str) -> discord.Embed:
+    if data.get("banner_url"):
+        embed.set_image(url=data["banner_url"])
+    # White-label bots brand the footer with their own name, not ours.
+    embed.set_footer(text=f"{brand} \u2022 use the buttons below to take part")
+    return embed
+
+
+def build_embed(data: dict, brand: str = "Guildizer", guild=None, bot_key: int = 0) -> discord.Embed:
+    """The campaign announcement card: accent bar, optional banner image, and
+    `#channel` / `@Role` / `/command` names turned into clickable mentions."""
+    import mentions
     import post_template
+
+    def link(text):
+        return mentions.linkify(text or "", guild, bot_key)
+
     tpl = post_template.template_of({"post_template": data.get("post_template")})
     if tpl:
         # The admin wrote the whole post: live values filled in, kept as written.
-        text = post_template.render(tpl, _post_parts(data), escape=False)
-        embed = discord.Embed(description=(text[:4096] or None), color=ACCENT)
-        embed.set_footer(text=f"{brand} \u2022 tap a button below to take part")
-        return embed
+        text = link(post_template.render(tpl, _post_parts(data), escape=False))
+        embed = discord.Embed(description=(text[:4096] or None), color=_accent(data))
+        return _finish_card(embed, data, brand)
     hide = post_template.hidden({"post_hide": data.get("post_hide")})
-    embed = discord.Embed(title=data["title"][:256], description=(data["description"] or None), color=ACCENT)
+    embed = discord.Embed(title=data["title"][:256], description=(link(data["description"]) or None),
+                          color=_accent(data))
     if data["tasks"]:
         for t in data["tasks"]:
-            val = t["description"] or ""
+            val = link(t["description"])
             if t["task_url"]:
-                val += f"\n\U0001F517 {t['task_url']}"
+                val += f"\n[Open task]({t['task_url']})"
             if t["reward_xp"]:
-                val += f"\n\U0001F381 {t['reward_xp']} XP"
+                val += f"\n**{t['reward_xp']} XP**"
             embed.add_field(name=t["title"][:256], value=(val.strip() or "\u2014")[:1024], inline=False)
     else:
         if data["task_url"]:
-            embed.add_field(name="Task", value=data["task_url"][:1024], inline=False)
+            embed.add_field(name="Task", value=f"[Open task]({data['task_url']})"[:1024], inline=False)
         reward = f"{data['reward_xp']} XP" if data["reward_xp"] else ""
         if data.get("action_xp"):
             _lbl = {"like": "Like", "retweet": "Retweet", "comment": "Comment", "quote": "Quote", "follow": "Follow"}
@@ -757,11 +781,11 @@ def build_embed(data: dict, brand: str = "Guildizer") -> discord.Embed:
             embed.add_field(name="Reward", value=reward[:1024], inline=False)
 
     if data.get("submissions_rule") and "submissions" not in hide:
-        embed.add_field(name="\U0001F501 Submissions", value=data["submissions_rule"][:1024], inline=False)
+        embed.add_field(name="Submissions", value=data["submissions_rule"][:1024], inline=False)
 
     # What members actually submit - sets expectations before they tap.
     if data.get("proof_summary") and "proof" not in hide:
-        embed.add_field(name="\U0001F4DD Proof", value=data["proof_summary"][:1024], inline=False)
+        embed.add_field(name="Proof", value=data["proof_summary"][:1024], inline=False)
 
     # Action targets. A raid always shows them; a social task only when the owner
     # opted in via "Show targets publicly".
@@ -776,11 +800,11 @@ def build_embed(data: dict, brand: str = "Guildizer") -> discord.Embed:
             left = max(0, int(v) - int(done))
             parts.append(f"{GOAL_LABELS.get(k, k)}: {done}/{v}" + (f" ({left} left)" if left else " ✅"))
         if parts:
-            name = "🎯 Raid goals" if data.get("type") == "raid" else "🎯 Targets"
+            name = "Raid goals" if data.get("type") == "raid" else "Targets"
             embed.add_field(name=name, value=" · ".join(parts)[:1024], inline=False)
         if data.get("auto_verify_x"):
             embed.add_field(
-                name="⚡ Auto-verified",
+                name="Auto-verified",
                 value="Tap **Start**, enter your X @username, and verify — reposts, "
                       "comments, quotes and follows are confirmed automatically, privately to you.",
                 inline=False,
@@ -788,11 +812,8 @@ def build_embed(data: dict, brand: str = "Guildizer") -> discord.Embed:
 
     deadline = _deadline_text(data.get("ends_at"))
     if deadline and "deadline" not in hide:
-        embed.add_field(name="\u23F3 Ends", value=deadline, inline=False)
-
-    # White-label bots brand the footer with their own name, not ours.
-    embed.set_footer(text=f"{brand} • tap a button below to take part")
-    return embed
+        embed.add_field(name="Ends", value=deadline, inline=False)
+    return _finish_card(embed, data, brand)
 
 
 def build_view(data: dict) -> discord.ui.View:
@@ -810,6 +831,7 @@ def build_view(data: dict) -> discord.ui.View:
         label = "🐦 Start raid" if data.get("type") == "raid" else "🐦 Start tasks"
         view.add_item(ActionStartButton(data["id"], label=label))
         view.add_item(MySubmissionButton(data["id"]))
+        _add_open_task(view, data)
         return view
     tasks = data["tasks"][:25]
     if tasks:
@@ -825,7 +847,16 @@ def build_view(data: dict) -> discord.ui.View:
         ))
     if len(view.children) < 25:             # Discord allows 25 buttons per message
         view.add_item(MySubmissionButton(data["id"]))
+    _add_open_task(view, data)
     return view
+
+
+def _add_open_task(view: discord.ui.View, data: dict) -> None:
+    """A link button straight to the task, for single-task campaigns (multi-task
+    cards link each task in its own field)."""
+    url = data.get("task_url") or ""
+    if url.startswith(("https://", "http://")) and not data.get("tasks") and len(view.children) < 25:
+        view.add_item(discord.ui.Button(label="Open task", url=url[:512]))
 
 
 async def post_campaign(bot, cid: int) -> None:
@@ -852,7 +883,9 @@ async def post_campaign(bot, cid: int) -> None:
 
     brand = (bot.user.name if bot.user else None) or "Guildizer"
     try:
-        msg = await channel.send(embed=build_embed(data, brand=brand), view=build_view(data))
+        msg = await channel.send(embed=build_embed(data, brand=brand, guild=getattr(channel, "guild", None),
+                                                   bot_key=getattr(bot, "custom_bot_id", None) or 0),
+                                 view=build_view(data))
         if data.get("pin_message"):
             try:
                 await msg.pin()
@@ -891,8 +924,9 @@ async def close_post(bot, cid: int) -> bool:
             return False                               # try again on the next tick
     if msg is not None:
         brand = (bot.user.name if bot.user else None) or "Guildizer"
-        embed = build_embed(data, brand=brand)
-        embed.set_footer(text="🏁 This campaign has ended. New submissions are closed.")
+        embed = build_embed(data, brand=brand, guild=getattr(channel, "guild", None),
+                            bot_key=getattr(bot, "custom_bot_id", None) or 0)
+        embed.set_footer(text="This campaign has ended. New submissions are closed.")
         try:
             await msg.edit(embed=embed, view=build_view(data))
             if data.get("pin_message"):

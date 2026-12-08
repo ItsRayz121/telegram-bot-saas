@@ -281,6 +281,8 @@ def load_for_post(cid: int) -> dict | None:
             "proof_summary": _proof_summary(c),
             "post_template": _settings(c).get("post_template") or "",
             "post_hide": _settings(c).get("post_hide") or [],
+            "banner_url": _settings(c).get("banner_url") or "",
+            "accent_color": _settings(c).get("accent_color") or "",
             "progress": _action_progress(db, c) if goals else {},
             "tasks": [
                 {"id": t.id, "title": t.title, "description": t.description or "",
