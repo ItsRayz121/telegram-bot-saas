@@ -4684,7 +4684,7 @@ On the **Discord Bot (worker)** service:
 - Passwordless delete only for `discord`/`google` accounts without a password; password accounts
   still need the password (`backend/tests/test_discord_signin.py`).
 
-## `(this commit)` — Discord dashboard parity cleanup: one warning ladder, compact Roles / Invites, DM fallback answer
+## `01b62f9` — Discord dashboard parity cleanup: one warning ladder, compact Roles / Invites, DM fallback answer
 **Date:** 2026-12-09 · **Risk:** low · **Touches:** hot path (Discord DM support replies), moderation settings UI
 
 ### What changed
@@ -4703,7 +4703,7 @@ On the **Discord Bot (worker)** service:
 
 ### To revert
 ​```bash
-git revert <sha>
+git revert 01b62f9
 git push origin main
 ​```
 
