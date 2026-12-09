@@ -51,11 +51,13 @@ export default function TelegramButton({ available, refCode = '', label = 'Conti
   const [busy, setBusy] = useState(false);
   const timer = useRef(null);
   const polling = useRef(false);
+  const active = useRef(null);                // the request being waited on; null after Cancel/unmount
   const fingerprint = useRef('');
 
   useEffect(() => { try { fingerprint.current = generateFingerprint(); } catch { /* optional */ } }, []);
 
   const stop = useCallback(() => {
+    active.current = null;
     clearTimeout(timer.current);
     timer.current = null;
     setReq(null);
@@ -64,7 +66,7 @@ export default function TelegramButton({ available, refCode = '', label = 'Conti
   const fail = useCallback((message) => { stop(); onError?.(message); }, [stop, onError]);
 
   const poll = useCallback(async (r) => {
-    if (polling.current) return;
+    if (polling.current || active.current !== r) return;
     if (Date.now() > r.until) { fail('The Telegram sign-in request expired. Press Continue with Telegram again.'); return; }
     polling.current = true;
     try {
@@ -75,6 +77,7 @@ export default function TelegramButton({ available, refCode = '', label = 'Conti
         aup_accepted: true,
         device_fingerprint: fingerprint.current,
       });
+      if (active.current !== r) return;     // cancelled while this check was in flight
       if (data.status === 'pending') {
         timer.current = setTimeout(() => poll(r), POLL_MS);
         return;
@@ -83,6 +86,7 @@ export default function TelegramButton({ available, refCode = '', label = 'Conti
       if (data.requires_2fa) { onPending2fa?.(data.totp_pending_token); return; }
       completeSignIn(data, navigate, { method: 'telegram' });
     } catch (err) {
+      if (active.current !== r) return;
       if (!err.response) {                // offline for a moment: keep waiting
         timer.current = setTimeout(() => poll(r), POLL_MS * 2);
         return;
@@ -103,7 +107,7 @@ export default function TelegramButton({ available, refCode = '', label = 'Conti
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [req, poll]);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => () => { active.current = null; clearTimeout(timer.current); }, []);
 
   const begin = async () => {
     onError?.('');
@@ -111,6 +115,7 @@ export default function TelegramButton({ available, refCode = '', label = 'Conti
     try {
       const { data } = await auth.telegramStart({ ref: refCode });
       const r = { ...data, until: Date.now() + (data.expires_in || 600) * 1000 };
+      active.current = r;
       setReq(r);
       timer.current = setTimeout(() => poll(r), POLL_MS);
     } catch (err) {

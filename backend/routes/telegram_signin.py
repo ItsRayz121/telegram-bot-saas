@@ -141,8 +141,8 @@ def describe_browser(user_agent: str) -> str:
     """'Chrome on Windows', for the bot's confirmation. Rough on purpose."""
     ua = user_agent or ""
     browser = next((name for key, name in (
-        ("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("SamsungBrowser", "Samsung Internet"),
-        ("Chrome/", "Chrome"), ("Safari/", "Safari"),
+        ("Edg/", "Edge"), ("EdgiOS/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("FxiOS/", "Firefox"),
+        ("SamsungBrowser", "Samsung Internet"), ("CriOS/", "Chrome"), ("Chrome/", "Chrome"), ("Safari/", "Safari"),
     ) if key in ua), "a browser")
     system = next((name for key, name in (
         ("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"),

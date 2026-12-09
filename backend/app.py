@@ -590,6 +590,9 @@ def create_app():
         '/api/auth/verify-totp-login', '/api/auth/forgot-password',
         '/api/auth/reset-password', '/api/auth/verify-email',
         '/api/miniapp/auth', '/api/auth/discord',
+        # Continue with Telegram: start makes no session; poll needs the browser-only
+        # secret. Same reason as Discord: a stale login cookie must not block sign-in.
+        '/api/auth/telegram/start', '/api/auth/telegram/poll',
     }
 
     @app.before_request

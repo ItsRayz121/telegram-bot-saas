@@ -16,7 +16,7 @@ export default function AccountGroups({ items = [], noun = 'group', emptyText })
     <Box>
       <Link component="button" type="button" variant="caption" underline="hover"
         aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        {open ? `Hide ${label}` : `${label} added`}
+        {open ? `Hide ${label}` : (noun === 'group' ? `${label} added` : label)}
       </Link>
       {open && (
         <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, mt: 0.5, display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>

@@ -402,7 +402,7 @@ function SignInMethods({ user }) {
   );
 }
 
-function LinkedTelegramAccountsSection() {
+function LinkedTelegramAccountsSection({ connected = true }) {
   const [accounts, setAccounts] = React.useState([]);
   const [otherGroups, setOtherGroups] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
@@ -467,10 +467,12 @@ function LinkedTelegramAccountsSection() {
     }
   };
 
-  if (loading) return <CircularProgress size={20} />;
+  if (loading) return <CircularProgress size={20} sx={{ mt: 2 }} />;
+  // Not connected and nothing linked: "Connect Telegram" above is the one way in.
+  if (!connected && accounts.length === 0) return null;
 
   return (
-    <Box>
+    <Box sx={{ mt: 2 }}>
       <Typography variant="body2" color="text.secondary" mb={1}>
         All your Telegram accounts, and the groups each one added. Every group shows up in one dashboard.
       </Typography>
@@ -496,7 +498,7 @@ function LinkedTelegramAccountsSection() {
                   </Box>
                 }
                 secondary={(
-                  <Box component="span" sx={{ display: 'block' }}>
+                  <Box component="div">
                     {acct.linked_at ? `Linked ${new Date(acct.linked_at).toLocaleDateString()}` : ''}
                     <AccountGroups items={acct.groups || []} noun="group" />
                   </Box>
@@ -1190,9 +1192,8 @@ export default function Settings() {
           <Box id="telegram">
             <Typography variant="subtitle2" fontWeight={600} mb={1}>Telegram</Typography>
             <TelegramConnectSection user={user} onUserRefresh={fetchUser} />
-            <Box sx={{ mt: 2 }}>
-              <LinkedTelegramAccountsSection />
-            </Box>
+            {/* Keyed so connecting/disconnecting above reloads the list. */}
+            <LinkedTelegramAccountsSection key={user.telegram_connected ? 'on' : 'off'} connected={!!user.telegram_connected} />
           </Box>
           <Divider sx={{ my: 2.5 }} />
           <Box id="discord">

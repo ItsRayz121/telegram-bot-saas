@@ -60,3 +60,10 @@ def test_matching_csrf_token_gets_past_the_csrf_gate(app):
 def test_inbound_webhook_receivers_stay_exempt(app, path):
     r = _client(app).post(path)
     assert (r.get_json(silent=True) or {}).get("code") != "CSRF_FAILED"
+
+
+def test_one_click_signin_is_not_blocked_by_a_stale_login_cookie(app):
+    # An expired access_token cookie without a CSRF cookie must not stop signing in again.
+    for path in ("/api/auth/telegram/start", "/api/auth/telegram/poll", "/api/auth/discord"):
+        r = _client(app, csrf_cookie=None).post(path, json={})
+        assert (r.get_json(silent=True) or {}).get("code") != "CSRF_FAILED", path

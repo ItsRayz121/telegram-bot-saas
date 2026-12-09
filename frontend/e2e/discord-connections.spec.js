@@ -112,8 +112,8 @@ test('Two linked Discord accounts: servers per account, make one primary', async
   await page.route('**/auth/telegizer/primary', (r) => { primary = r.request().postDataJSON(); return json(r, { primary: '777' }); });
   await page.goto('/settings');
   const discord = page.locator('#discord');
-  await expect(discord.getByText('1 server added')).toBeVisible({ timeout: 20000 });
-  await discord.getByText('1 server added').click();
+  await expect(discord.getByText('1 server', { exact: true })).toBeVisible({ timeout: 20000 });
+  await discord.getByText('1 server', { exact: true }).click();
   await expect(discord.getByText('Crypto Hub')).toBeVisible();
   await expect(discord.getByText('No servers with Guildizer yet')).toBeVisible();
   await expect(discord.getByText('Primary', { exact: true })).toBeVisible();
@@ -321,4 +321,27 @@ test('Continue with Telegram: open the bot, tap Yes, signed in (no "or" divider)
   await page.screenshot({ path: path.join(OUT, `telegram-login-${test.info().project.name}.png`) });
   await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
   expect(body).toMatchObject({ token: 'tok_1234567890abcdefghij', secret: 's3cret', tos_accepted: true });
+});
+
+test('Continue with Telegram: Cancel stops waiting and never signs in', async ({ page }) => {
+  await loggedOut(page);
+  await page.route('**/api/auth/telegram/config', (r) => json(r, { enabled: true }));
+  await page.route('**/api/auth/telegram/start', (r) => json(r, {
+    token: 'tok_cancel_1234567890ab', secret: 'x', url: 'https://t.me/TelegizerBot?start=login_tok_cancel_1234567890ab', expires_in: 600,
+  }));
+  let polls = 0;
+  // Slow answer that would sign in: Cancel lands while it is in flight.
+  await page.route('**/api/auth/telegram/poll', async (r) => {
+    polls += 1;
+    await new Promise((res) => setTimeout(res, 1500));
+    return json(r, { status: 'approved', token: 'jwt', user: { id: 1, full_name: 'Neo', subscription_tier: 'free' } });
+  });
+  await page.goto('/login');
+  await page.getByRole('button', { name: 'Continue with Telegram' }).click({ timeout: 20000 });
+  await expect.poll(() => polls, { timeout: 10000 }).toBe(1);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.waitForTimeout(4000);
+  await expect(page).toHaveURL(/\/login/);
+  expect(polls).toBe(1);
+  await expect(page.getByRole('button', { name: 'Continue with Telegram' })).toBeVisible();
 });

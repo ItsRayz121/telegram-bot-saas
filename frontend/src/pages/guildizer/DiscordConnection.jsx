@@ -86,7 +86,7 @@ export default function DiscordConnection() {
       <DiscordAccount me={state.me} showManage={false} />
       {accounts.length > 0 && (
         <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.5 }}>
-          {accounts.map((a) => (
+          {accounts.map((a, i) => (
             <Box component="li" key={a.id}
               sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, py: 0.75, borderBottom: 1, borderColor: 'divider' }}>
               <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -96,11 +96,17 @@ export default function DiscordConnection() {
                 </Typography>
                 <AccountGroups items={a.servers || []} noun="server" emptyText="No servers with Guildizer yet" />
               </Box>
-              {a.current
-                ? <Chip size="small" color="primary" label="Primary" title="The account the Discord dashboard opens with" />
-                : accounts.length > 1 && (
+              <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center', flexShrink: 0 }}>
+                {/* The server lists the primary (newest link) first; `current` is this
+                    browser's pick, which can differ after "switch account". */}
+                {i === 0 && accounts.length > 1 && (
+                  <Chip size="small" color="primary" label="Primary" title="The account every device opens with" />
+                )}
+                {a.current && i !== 0 && <Chip size="small" variant="outlined" label="Shown here" />}
+                {i !== 0 && (
                   <Button size="small" disabled={busy} onClick={() => makePrimary(a.id)}>Make primary</Button>
                 )}
+              </Box>
             </Box>
           ))}
         </Box>
