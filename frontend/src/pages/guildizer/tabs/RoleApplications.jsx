@@ -54,7 +54,6 @@ export default function RoleApplications({ guildId, safeRoles }) {
   const options = (safeRoles || []).map((r) => ({ role_id: r.id, label: r.name }));
   return (
     <Box>
-      <Typography variant="subtitle2" fontWeight={600} mb={0.5}>Applications</Typography>
       <Typography variant="body2" color="text.secondary" mb={1}>
         Roles members can apply for with <b>/applyrole</b> (for example Official Creator). Staff approve or reject below.
       </Typography>

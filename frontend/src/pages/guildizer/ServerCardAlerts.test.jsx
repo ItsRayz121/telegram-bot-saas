@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
+import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../../services/guildizerApi', () => ({
   default: { get: vi.fn(), post: vi.fn() },
@@ -58,11 +59,14 @@ describe('ServerCard owner alerts', () => {
 describe('DiscordAccount', () => {
   test('shows who is connected and opens the add-account explanation', async () => {
     const { default: DiscordAccount } = await import('./DiscordAccount');
-    const el = render(<DiscordAccount me={{ id: '1', username: 'rayz' }} />);
+    const el = render(<MemoryRouter><DiscordAccount me={{ id: '1', username: 'rayz', global_name: 'Ray Z' }} /></MemoryRouter>);
+    expect(el.textContent).toContain('Ray Z');
     expect(el.textContent).toContain('Connected as @rayz');
-    // One linked account: the button adds another (several can be linked).
-    const btn = [...el.querySelectorAll('button')].find((b) => b.textContent.includes('Add another account'));
-    act(() => { btn.click(); });
+    // The account chip opens one menu: add another account, manage connections.
+    act(() => { el.querySelector('button').click(); });
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent.includes('Add another account'));
+    expect(document.body.textContent).toContain('Manage connections');
+    act(() => { item.click(); });
     expect(document.body.textContent).toContain('Not you?');
     expect(document.body.textContent).toContain('Both accounts stay');
     expect(document.body.textContent).toContain('Continue to Discord');
@@ -70,7 +74,7 @@ describe('DiscordAccount', () => {
 
   test('renders nothing before the account is known', async () => {
     const { default: DiscordAccount } = await import('./DiscordAccount');
-    const el = render(<DiscordAccount me={null} />);
+    const el = render(<MemoryRouter><DiscordAccount me={null} /></MemoryRouter>);
     expect(el.textContent).toBe('');
   });
 });

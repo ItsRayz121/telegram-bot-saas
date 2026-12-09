@@ -48,7 +48,7 @@ export default function CommandsTab({ guildId }) {
   }
 
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={1.5}>
       <Grid item xs={12}>
         <GuildizerCollapsibleCard id="settings.commands.slash_commands" title="Slash commands">
           <Typography variant="caption" color="text.secondary" display="block" mb={1}>
@@ -69,11 +69,6 @@ export default function CommandsTab({ guildId }) {
             ))}
           </List>
         </GuildizerCollapsibleCard>
-      </Grid>
-
-      <Grid item xs={12}>
-        <GuildizerCommandCard id="settings.commands.command_management" guildId={guildId}
-          except={[...GZ_LEVELING_COMMANDS, ...GZ_MOD_COMMANDS]} />
       </Grid>
 
       <Grid item xs={12}>
@@ -104,6 +99,11 @@ export default function CommandsTab({ guildId }) {
             {editingId && <Button onClick={cancel} color="inherit">Cancel</Button>}
           </Box>
         </GuildizerCollapsibleCard>
+      </Grid>
+
+      <Grid item xs={12}>
+        <GuildizerCommandCard id="settings.commands.command_management" guildId={guildId}
+          except={[...GZ_LEVELING_COMMANDS, ...GZ_MOD_COMMANDS]} />
       </Grid>
     </Grid>
   );

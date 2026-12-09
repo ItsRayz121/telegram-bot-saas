@@ -190,6 +190,8 @@ async def _async(fn):
 @pytest.mark.parametrize("text,key", [
     ("how much does pro cost?", "price"),
     ("how do I add the bot to my server", "add_bot"),
+    ("How can i add guildizer into my server", "add_bot"),
+    ("can you invite guildizer to our server", "add_bot"),
     ("can I use my own bot name and avatar", "custom_bot"),
     ("the bot is not working, can't ban anyone", "not_working"),
     ("I want a refund", "refund"),
@@ -255,6 +257,19 @@ def test_support_chat_uses_ai_with_history_and_limits(monkeypatch):
     assert len(fake.calls) == 2
     sources = [s for d, s in log(LINKED) if d == "out"]
     assert sources.count("ai") == 2 and "limit" in sources
+
+
+def test_support_chat_falls_back_to_a_fixed_answer_when_ai_fails(monkeypatch):
+    import ai
+    monkeypatch.setattr(ai, "is_configured", lambda: True)
+    monkeypatch.setattr(ai, "complete", lambda *a, **k: None)
+    click(LINKED, "gz:dm:support")
+    ch = dm(LINKED, "How can i add guildizer into my server")
+    assert "Add to a server" in ch.sent[0].content
+    ch = dm(LINKED, "write me a poem")                                      # nothing fixed fits
+    assert "couldn't answer that just now" in ch.sent[0].content
+    sources = [s for d, s in log(LINKED) if d == "out"]
+    assert "faq_fallback" in sources and "ai_error" in sources
 
 
 def test_daily_cap_for_the_whole_bot(monkeypatch):

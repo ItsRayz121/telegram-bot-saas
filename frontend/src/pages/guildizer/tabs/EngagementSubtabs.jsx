@@ -1,6 +1,6 @@
 /**
- * Engagement area subtabs (Telegizer-parity IA): Raids · Invite Links ·
- * Tickets · Starboard · Boosts. (The Campaigns subtab reuses CampaignsTab directly.)
+ * Engagement area subtabs (Telegizer-parity IA): Invite Links · Tickets ·
+ * Starboard · Boosts · Events. Raids are a campaign type (Campaigns subtab). (The Campaigns subtab reuses CampaignsTab directly.)
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -8,160 +8,13 @@ import {
   CircularProgress, Alert, List, ListItem, ListItemText, Stack,
   FormControlLabel, Switch, IconButton, Tooltip,
 } from '@mui/material';
-import { Link as RouterLink } from 'react-router-dom';
 import { RocketLaunch, Send, DeleteOutline, Add } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import ReferralDashboard from '../../../components/guildizer/ReferralDashboard';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
+import { FlowSteps } from '../../../components/FlowEmptyState';
 
 const TEXT_TYPES = new Set([0, 5]);
-const STATUS_COLOR = { draft: 'default', active: 'success', paused: 'warning', closed: 'default' };
-
-// ── Raids: raid-type campaigns with a focused quick-create form ───────────────
-export function RaidsSubtab({ guildId, channels = [] }) {
-  const textChannels = channels.filter((c) => TEXT_TYPES.has(c.type));
-  const [raids, setRaids] = useState(null);
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  const [title, setTitle] = useState('');
-  const [url, setUrl] = useState('');
-  const [goals, setGoals] = useState('Repost, like and reply to the post.');
-  const [hours, setHours] = useState(24);
-  const [xp, setXp] = useState(50);
-  const [channelId, setChannelId] = useState('');
-  const [mode, setMode] = useState('now'); // now | draft
-
-  const reload = useCallback(async () => {
-    try {
-      const { data } = await guildizerApi.get(`/api/guilds/${guildId}/campaigns`);
-      setRaids((data.campaigns || []).filter((c) => c.type === 'raid'));
-      setError(null);
-    } catch { setError('Failed to load raids.'); setRaids([]); }
-  }, [guildId]);
-
-  useEffect(() => { reload(); }, [reload]);
-
-  async function createRaid() {
-    setBusy(true);
-    try {
-      const { data } = await guildizerApi.post(`/api/guilds/${guildId}/campaigns`, {
-        type: 'raid',
-        title,
-        description: goals,
-        task_url: url,
-        verification_mode: 'honor',
-        reward_xp: xp,
-        channel_id: channelId || null,
-      });
-      if (mode === 'now') {
-        // activate + announce right away — a raid is time-critical
-        await guildizerApi.put(`/api/guilds/${guildId}/campaigns/${data.id}`, {
-          status: 'active',
-          ends_at: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
-        });
-        if (channelId) {
-          await guildizerApi.post(`/api/guilds/${guildId}/campaigns/${data.id}/post`).catch(() => {});
-        }
-      }
-      // mode === 'draft': leave it as a draft to launch later from the list below.
-      setTitle(''); setUrl('');
-      await reload();
-    } catch { setError('Could not create the raid.'); }
-    setBusy(false);
-  }
-
-  async function launchDraft(id) {
-    try {
-      await guildizerApi.put(`/api/guilds/${guildId}/campaigns/${id}`, {
-        status: 'active', ends_at: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
-      });
-      await guildizerApi.post(`/api/guilds/${guildId}/campaigns/${id}/post`).catch(() => {});
-      await reload();
-    } catch { setError('Could not launch the raid.'); }
-  }
-
-  async function endRaid(id) {
-    try {
-      await guildizerApi.put(`/api/guilds/${guildId}/campaigns/${id}`, { status: 'closed' });
-      await reload();
-    } catch { setError('Could not close the raid.'); }
-  }
-
-  if (raids === null) return <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}><CircularProgress /></Box>;
-
-  return (
-    <Grid container spacing={2}>
-      {error && <Grid item xs={12}><Alert severity="warning" onClose={() => setError(null)}>{error}</Alert></Grid>}
-
-      <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="gz.engagement.launch_a_raid" title="Launch a raid">
-          <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-            Rally the server on a post — members who take part earn XP. Announced in the chosen channel.
-          </Typography>
-          <TextField fullWidth size="small" margin="dense" label="Raid title"
-            value={title} inputProps={{ maxLength: 200 }} onChange={(e) => setTitle(e.target.value)} />
-          <TextField fullWidth size="small" margin="dense" label="Target post URL"
-            placeholder="https://x.com/…" value={url} onChange={(e) => setUrl(e.target.value)} />
-          <TextField fullWidth multiline minRows={2} size="small" margin="dense"
-            label="Goals (what members should do)"
-            value={goals} inputProps={{ maxLength: 2000 }} onChange={(e) => setGoals(e.target.value)} />
-          <Stack direction="row" spacing={1}>
-            <TextField type="number" size="small" margin="dense" label="Duration (hours)"
-              value={hours} inputProps={{ min: 1, max: 168 }} onChange={(e) => setHours(Number(e.target.value))} sx={{ flex: 1 }} />
-            <TextField type="number" size="small" margin="dense" label="XP reward"
-              value={xp} inputProps={{ min: 0, max: 100000 }} onChange={(e) => setXp(Number(e.target.value))} sx={{ flex: 1 }} />
-          </Stack>
-          <Stack direction="row" spacing={1}>
-            <TextField select fullWidth size="small" margin="dense" label="Announce in channel"
-              value={channelId} onChange={(e) => setChannelId(e.target.value)}>
-              <MenuItem value="">— don't announce —</MenuItem>
-              {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
-            </TextField>
-            <TextField select size="small" margin="dense" label="When" value={mode}
-              onChange={(e) => setMode(e.target.value)} sx={{ minWidth: 150 }}>
-              <MenuItem value="now">Launch now</MenuItem>
-              <MenuItem value="draft">Save as draft</MenuItem>
-            </TextField>
-          </Stack>
-          <Button startIcon={<RocketLaunch />} variant="contained" size="small" sx={{ mt: 1 }}
-            disabled={busy || !title.trim() || !/^https?:\/\//.test(url)} onClick={createRaid}>
-            {mode === 'draft' ? 'Save draft' : 'Launch raid'}
-          </Button>
-        </GuildizerCollapsibleCard>
-      </Grid>
-
-      <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="gz.engagement.raids_list" title="Raids">
-          <Typography variant="body2" color="text.secondary" mb={1}>Active and past raids, with participant counts and end times.</Typography>
-          <Alert severity="info" sx={{ mb: 2 }}
-            action={<Button color="inherit" size="small" component={RouterLink} to={`/guildizer/servers/${guildId}/campaigns/all?type=raid`}>All raids</Button>}>
-            Raids are a campaign type. Review submissions, see results and edit them in the Campaigns workspace.
-          </Alert>
-          {raids.length === 0 && <Typography variant="body2" color="text.secondary">No raids yet.</Typography>}
-          <List dense>
-            {raids.map((r) => (
-              <ListItem key={r.id} disableGutters
-                secondaryAction={(
-                  r.status === 'active'
-                    ? <Button size="small" color="inherit" onClick={() => endRaid(r.id)}>End</Button>
-                    : r.status === 'draft'
-                      ? <Button size="small" startIcon={<RocketLaunch />} onClick={() => launchDraft(r.id)}>Launch</Button>
-                      : null
-                )}>
-                <Chip size="small" variant="outlined" label={r.status} color={STATUS_COLOR[r.status] || 'default'} sx={{ mr: 1 }} />
-                <ListItemText
-                  primary={<RouterLink to={`/guildizer/servers/${guildId}/campaigns/${r.id}`} style={{ color: 'inherit' }}>{r.title}</RouterLink>}
-                  secondary={`${r.reward_xp} XP · ${r.counts?.total ?? 0} participants${r.ends_at ? ` · ends ${new Date(r.ends_at).toLocaleString()}` : ''}`}
-                  primaryTypographyProps={{ variant: 'body2', noWrap: true }} />
-              </ListItem>
-            ))}
-          </List>
-        </GuildizerCollapsibleCard>
-      </Grid>
-    </Grid>
-  );
-}
 
 // ── Invite Links: referral tracking + reward settings ─────────────────────────
 export function InviteLinksSubtab({ guildId }) {
@@ -318,9 +171,23 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
     : cfg.panel_message_id ? { label: 'panel posted', color: 'success' }
     : { label: 'not posted', color: 'default' };
 
+  // Why the list below is empty, in one line: tickets only exist once the system is on
+  // and the panel (the message with the "Open a ticket" button) is posted in Discord.
+  const nextStep = !cfg.enabled ? 'Tickets are off. Switch on “Enabled”, pick a panel channel, save, then post the panel.'
+    : !cfg.panel_channel_id ? 'Pick a panel channel, save, then post the panel.'
+    : !cfg.panel_message_id && !cfg.needs_post ? 'Post the panel so members get the “Open a ticket” button.'
+    : null;
+
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={1.5}>
       {error && <Grid item xs={12}><Alert severity="warning" onClose={() => setError(null)}>{error}</Alert></Grid>}
+
+      <Grid item xs={12}>
+        <FlowSteps sx={{ display: { xs: 'none', sm: 'flex' } }} steps={['Panel posted in a channel', 'Member clicks the button', 'Private thread with your staff', 'Closed → transcript saved']} />
+        {nextStep && (
+          <Alert severity="info" sx={{ mt: 1, py: 0 }}>{nextStep} Open tickets then show up here.</Alert>
+        )}
+      </Grid>
 
       <Grid item xs={12}>
         <GuildizerCollapsibleCard
@@ -410,7 +277,7 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
           defaultOpen
         >
           {(!cfg.open || cfg.open.length === 0) &&
-            <Typography variant="body2" color="text.secondary">No open tickets. {cfg.counter > 0 ? `${cfg.counter} handled so far.` : ''}</Typography>}
+            <Typography variant="body2" color="text.secondary">No open tickets. {cfg.counter > 0 ? `${cfg.counter} handled so far.` : 'When a member opens one from the panel, it shows here.'}</Typography>}
           <List dense>
             {(cfg.open || []).map((t) => (
               <ListItem key={t.thread_id} disableGutters
@@ -484,7 +351,7 @@ export function StarboardSubtab({ guildId, channels = [] }) {
   if (cfg === null && !error) return <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}><CircularProgress /></Box>;
 
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={1.5}>
       {error && <Grid item xs={12}><Alert severity="warning" onClose={() => setError(null)}>{error}</Alert></Grid>}
 
       {cfg && (
@@ -593,7 +460,7 @@ export function EventsSubtab({ guildId, channels = [] }) {
     && (entityType === 'external' ? location.trim() : channelId);
 
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={1.5}>
       {error && <Grid item xs={12}><Alert severity="warning" onClose={() => setError(null)}>{error}</Alert></Grid>}
 
       <Grid item xs={12}>
@@ -720,7 +587,7 @@ export function BoostsSubtab({ guildId, channels = [], roles = [] }) {
   if (cfg === null && !error) return <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}><CircularProgress /></Box>;
 
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={1.5}>
       {error && <Grid item xs={12}><Alert severity="warning" onClose={() => setError(null)}>{error}</Alert></Grid>}
 
       {cfg && (

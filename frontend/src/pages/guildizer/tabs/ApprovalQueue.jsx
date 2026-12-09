@@ -42,7 +42,7 @@ export default function ApprovalQueue({ guildId, kinds, roleName }) {
   const ranks = kinds.includes('rank');
   return (
     <Box>
-      <Typography variant="subtitle2" fontWeight={600} mb={0.5}>Staff approval</Typography>
+      {!ranks && <Typography variant="subtitle2" fontWeight={600} mb={0.5}>Staff approval</Typography>}
       {ranks ? (
         <FormControlLabel control={<Switch checked={!!setting.rank_approval} onChange={(e) => save({ rank_approval: e.target.checked })} />}
           label="Level ranks wait for staff approval instead of being granted automatically" />

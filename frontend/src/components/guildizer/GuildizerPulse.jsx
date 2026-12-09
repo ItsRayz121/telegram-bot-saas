@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Box, Button, Tooltip, Typography } from '@mui/material';
+import { Box, Tooltip } from '@mui/material';
 import guildizerApi from '../../services/guildizerApi';
-import { relativeTime } from '../../utils/teamAccess';
 
 // Live bits only where they matter: is the bot up, how many members, what did
 // moderation just do. Polled once a minute while the tab is visible; nothing else
@@ -57,30 +56,5 @@ export function BotStatusDot({ online }) {
         {online ? 'Bot online' : 'Bot offline'}
       </Box>
     </Tooltip>
-  );
-}
-
-export function RecentModeration({ events, onSeeAll }) {
-  if (!events || events.length === 0) return null;
-  return (
-    <Box sx={{
-      mb: 2.5, px: 1.5, py: 1, border: '1px solid', borderColor: 'divider', borderRadius: 2,
-      display: 'flex', gap: 1.5, alignItems: { xs: 'flex-start', sm: 'center' }, flexDirection: { xs: 'column', sm: 'row' },
-    }}>
-      <Box sx={{ flexGrow: 1, minWidth: 0, width: { xs: '100%', sm: 'auto' } }}>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>Latest moderation</Typography>
-        {events.map((ev) => (
-          <Box key={ev.id} sx={{ display: 'flex', gap: 0.75, minWidth: 0 }}>
-            <Typography variant="body2" noWrap title={ev.detail || describeAction(ev)} sx={{ minWidth: 0 }}>
-              {describeAction(ev)}
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
-              · {relativeTime(ev.created_at)}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
-      <Button size="small" onClick={onSeeAll} sx={{ flexShrink: 0, textTransform: 'none' }}>See audit log</Button>
-    </Box>
   );
 }

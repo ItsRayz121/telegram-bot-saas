@@ -4684,6 +4684,45 @@ On the **Discord Bot (worker)** service:
 - Passwordless delete only for `discord`/`google` accounts without a password; password accounts
   still need the password (`backend/tests/test_discord_signin.py`).
 
+## `(this commit)` — Discord dashboard parity cleanup: one warning ladder, compact Roles / Invites, DM fallback answer
+**Date:** 2026-12-09 · **Risk:** low · **Touches:** hot path (Discord DM support replies), moderation settings UI
+
+### What changed
+- Discord **Moderation › Behavior**: "Warning thresholds" and "Warning escalation" are one card, like Telegizer.
+  A server still on the old threshold sees it as one step; the **first edit saves it as a ladder** and sets
+  the threshold action to `none`, so only one policy runs (the backend already ran only one).
+- Server page: the role-order banner moved to **Members › Roles** (a small "Fix role order" chip in the
+  header links there); "Latest moderation" is a collapsed card under Protection activity; Raids subtab
+  removed (raids live in Campaigns, old `sub=Raids` links open Campaigns); Command management is the last
+  card in AutoMod, XP & Roles and Settings › Commands, with "Command permissions" folded into it.
+- Roles as compact tiles, sections below collapsed; Invite Links reward is one row and recent joins are
+  collapsed; Tickets explain why the list is empty; Analytics › Members tiles follow the period switch;
+  the Discord account line is one account chip with a menu. 12 px between cards.
+- Bot DM **Talk to support**: when the AI gives no answer, a matching fixed answer is sent instead of
+  "I couldn't answer that just now"; "add guildizer into my server" now matches the add-bot answer.
+
+### To revert
+​```bash
+git revert <sha>
+git push origin main
+​```
+
+### What revert restores, and what it does NOT
+- ✅ The old cards and layout come back, and DM support returns to the error text when the AI fails.
+- ⚠️ Servers whose admins edited the new ladder keep it: `warn_ladder` stays on with its steps and
+  `warnings.action` stays `none`. The old Warning thresholds card will show action "none" for them; set it
+  back by hand if wanted. DM replies already sent are not undone.
+
+### Kill switch (if any)
+- DM support: `GUILDIZER_SUPPORT_AI_ENABLED=0` on the Discord Bot service sends the contact page instead of
+  AI or fallback answers (existing switch).
+- No switch for the layout; it is front-end only.
+
+### Safety properties (verified, not assumed)
+- Backend runs one policy: ladder when on with steps, else the threshold (`moderation_runtime.add_warning`).
+- Fallback answer and the new add-bot wording: `discord-board/backend/tests/test_dm_support.py`.
+- Layout in a real browser (desktop + phone): `frontend/e2e/discord-dashboard-layout.spec.js`.
+
 ## Template — copy this for the next change
 
 ```markdown

@@ -5,7 +5,8 @@ import {
   ListItemText, Stack, IconButton, Checkbox, Divider, FormControl, InputLabel,
   Select, Autocomplete,
 } from '@mui/material';
-import { Delete, Add } from '@mui/icons-material';
+import { Add, DeleteOutline } from '@mui/icons-material';
+import { useSearchParams } from 'react-router-dom';
 import FeatureAlerts from '../../../components/FeatureAlerts';
 import HelpTip from '../../../components/HelpTip';
 import { FlowSteps } from '../../../components/FlowEmptyState';
@@ -22,34 +23,147 @@ import useBotAccess, { missingIn } from '../useBotAccess';
 import ApprovalQueue from './ApprovalQueue';
 import GuildizerCommandCard, { GZ_MOD_COMMANDS } from '../../../components/guildizer/GuildizerCommandCard';
 import StaffReport from './StaffReport';
+import DurationPicker, { formatDuration } from '../../../components/DurationPicker';
+import { describeAction } from '../../../components/guildizer/GuildizerPulse';
+import { relativeTime } from '../../../utils/teamAccess';
 
 const TEXT_TYPES = new Set([0, 5]);
 const CF_ACTIONS = ['delete', 'warn', 'timeout', 'kick', 'ban'];
 const RG_ACTIONS = ['timeout', 'kick'];
-const LADDER_ACTIONS = ['timeout', 'kick', 'ban'];
-const LADDER_LABEL = { timeout: 'Temporary mute (Discord Timeout)', kick: 'Kick', ban: 'Ban' };
-const TIMEOUT_PRESETS = [[5, '5 min'], [10, '10 min'], [30, '30 min'], [60, '1 hour'], [360, '6 hours'], [1440, '24 hours'], [10080, '7 days'], [40320, '28 days']];
-const LOOKBACKS = [[0, 'All time'], [24, '24 hours'], [168, '7 days'], [336, '14 days'], [720, '30 days']];
-const stepText = (s) => (s.action === 'timeout'
-  ? `${(TIMEOUT_PRESETS.find(([v]) => v === Number(s.minutes)) || [0, `${s.minutes} min`])[1]} timeout`
-  : s.action);
+const TIMEOUT_PRESETS = [5, 10, 30, 60, 360, 1440, 10080, 40320];   // minutes; Discord caps a timeout at 28 days
+const WINDOWS = [1, 6, 12, 24, 48, 72, 168, 720];                    // hours
+const LADDER_LABEL = { timeout: 'Mute (timeout)', kick: 'Kick', ban: 'Ban' };
+const DEFAULT_STEPS = [
+  { at: 3, action: 'timeout', minutes: 60 },
+  { at: 4, action: 'timeout', minutes: 1440 },
+  { at: 5, action: 'kick' },
+  { at: 6, action: 'ban' },
+];
+const withValue = (list, v) => [...new Set([...list, ...(Number(v) > 0 ? [Number(v)] : [])])].sort((x, y) => x - y);
 
-// Compact progression summary + "what happens at warning N" simulator.
-function EscalationPreview({ steps, enabled }) {
-  const [n, setN] = useState(3);
-  const sorted = [...steps].sort((a, b) => a.at - b.at);
-  const hit = sorted.filter((s) => s.at === n).pop();
+// What the bot runs today, shown as ladder steps. The backend runs exactly one policy:
+// the ladder when it is on with steps, otherwise the single "max warnings" threshold.
+// An older server on the threshold sees it as one step; the first edit saves it as a ladder.
+export function discordLadderView(warnings = {}, ladder = {}) {
+  if (ladder.enabled && (ladder.steps || []).length) return { on: true, legacy: false, steps: ladder.steps };
+  const action = warnings.action || 'timeout';
+  if (action !== 'none') {
+    return {
+      on: true,
+      legacy: true,
+      steps: [{ at: warnings.max_warnings ?? 3, action, minutes: warnings.timeout_minutes ?? 30 }],
+    };
+  }
+  return { on: false, legacy: false, steps: [] };
+}
+
+// Same card as Telegizer's Warning escalation: one switch, one "Counting" choice, one
+// row per step (at warning # → action → for how long).
+function WarningLadderCard({ guildId, cfg, setW, setWl }) {
+  const [, setParams] = useSearchParams();
+  const warnings = cfg.warnings || {};
+  const view = discordLadderView(warnings, cfg.warn_ladder || {});
+  const { steps } = view;
+  const win = Number(warnings.window_hours || 0);
+  const mixed = steps.some((st) => st.window_hours != null && Number(st.window_hours) !== win);
+
+  // Every edit writes the ladder and switches the threshold off, so only one policy runs.
+  const save = (next) => {
+    setWl({ enabled: true, steps: next });
+    if ((warnings.action || 'timeout') !== 'none') setW({ action: 'none' });
+  };
+  const toggle = (on) => {
+    if (on) save(steps.length ? steps : DEFAULT_STEPS);
+    else { setWl({ enabled: false }); setW({ action: 'none' }); }
+  };
+  const sorted = steps.map((st, i) => ({ st, i })).sort((x, y) => (x.st.at || 0) - (y.st.at || 0));
+
   return (
-    <Box sx={{ mt: 1.5, p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
-      <Typography variant="caption" color="text.secondary" display="block">
-        {enabled ? '' : '(off) '}Warnings 1–{sorted[0].at - 1 || 0} stay warnings{sorted.map((s) => ` → #${s.at} ${stepText(s)}`).join('')}
-      </Typography>
-      <Stack direction="row" spacing={1} alignItems="center" mt={0.5}>
-        <TextField type="number" size="small" label="If a member reaches warning" value={n} sx={{ width: 190 }}
-          inputProps={{ min: 1, max: 30 }} onChange={(e) => setN(Math.max(1, Number(e.target.value)))} />
-        <Typography variant="body2">{hit ? `→ ${stepText(hit)}` : '→ warning only'}</Typography>
-      </Stack>
-    </Box>
+    <GuildizerCollapsibleCard
+      id="gz.moderation.warning_escalation"
+      title="Warning escalation"
+      status={view.on}
+      help="Every warning adds up, from /warn and from AutoMod rules set to warn. When a member reaches a step, the bot takes that action, once. Counting decides which warnings add up: all of them, or only recent ones. Staff and members above the bot are never punished."
+    >
+      <FormControlLabel
+        sx={{ mb: view.on ? 1.5 : 0 }}
+        control={<Switch checked={view.on} onChange={(e) => toggle(e.target.checked)} />}
+        label={view.on ? 'Escalate automatically' : 'Off · warnings are recorded, no automatic action'}
+      />
+      {view.on && (
+        <>
+          <FormControl size="small" sx={{ mb: 1.5, minWidth: 220 }}>
+            <InputLabel>Counting</InputLabel>
+            <Select label="Counting" value={mixed ? 'mixed' : win}
+              onChange={(e) => {
+                setW({ window_hours: Number(e.target.value) });
+                if (steps.some((st) => st.window_hours != null)) save(steps.map(({ window_hours: _w, ...rest }) => rest));
+              }}>
+              <MenuItem value={0}>All warnings</MenuItem>
+              {withValue(WINDOWS, win).map((h) => <MenuItem key={h} value={h}>Last {formatDuration(h * 3600)}</MenuItem>)}
+              {mixed && <MenuItem value="mixed" disabled>Different per step</MenuItem>}
+            </Select>
+          </FormControl>
+          <Box sx={{ display: 'grid', gap: 1.25 }}>
+            {sorted.map(({ st, i }) => {
+              const upd = (patch) => save(steps.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+              const mins = Number(st.minutes) || 30;
+              return (
+                <Box key={i} sx={{
+                  display: 'grid', alignItems: 'center', gap: 1,
+                  gridTemplateColumns: { xs: '72px minmax(0,1fr) minmax(0,1fr) 36px', sm: '84px repeat(2, minmax(0,1fr)) 36px' },
+                }}>
+                  <TextField size="small" type="number" label="At #" value={st.at ?? ''}
+                    inputProps={{ min: 1, max: 30, 'aria-label': 'At warning number' }}
+                    onChange={(e) => upd({ at: e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                    onBlur={() => { if (st.at === '' || st.at == null) upd({ at: 1 }); }} />
+                  <FormControl size="small">
+                    <InputLabel>Action</InputLabel>
+                    <Select label="Action" value={st.action || 'timeout'} onChange={(e) => upd({ action: e.target.value })}>
+                      {Object.entries(LADDER_LABEL).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
+                    </Select>
+                  </FormControl>
+                  {(st.action || 'timeout') === 'timeout' ? (
+                    <FormControl size="small">
+                      <InputLabel>For</InputLabel>
+                      <Select label="For" value={mins} onChange={(e) => upd({ minutes: Number(e.target.value) })}>
+                        {withValue(TIMEOUT_PRESETS, mins).map((v) => <MenuItem key={v} value={v}>{formatDuration(v * 60)}</MenuItem>)}
+                      </Select>
+                    </FormControl>
+                  ) : (
+                    <TextField size="small" label="For" value={st.action === 'ban' ? 'Permanent' : 'Can rejoin'} disabled />
+                  )}
+                  <IconButton aria-label={`Remove step at warning ${st.at}`} size="small"
+                    onClick={() => save(steps.filter((_, j) => j !== i))}
+                    sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}>
+                    <DeleteOutline fontSize="small" />
+                  </IconButton>
+                </Box>
+              );
+            })}
+          </Box>
+          {steps.length === 0 && (
+            <Typography variant="body2" color="text.secondary">No steps. Warnings are recorded but nothing happens.</Typography>
+          )}
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, mt: 1.25 }}>
+            <Button size="small" startIcon={<Add />} disabled={steps.length >= 5}
+              onClick={() => save([...steps, { at: Math.max(0, ...steps.map((x) => Number(x.at) || 0)) + 1, action: 'timeout', minutes: 60 }])}>
+              Add step
+            </Button>
+            <Button size="small" sx={{ ml: 'auto' }} onClick={() => setParams({ tab: 'Analytics', sub: 'Warnings' }, { replace: true })}>
+              See warnings
+            </Button>
+          </Box>
+          {view.legacy && (
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
+              Showing your earlier warning setting as a step. Any change saves it in this format.
+            </Typography>
+          )}
+          <Divider sx={{ my: 1.5 }} />
+          <ApprovalQueue guildId={guildId} kinds={['ban', 'kick', 'timeout']} />
+        </>
+      )}
+    </GuildizerCollapsibleCard>
   );
 }
 
@@ -121,7 +235,9 @@ function ProBadge() {
 // One shared component for every moderation-backed subtab. `section` selects
 // which cards render: automod | behavior | reports | verification | escalation.
 // All sections share the same GET/PUT /moderation config + save bar.
-export default function ProtectionTab({ guildId, channels = [], roles = [], section = 'automod', onChannelCreated }) {
+export default function ProtectionTab({
+  guildId, channels = [], roles = [], section = 'automod', onChannelCreated, recentModeration = null, onSeeAuditLog = null,
+}) {
   const [cfg, setCfg] = useState(null);
   const { access: botAccess, refresh: refreshAccess } = useBotAccess(guildId);
   const [staffSkipped, setStaffSkipped] = useState({});   // section -> staff role names to add by hand
@@ -129,7 +245,6 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
   const [events, setEvents] = useState([]);
   const [wlText, setWlText] = useState('');
   const [reports, setReports] = useState([]);
-  const [recentWarnings, setRecentWarnings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -154,8 +269,6 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
   const seeActivity = () => document.getElementById('gz-protection-activity')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const loadReports = () => guildizerApi.get(`/api/guilds/${guildId}/reports?status=open`)
     .then(({ data }) => setReports(data.reports)).catch(() => {});
-  const loadWarnings = () => guildizerApi.get(`/api/guilds/${guildId}/warnings?limit=15`)
-    .then(({ data }) => setRecentWarnings(data.warnings || [])).catch(() => {});
 
   useEffect(() => {
     guildizerApi.get(`/api/guilds/${guildId}/moderation`)
@@ -171,7 +284,6 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
       .finally(() => setLoading(false));
     if (section === 'automod') loadEvents();
     if (section === 'reports') loadReports();
-    if (section === 'behavior') loadWarnings();
     /* eslint-disable-next-line */
   }, [guildId, section]);
 
@@ -902,50 +1014,41 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
               )}
           </GuildizerCollapsibleCard>
 
-          {/* 10 ── Command Permissions ─────────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.command_permissions" title="Command permissions" sx={{ mt: 2 }}>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                Control who can use moderation commands. Default is admins only.
-              </Typography>
-              <FormControlLabel
-                sx={{ mb: 1 }}
-                control={<Switch checked={!!cfg.command_permissions?.delete_unauthorized} onChange={(e) => setCp({ delete_unauthorized: e.target.checked })} />}
-                label="Delete messages that invoke commands the member can't use"
-              />
-              <Typography variant="caption" color="text.secondary" display="block" mb={2}>
-                When a member runs a moderation command they aren't allowed to use, delete their
-                message instead of replying in the channel. The attempt is still recorded in the
-                activity log. This switch covers text-style command misuse.
-              </Typography>
-              <Box sx={{ maxWidth: 460 }}>
-                {['/warn', '/ban', '/mute', '/kick'].map((cmd) => {
-                  const key = cmd.slice(1);
-                  const val = (cfg.command_permissions?.per_command || {})[key] || 'admins_only';
-                  return (
-                    <Box key={cmd} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
-                      <Typography fontWeight={600} sx={{ fontFamily: 'monospace', fontSize: '0.9rem', minWidth: 70 }}>{cmd}</Typography>
-                      <FormControl size="small" sx={{ minWidth: 160 }}>
-                        <Select
-                          value={val}
-                          onChange={(e) => setCp({ per_command: { ...(cfg.command_permissions?.per_command || {}), [key]: e.target.value } })}
-                        >
-                          <MenuItem value="admins_only">Admins only</MenuItem>
-                          {(key === 'warn' || key === 'mute') && <MenuItem value="everyone">Everyone</MenuItem>}
-                        </Select>
-                      </FormControl>
-                    </Box>
-                  );
-                })}
+          {/* Command management is the last settings card (Telegizer order). Who may run
+              the moderation commands sits inside it instead of a card of its own. */}
+          <GuildizerCommandCard id="gz.moderation.command_management" guildId={guildId} only={GZ_MOD_COMMANDS}
+            extra={(
+              <Box sx={{ mb: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                  <FormControlLabel sx={{ mr: 0 }}
+                    control={<Switch checked={!!cfg.command_permissions?.delete_unauthorized} onChange={(e) => setCp({ delete_unauthorized: e.target.checked })} />}
+                    label="Delete commands from members who can't use them" />
+                  <HelpTip title="Delete commands from members who can't use them">
+                    When a member runs a moderation command they aren&apos;t allowed to use, the bot deletes their
+                    message instead of replying in the channel. The attempt is still in the activity log.
+                  </HelpTip>
+                </Box>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1, alignItems: 'center' }}>
+                  <Typography variant="body2" color="text.secondary" sx={{ mr: 0.5 }}>Who can run</Typography>
+                  {['/warn', '/mute', '/kick', '/ban'].map((cmd) => {
+                    const k = cmd.slice(1);
+                    const val = (cfg.command_permissions?.per_command || {})[k] || 'admins_only';
+                    return (
+                      <TextField key={cmd} select size="small" label={cmd} value={val} sx={{ width: 140 }}
+                        onChange={(e) => setCp({ per_command: { ...(cfg.command_permissions?.per_command || {}), [k]: e.target.value } })}>
+                        <MenuItem value="admins_only">Admins only</MenuItem>
+                        {(k === 'warn' || k === 'mute') && <MenuItem value="everyone">Everyone</MenuItem>}
+                      </TextField>
+                    );
+                  })}
+                  <HelpTip title="Who can run">
+                    Admins only (default) keeps the command for staff with the matching permission. Everyone lets any
+                    member run it. For destructive commands prefer Discord&apos;s own per-role permissions
+                    (Server Settings → Integrations → Guildizer), which also hide the command from members.
+                  </HelpTip>
+                </Box>
               </Box>
-              <Typography variant="caption" color="text.secondary" display="block" mt={1.5}>
-                <b>Admins only</b> (default) keeps the command restricted to staff with the matching
-                permission. <b>Everyone</b> lets any member run it. For destructive commands prefer
-                Discord's native per-role permissions (Server Settings → Integrations → Guildizer),
-                which also control whether the command is visible to members.
-              </Typography>
-          </GuildizerCollapsibleCard>
-
-          <GuildizerCommandCard id="gz.moderation.command_management" guildId={guildId} only={GZ_MOD_COMMANDS} sx={{ mt: 2 }} />
+            )} />
 
           {/* Protection Activity feed — kept LAST on the AutoMod page (it's a
               read-only log, not a setting) so the configurable rules come first. */}
@@ -991,106 +1094,58 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
                 </Box>
               )}
           </GuildizerCollapsibleCard>
+
+          {/* What moderation did lately (warnings, timeouts, deletes). Collapsed by default;
+              the full history is Analytics › Audit Log. */}
+          <GuildizerCollapsibleCard id="gz.moderation.latest_moderation"
+            title={`Latest moderation${recentModeration?.length ? ` · ${recentModeration.length}` : ''}`}
+            action={onSeeAuditLog && <Button size="small" onClick={onSeeAuditLog}>Audit log</Button>}>
+            {!recentModeration?.length ? (
+              <Typography variant="body2" color="text.disabled">Nothing yet.</Typography>
+            ) : recentModeration.map((ev) => (
+              <Box key={ev.id} sx={{ display: 'flex', gap: 0.75, minWidth: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider', '&:last-of-type': { borderBottom: 0 } }}>
+                <Typography variant="body2" noWrap title={ev.detail || describeAction(ev)} sx={{ minWidth: 0, flex: 1 }}>{describeAction(ev)}</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{relativeTime(ev.created_at)}</Typography>
+              </Box>
+            ))}
+          </GuildizerCollapsibleCard>
         </>
       )}
 
       {/* ════════════════════════════ BEHAVIOR ════════════════════════════ */}
       {section === 'behavior' && (
-        <Grid container spacing={2}>
+        <Grid container spacing={1.5}>
+          {/* One escalation card, same as Telegizer's Behavior tab (the separate
+              "Warning thresholds" card is folded into it as a step). */}
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.warning_thresholds" title="Warning thresholds">
-              <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-                /warn and automod warnings count up; at the limit the action fires and the count resets.
-              </Typography>
-              <TextField type="number" size="small" margin="dense" fullWidth label="Max warnings"
-                value={cfg.warnings?.max_warnings ?? 3} inputProps={{ min: 1, max: 20 }}
-                onChange={(e) => setW({ max_warnings: Number(e.target.value) })} />
-              <TextField select size="small" margin="dense" fullWidth label="Action at the limit"
-                value={cfg.warnings?.action || 'timeout'} onChange={(e) => setW({ action: e.target.value })}>
-                {['timeout', 'kick', 'ban', 'none'].map((a) => <MenuItem key={a} value={a}>{a}</MenuItem>)}
-              </TextField>
-              {(cfg.warnings?.action || 'timeout') === 'timeout' && (
-                <TextField type="number" size="small" margin="dense" fullWidth label="Timeout minutes"
-                  value={cfg.warnings?.timeout_minutes ?? 30} inputProps={{ min: 1, max: 40320 }}
-                  onChange={(e) => setW({ timeout_minutes: Number(e.target.value) })} />
-              )}
-              <TextField type="number" size="small" margin="dense" fullWidth
-                label="Count warnings from the last N hours (0 = all time)"
-                value={cfg.warnings?.window_hours ?? 0} inputProps={{ min: 0, max: 720 }}
-                onChange={(e) => setW({ window_hours: Number(e.target.value) })} />
-            </GuildizerCollapsibleCard>
+            <WarningLadderCard guildId={guildId} cfg={cfg} setW={setW} setWl={setWl} />
           </Grid>
 
-          {/* Warning Escalation sits right after Thresholds to match Telegizer's Behavior order. */}
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.warning_escalation" status={!!cfg.warn_ladder?.enabled} title="Warning escalation"
-              help="Each step fires once, on the warning that reaches it. Warnings below the first step stay plain warnings. Staff and members above the bot are never punished.">
-              <Stack direction="row" alignItems="center" justifyContent="space-between">
-                <FormControlLabel sx={{ mr: 0 }} control={<Switch checked={!!cfg.warn_ladder?.enabled} onChange={(e) => setWl({ enabled: e.target.checked })} />} label={cfg.warn_ladder?.enabled ? 'On' : 'Off'} />
-                <TextField select size="small" label="Count warnings from" sx={{ minWidth: 170 }}
-                  value={cfg.warnings?.window_hours ?? 0} onChange={(e) => setW({ window_hours: Number(e.target.value) })}>
-                  {LOOKBACKS.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
-                  {!LOOKBACKS.some(([v]) => v === (cfg.warnings?.window_hours ?? 0)) &&
-                    <MenuItem value={cfg.warnings?.window_hours}>{cfg.warnings?.window_hours} h (custom)</MenuItem>}
-                </TextField>
-              </Stack>
-              <Box sx={{ mb: 1 }} />
-              {(cfg.warn_ladder?.steps || []).map((s, i) => {
-                const upd = (patch) => setWl({ steps: cfg.warn_ladder.steps.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
-                const mins = Number(s.minutes) || 30;
-                return (
-                  <Stack key={i} direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75, flexWrap: 'wrap', rowGap: 1 }}>
-                    <TextField type="number" size="small" label="Warning #" value={s.at} sx={{ width: 96 }}
-                      inputProps={{ min: 1, max: 20 }} onChange={(e) => upd({ at: Number(e.target.value) })} />
-                    <Typography color="text.secondary">→</Typography>
-                    <TextField select size="small" label="Action" value={s.action} sx={{ flex: '1 1 190px', minWidth: 0 }}
-                      onChange={(e) => upd({ action: e.target.value })}>
-                      {LADDER_ACTIONS.map((a) => <MenuItem key={a} value={a}>{LADDER_LABEL[a]}</MenuItem>)}
-                    </TextField>
-                    {s.action === 'timeout' && (
-                      <TextField select size="small" label="Duration" value={mins} sx={{ width: 120 }}
-                        onChange={(e) => upd({ minutes: Number(e.target.value) })}>
-                        {TIMEOUT_PRESETS.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
-                        {!TIMEOUT_PRESETS.some(([v]) => v === mins) && <MenuItem value={mins}>{mins} min</MenuItem>}
-                      </TextField>
-                    )}
-                    {s.window_hours != null && (s.window_hours > 0 || (cfg.warnings?.window_hours ?? 0) > 0) && (
-                      <Chip size="small" label={s.window_hours > 0 ? `own window ${s.window_hours} h` : 'counts all time'}
-                        onDelete={() => upd({ window_hours: undefined })} />
-                    )}
-                    <IconButton aria-label={`Remove step at warning ${s.at}`} size="small" color="error"
-                      onClick={() => setWl({ steps: cfg.warn_ladder.steps.filter((_, j) => j !== i) })}>
-                      <Delete fontSize="small" />
-                    </IconButton>
-                  </Stack>
-                );
-              })}
-              <Button size="small" startIcon={<Add />}
-                disabled={(cfg.warn_ladder?.steps || []).length >= 5}
-                onClick={() => setWl({ steps: [...(cfg.warn_ladder?.steps || []), { at: Math.max(1, ...(cfg.warn_ladder?.steps || []).map((x) => x.at)) + 2, action: 'timeout', minutes: 30 }] })}>
-                Add step
-              </Button>
-              <Divider sx={{ my: 1.5 }} />
-              <ApprovalQueue guildId={guildId} kinds={['ban', 'kick', 'timeout']} />
-              {(cfg.warn_ladder?.steps || []).length > 0 && (
-                <EscalationPreview steps={cfg.warn_ladder.steps} enabled={!!cfg.warn_ladder?.enabled} />
-              )}
+            <GuildizerCollapsibleCard id="gz.moderation.auto_clean" title="Auto clean system messages"
+              status={['join_messages', 'boost_messages', 'pin_notifications'].filter((k) => cfg.auto_clean?.[k]).length}>
+              <FormControlLabel sx={{ display: 'flex' }} control={<Switch checked={!!cfg.auto_clean?.join_messages} onChange={(e) => setAc({ join_messages: e.target.checked })} />} label={'Delete "X joined the server" messages'} />
+              <FormControlLabel sx={{ display: 'flex' }} control={<Switch checked={!!cfg.auto_clean?.boost_messages} onChange={(e) => setAc({ boost_messages: e.target.checked })} />} label="Delete server-boost messages" />
+              <FormControlLabel sx={{ display: 'flex' }} control={<Switch checked={!!cfg.auto_clean?.pin_notifications} onChange={(e) => setAc({ pin_notifications: e.target.checked })} />} label={'Delete "X pinned a message" notices'} />
             </GuildizerCollapsibleCard>
           </Grid>
 
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.auto_clean" title="Auto clean">
-              <FormControlLabel control={<Switch checked={!!cfg.auto_clean?.join_messages} onChange={(e) => setAc({ join_messages: e.target.checked })} />} label={'Auto-delete "X joined the server" messages'} />
-              <FormControlLabel control={<Switch checked={!!cfg.auto_clean?.boost_messages} onChange={(e) => setAc({ boost_messages: e.target.checked })} />} label={'Auto-delete server-boost messages'} />
-              <FormControlLabel control={<Switch checked={!!cfg.auto_clean?.pin_notifications} onChange={(e) => setAc({ pin_notifications: e.target.checked })} />} label={'Auto-delete "X pinned a message" notices'} />
-              <TextField type="number" size="small" margin="dense" fullWidth
-                label="Delete warning messages after (seconds, 0 = never)"
-                value={cfg.auto_clean?.warn_messages_seconds ?? 0} inputProps={{ min: 0, max: 86400 }}
-                onChange={(e) => setAc({ warn_messages_seconds: Number(e.target.value) })} />
-              <TextField type="number" size="small" margin="dense" fullWidth
-                label="Delete mod-action messages after (seconds, 0 = never)"
-                value={cfg.auto_clean?.action_messages_seconds ?? 0} inputProps={{ min: 0, max: 86400 }}
-                onChange={(e) => setAc({ action_messages_seconds: Number(e.target.value) })} />
+            <GuildizerCollapsibleCard id="gz.moderation.auto_delete_notifications" title="Auto-delete notices"
+              status={(cfg.auto_clean?.warn_messages_seconds || 0) > 0 || (cfg.auto_clean?.action_messages_seconds || 0) > 0}
+              help="How long the bot's warning and mute/kick/ban notices stay in the channel. Every action stays in the audit log.">
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={6}>
+                  <DurationPicker label="Warning notices" zeroLabel="Never" fullWidth max={86400}
+                    value={cfg.auto_clean?.warn_messages_seconds ?? 0}
+                    onChange={(v) => setAc({ warn_messages_seconds: v })} />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <DurationPicker label="Mute, kick and ban notices" zeroLabel="Never" fullWidth max={86400}
+                    value={cfg.auto_clean?.action_messages_seconds ?? 0}
+                    onChange={(v) => setAc({ action_messages_seconds: v })} />
+                </Grid>
+              </Grid>
             </GuildizerCollapsibleCard>
           </Grid>
 
@@ -1154,28 +1209,12 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
             </GuildizerCollapsibleCard>
           </Grid>
 
-          <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.recent_warnings" title="Recent warnings">
-              {recentWarnings.length === 0 && <Typography variant="body2" color="text.secondary">No warnings yet.</Typography>}
-              <List dense>
-                {recentWarnings.map((w) => (
-                  <ListItem key={w.id} disableGutters
-                    secondaryAction={<Typography variant="caption" color="text.disabled">{new Date(w.created_at).toLocaleString()}</Typography>}>
-                    <ListItemText
-                      primary={`${w.username || w.user_id} — ${w.reason || 'no reason'}`}
-                      secondary={`by ${w.moderator_name || 'automod'}`}
-                      primaryTypographyProps={{ variant: 'body2', noWrap: true }} />
-                  </ListItem>
-                ))}
-              </List>
-            </GuildizerCollapsibleCard>
-          </Grid>
         </Grid>
       )}
 
       {/* ════════════════════════════ REPORTS ════════════════════════════ */}
       {section === 'reports' && (
-        <Grid container spacing={2}>
+        <Grid container spacing={1.5}>
           <Grid item xs={12}>
             <GuildizerCollapsibleCard id="gz.moderation.reports_settings" status={cfg.reports?.enabled !== false} title="Reports settings">
               <Typography variant="caption" color="text.secondary" display="block" mb={1}>
@@ -1218,7 +1257,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
 
       {/* ════════════════════ VERIFICATION (Members tab) ════════════════════ */}
       {section === 'verification' && (
-        <Grid container spacing={2}>
+        <Grid container spacing={1.5}>
           <Grid item xs={12}>
             <GuildizerCollapsibleCard id="gz.members.join_verification_captcha" status={!!cfg.verification?.enabled} title="Join verification (captcha)">
               <FormControlLabel control={<Switch checked={!!cfg.verification?.enabled} onChange={(e) => setV({ enabled: e.target.checked })} />} label="Require new members to verify before they can see the server" />
@@ -1267,7 +1306,7 @@ export default function ProtectionTab({ guildId, channels = [], roles = [], sect
 
       {/* ════════════════ ESCALATION (AI & Integrations tab) ════════════════ */}
       {section === 'escalation' && (
-        <Grid container spacing={2}>
+        <Grid container spacing={1.5}>
           <Grid item xs={12}>
             <GuildizerCollapsibleCard id="gz.moderation.escalation_alerts" title="Escalation alerts">
               <Typography variant="caption" color="text.secondary" display="block" mb={1}>

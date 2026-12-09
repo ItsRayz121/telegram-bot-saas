@@ -46,6 +46,12 @@ export default function GuildizerCollapsibleCard({
   }, [focused]);
 
   const expanded = focused || (ready ? isOpen(id, defaultOpen) : false);
+  // One gap between cards everywhere (12px). Per-card mt/mb are ignored so cards that
+  // also sit in a spaced Grid no longer stack two gaps; the Grid's own gap is used there.
+  // sx={{ mt: 0 }} is kept, for a card placed in a container that already spaces it.
+  // eslint-disable-next-line no-unused-vars
+  const { mt, mb: _mb, ...restSx } = sx || {};
+  const flush = mt === 0 ? { mt: 0, '&.Mui-expanded': { mt: 0 } } : {};
   return (
     <Accordion
       ref={ref}
@@ -54,7 +60,8 @@ export default function GuildizerCollapsibleCard({
       disableGutters
       elevation={0}
       sx={{
-        mt: 2,
+        mt: 1.5,
+        mb: 0,
         border: '1px solid',
         borderColor: focused ? 'primary.main' : 'divider',
         borderRadius: 2,
@@ -63,7 +70,8 @@ export default function GuildizerCollapsibleCard({
         // Kill the default MUI accordion divider line + sibling-merge so an
         // expanded card never overlaps or fuses with the card above/below it.
         '&:before': { display: 'none' },
-        '&.Mui-expanded': { mt: 2 },
+        '&.Mui-expanded': { mt: 1.5 },
+        '.MuiGrid-item > &, .MuiGrid-item > &.Mui-expanded': { mt: 0 },
         ...(focused ? {
           animation: 'gzPulse 1.2s ease-in-out 2',
           '@keyframes gzPulse': {
@@ -71,7 +79,8 @@ export default function GuildizerCollapsibleCard({
             '50%': { boxShadow: 'none' },
           },
         } : {}),
-        ...sx,
+        ...restSx,
+        ...flush,
       }}
     >
       <AccordionSummary expandIcon={<ExpandMore />}>

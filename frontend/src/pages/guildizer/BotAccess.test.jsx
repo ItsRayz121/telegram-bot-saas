@@ -8,7 +8,7 @@ vi.mock('../../services/guildizerApi', () => ({
 
 import guildizerApi from '../../services/guildizerApi';
 import AddGuildizerButton, { withFullAccess } from './AddGuildizerButton';
-import BotAccessBanner, { rolesTitle } from './BotAccessBanner';
+import BotAccessBanner, { rolesTitle, rolesList } from './BotAccessBanner';
 import PrivateLogChannel from './tabs/PrivateLogChannel';
 import { clearBotAccess, loadBotAccess, missingIn } from './useBotAccess';
 
@@ -124,16 +124,19 @@ describe('BotAccessBanner', () => {
     const el = render(<BotAccessBanner guildId="1" />);
     await flush();
     expect(el.textContent).toContain('Manage Roles: needed for level roles');
-    expect(el.textContent).toContain('members with VIP, Level 50, OG and 1 more roles');
+    expect(el.textContent).toContain('below 4 of your roles');
+    expect(el.textContent).toContain('members with VIP, Level 50, OG and 1 more.');
     expect(guildizerApi.get).toHaveBeenCalledWith('/api/guilds/1/bot-access');
   });
 });
 
-describe('rolesTitle', () => {
+describe('rolesTitle / rolesList', () => {
   test('reads naturally for one, a few and many roles', () => {
-    expect(rolesTitle({ count: 1, names: ['VIP'] })).toBe('Guildizer can’t moderate or reward members with the VIP role');
-    expect(rolesTitle({ count: 2, names: ['VIP', 'OG'] })).toBe('Guildizer can’t moderate or reward members with the VIP and OG roles');
-    expect(rolesTitle({ count: 5, names: ['A', 'B', 'C'] })).toBe('Guildizer can’t moderate or reward members with A, B, C and 2 more roles');
+    expect(rolesTitle({ count: 1, names: ['VIP'] })).toBe('Guildizer’s role is below one of your roles');
+    expect(rolesTitle({ count: 6, names: ['A'] })).toBe('Guildizer’s role is below 6 of your roles');
+    expect(rolesList({ count: 1, names: ['VIP'] })).toBe('VIP');
+    expect(rolesList({ count: 2, names: ['VIP', 'OG'] })).toBe('VIP and OG');
+    expect(rolesList({ count: 5, names: ['A', 'B', 'C'] })).toBe('A, B, C and 2 more');
   });
 });
 

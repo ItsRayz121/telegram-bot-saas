@@ -228,7 +228,7 @@ export default function GuildizerServers() {
       {/* Secondary controls row — only meaningful once connected (all auth-gated). */}
       {state.connected && (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-          <Box sx={{ mr: 'auto', minWidth: 0 }}><DiscordAccount me={me} /></Box>
+          <Box sx={{ mr: 'auto', minWidth: 0 }}><DiscordAccount me={me} onDisconnect={() => setDisconnectOpen(true)} /></Box>
           {isAdmin && (
             <Button size="small" variant="outlined" startIcon={<AdminPanelSettings />} onClick={() => navigate('/guildizer/admin')}>
               Admin
@@ -241,10 +241,6 @@ export default function GuildizerServers() {
           )}
           <Button size="small" variant="outlined" startIcon={<Redeem />} onClick={() => setRedeemOpen(true)}>
             Redeem code
-          </Button>
-          <Button size="small" variant="text" color="inherit" onClick={() => setDisconnectOpen(true)}
-            sx={{ color: 'text.secondary' }}>
-            Disconnect Discord
           </Button>
           {SHOW_SERVER_EXTRAS && <NotificationsBell />}
         </Box>

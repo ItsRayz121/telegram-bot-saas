@@ -95,7 +95,7 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
   );
 
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={1.5}>
       <Grid item xs={12}>
         <GuildizerCollapsibleCard id="members.leveling.xp_level_system" status={!!cfg.levels_enabled} title="XP & level system">
           <FormControlLabel control={<Switch checked={cfg.levels_enabled} onChange={(e) => set({ levels_enabled: e.target.checked })} />} label="Award XP for chatting (100 XP per level)" />
@@ -158,17 +158,6 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
             {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
           </TextField>
         </GuildizerCollapsibleCard>
-      </Grid>
-
-      <Grid item xs={12}>
-        <GuildizerCommandCard
-          id="members.leveling.command_management"
-          guildId={guildId}
-          only={GZ_LEVELING_COMMANDS}
-          accessLabel={(row) => ((row.command === '/rank' || row.command === '/leaderboard') && (l2.command_channel_ids || []).length
-            ? `${l2.command_channel_ids.length} channel${l2.command_channel_ids.length > 1 ? 's' : ''}`
-            : 'Everyone')}
-        />
       </Grid>
 
       <Grid item xs={12}>
@@ -363,6 +352,17 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
             ))}
           </List>
         </GuildizerCollapsibleCard>
+      </Grid>
+
+      <Grid item xs={12}>
+        <GuildizerCommandCard
+          id="members.leveling.command_management"
+          guildId={guildId}
+          only={GZ_LEVELING_COMMANDS}
+          accessLabel={(row) => ((row.command === '/rank' || row.command === '/leaderboard') && (l2.command_channel_ids || []).length
+            ? `${l2.command_channel_ids.length} channel${l2.command_channel_ids.length > 1 ? 's' : ''}`
+            : 'Everyone')}
+        />
       </Grid>
 
       {!sb && (

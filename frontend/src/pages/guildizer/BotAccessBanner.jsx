@@ -5,14 +5,18 @@ import useBotAccess from './useBotAccess';
 const andList = (items) => (items.length <= 1 ? items.join('')
   : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
-// "… with the VIP role" / "… with the VIP and OG roles" / "… with VIP, OG, Level 50 and 2 more roles"
-export function rolesTitle({ count, names }) {
+// "Moderator" / "Moderator and BD" / "Moderator, BD, Creator and 3 more"
+export function rolesList({ count, names }) {
   const extra = count - names.length;
-  const items = extra > 0 ? [...names, `${extra} more`] : names;
-  return `Guildizer can’t moderate or reward members with ${extra > 0 ? '' : 'the '}${andList(items)} role${count === 1 ? '' : 's'}`;
+  return andList(extra > 0 ? [...names, `${extra} more`] : names);
 }
 
-// Top of a server's dashboard: tells the owner about the two setup problems that make
+// "Guildizer’s role is below one of your roles" / "… below 6 of your roles"
+export function rolesTitle({ count }) {
+  return `Guildizer’s role is below ${count === 1 ? 'one' : count} of your roles`;
+}
+
+// Members › Roles (the header shows a small chip that links here): tells the owner about the two setup problems that make
 // moderation silently fail, and how to fix each in Discord. Shows nothing when all is well
 // or when Discord can't be reached (the rest of the page still works).
 export default function BotAccessBanner({ guildId, enabled = true }) {
@@ -45,14 +49,16 @@ export default function BotAccessBanner({ guildId, enabled = true }) {
         </Alert>
       )}
       {above.count > 0 && (
-        <Alert severity="warning" action={missing.length > 0 ? null : recheck}>
-          <AlertTitle>{rolesTitle(above)}</AlertTitle>
+        <Alert severity="warning" action={missing.length > 0 ? null : recheck} sx={{ py: 0.25 }}>
+          <AlertTitle sx={{ mb: 0.25 }}>{rolesTitle(above)}</AlertTitle>
           <Typography variant="body2">
-            Discord only lets a bot act on members whose highest role is below its own, even with Administrator.
+            It can’t moderate or reward members with {rolesList(above)}. Discord only lets a bot act on
+            members whose highest role is below its own.{' '}
+            <Box component="button" type="button" onClick={() => setOpen((o) => !o)}
+              sx={{ p: 0, border: 0, bgcolor: 'transparent', color: 'inherit', font: 'inherit', fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}>
+              {open ? 'Hide steps' : 'How to fix'}
+            </Box>
           </Typography>
-          <Button size="small" color="inherit" sx={{ mt: 0.5, px: 0 }} onClick={() => setOpen((o) => !o)}>
-            {open ? 'Hide steps' : 'How to fix'}
-          </Button>
           <Collapse in={open}>
             <Typography variant="body2" component="ol" sx={{ pl: 2.5, my: 0.5 }}>
               <li>In Discord, open <b>Server Settings → Roles</b>.</li>

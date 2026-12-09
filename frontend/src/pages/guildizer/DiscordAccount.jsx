@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Avatar, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, ListItemIcon, ListItemText,
+  Avatar, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divider, ListItemIcon, ListItemText,
   Menu, MenuItem, Typography,
 } from '@mui/material';
-import { Add, Check, SwapHoriz } from '@mui/icons-material';
+import { Add, Check, ExpandMore, LinkOff, ManageAccounts } from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
 import {
   activeDiscordAccount, guildListCache, guildizerLinkedAccounts, guildizerLoginUrl,
 } from '../../services/guildizerApi';
@@ -44,11 +45,14 @@ export function switchDiscordAccount(id) {
   window.location.reload();
 }
 
-// "Connected as @name · Switch / Add account". Renders nothing until we know who it is.
-export default function DiscordAccount({ me, dense = false }) {
+// Compact account chip: avatar, display name and @handle, one menu for switching,
+// adding another Discord account, managing connections and disconnecting.
+// Renders nothing until we know who it is.
+export default function DiscordAccount({ me, dense = false, onDisconnect = null, showManage = true }) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState(null);
   const [accounts, setAccounts] = useState([]);
+  const navigate = useNavigate();
   const inActivity = isDiscordActivity();
 
   useEffect(() => {
@@ -61,32 +65,40 @@ export default function DiscordAccount({ me, dense = false }) {
   }, [me?.id, inActivity]);
 
   if (!me?.id) return null;
-  const others = accounts.filter((a) => a.id !== String(me.id));
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flexWrap: 'wrap' }}>
-      <Avatar src={me.avatar_url || undefined} alt="" sx={{ width: dense ? 22 : 28, height: dense ? 22 : 28, fontSize: 12 }}>
-        {(me.username || '?').slice(0, 1).toUpperCase()}
+  const name = me.global_name || me.username || 'Discord account';
+  const size = dense ? 22 : 28;
+  const chip = (
+    <>
+      <Avatar src={me.avatar_url || undefined} alt="" sx={{ width: size, height: size, fontSize: 12 }}>
+        {(name || '?').slice(0, 1).toUpperCase()}
       </Avatar>
-      <Typography variant="body2" color="text.secondary" noWrap>
-        Connected as <b>{discordHandle(me)}</b>
-      </Typography>
-      {/* Inside Discord (Activity) the account is whoever runs Discord: nothing to switch here. */}
-      {!inActivity && (others.length > 0 ? (
-        <Button
-          size="small" variant="text" startIcon={<SwapHoriz fontSize="small" />}
-          onClick={(e) => setAnchor(e.currentTarget)}
-          aria-haspopup="menu" aria-expanded={anchor ? 'true' : undefined}
-          sx={{ textTransform: 'none', flexShrink: 0 }}
-        >
-          Switch account
-        </Button>
-      ) : (
-        <Button size="small" variant="text" onClick={() => setOpen(true)} sx={{ textTransform: 'none', flexShrink: 0 }}>
-          Not you? Add another account
-        </Button>
-      ))}
+      <Box sx={{ minWidth: 0, textAlign: 'left', lineHeight: 1.2 }}>
+        <Typography variant="body2" fontWeight={600} noWrap component="span" display="block">{name}</Typography>
+        <Typography variant="caption" color="text.secondary" noWrap component="span" display="block">
+          <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Connected as </Box>
+          {discordHandle(me)}
+        </Typography>
+      </Box>
+    </>
+  );
+  // Inside Discord (Activity) the account is whoever runs Discord: nothing to switch here.
+  if (inActivity) return <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>{chip}</Box>;
+
+  return (
+    <>
+      <Button
+        onClick={(e) => setAnchor(e.currentTarget)} color="inherit"
+        aria-haspopup="menu" aria-expanded={anchor ? 'true' : undefined} aria-label={`Discord account ${discordHandle(me)}`}
+        endIcon={<ExpandMore fontSize="small" sx={{ color: 'text.secondary' }} />}
+        sx={{
+          textTransform: 'none', gap: 1, px: 1, py: 0.5, minWidth: 0, maxWidth: '100%',
+          border: '1px solid', borderColor: 'divider', borderRadius: 2, justifyContent: 'flex-start',
+        }}
+      >
+        {chip}
+      </Button>
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-        {accounts.map((a) => {
+        {accounts.length > 1 && accounts.map((a) => {
           const current = a.id === String(me.id);
           return (
             <MenuItem key={a.id} selected={current} onClick={() => { setAnchor(null); if (!current) switchDiscordAccount(a.id); }}>
@@ -95,17 +107,30 @@ export default function DiscordAccount({ me, dense = false }) {
                   {(a.username || '?').slice(0, 1).toUpperCase()}
                 </Avatar>
               </ListItemIcon>
-              <ListItemText primary={discordHandle(a)} />
+              <ListItemText primary={a.global_name || discordHandle(a)} secondary={a.global_name ? discordHandle(a) : null} />
               {current && <Check fontSize="small" sx={{ ml: 1.5, color: 'success.main' }} />}
             </MenuItem>
           );
         })}
+        {accounts.length > 1 && <Divider />}
         <MenuItem onClick={() => { setAnchor(null); setOpen(true); }}>
           <ListItemIcon><Add fontSize="small" /></ListItemIcon>
-          <ListItemText primary="Add another Discord account" />
+          <ListItemText primary="Add another account" />
         </MenuItem>
+        {showManage && (
+          <MenuItem onClick={() => { setAnchor(null); navigate('/settings#discord'); }}>
+            <ListItemIcon><ManageAccounts fontSize="small" /></ListItemIcon>
+            <ListItemText primary="Manage connections" />
+          </MenuItem>
+        )}
+        {onDisconnect && (
+          <MenuItem onClick={() => { setAnchor(null); onDisconnect(); }} sx={{ color: 'text.secondary' }}>
+            <ListItemIcon><LinkOff fontSize="small" /></ListItemIcon>
+            <ListItemText primary="Disconnect Discord" />
+          </MenuItem>
+        )}
       </Menu>
       <SwitchAccountDialog open={open} onClose={() => setOpen(false)} me={me} />
-    </Box>
+    </>
   );
 }

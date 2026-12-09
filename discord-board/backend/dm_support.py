@@ -261,7 +261,9 @@ FAQ = [
     ("referral", r"\b(refer+al|refer|invite friends?|affiliate|earn)\b",
      "Share your referral link: 3 friends who sign up get you 7 days of Pro, 10 get you a "
      "month. Press **Referrals** on the menu to see your link here.", ("Referrals", lambda: app("/referrals"))),
-    ("add_bot", r"\b(add (the )?bot|invite (the )?bot|add (it|guildizer) to|join my server|how (do i|to) (add|install))\b",
+    ("add_bot", r"\b(add (the )?bot|invite (the )?bot|add (it|guildizer)( in(to)?| to| on)|join my server|"
+                r"how (do i|to|can i|can we|should i) (add|install|invite|get)|"
+                r"(add|invite|install) \w+ (in(to)?|to|on) (my|our|a) server)\b",
      "Press **Add to a server**, pick a server where you have Manage Server, and authorize. "
      "Then open the dashboard to set it up.", None),
     ("not_working", r"\b(not working|doesn'?t work|isn'?t working|broken|offline|not respond\w*|no response|"
@@ -541,6 +543,12 @@ def ai_reply(discord_id: int, chat_id: int, text: str, status: dict) -> tuple[st
     system = SYSTEM.format(contact=contact_url(), facts=facts_text(), who=who_text(status))
     result = ai.complete(system, prompt, max_tokens=220)
     if result is None or not result.text:
+        # No AI answer (provider down or not configured): a fixed answer still helps with
+        # the common questions instead of an error.
+        hit = match_faq(text)
+        if hit:
+            _key, answer, link = hit
+            return (answer + (f"\n{link[0]}: {link[1]}" if link else ""), "faq_fallback", None)
         return (f"I couldn't answer that just now. Try again in a minute, or reach our team: {contact_url()}",
                 "ai_error", None)
     reply = clean_reply(result.text)

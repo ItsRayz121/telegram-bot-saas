@@ -23,17 +23,27 @@ const SERIES_TITLE = { audit: 'Actions over time', warnings: 'Warnings issued ov
 
 // Each kind maps its payload to tiles + an optional list and chart. All numbers come
 // from the server over the whole server (not just the rows on screen).
+// The Members table's period switch (all / 30d / 7d / 1d) → the summary's window keys.
+const PERIOD_KEY = { all: 'all', '30d': '30d', '7d': '7d', '1d': '24h' };
+const PERIOD_TEXT = { all: 'all time', '30d': 'last 30 days', '7d': 'last 7 days', '1d': 'today' };
+
 const KINDS = {
   members: {
     ranged: false,
-    tiles: (d) => [
-      ['Total members', num(d.total), 'Everyone in the server'],
-      ['Active members', num(d.active['7d']), `Sent a message · 24h ${num(d.active['24h'])} · 7d ${num(d.active['7d'])} · 30d ${num(d.active['30d'])} · all time ${num(d.active.all)}`],
-      ['New members', num(d.new?.['7d']), `Joined · 24h ${num(d.new?.['24h'])} · 7d ${num(d.new?.['7d'])} · 30d ${num(d.new?.['30d'])}`],
-      ['Verified', num(d.verified)],
-      ['With a warning', num(d.with_warnings)],
-      ['With a wallet', num(d.with_wallet)],
-    ],
+    // Active and New follow the period picked above the table; the others are a count right now.
+    tiles: (d, period = '7d') => {
+      const k = PERIOD_KEY[period] || '7d';
+      const when = PERIOD_TEXT[period] || 'last 7 days';
+      const joined = k === 'all' ? d.total : d.new?.[k];
+      return [
+        ['Total members', num(d.total), 'Everyone in the server'],
+        ['Active members', num(d.active?.[k]), `Sent a message · ${when}`],
+        ['New members', num(joined), k === 'all' ? 'Joined · all time' : `Joined · ${when}`],
+        ['Verified', num(d.verified), 'Right now'],
+        ['With a warning', num(d.with_warnings), 'Right now'],
+        ['With a wallet', num(d.with_wallet), 'Right now'],
+      ];
+    },
     lists: (d) => [['Members by level', d.level_distribution.map((b) => `${b.label}: ${num(b.count)}`).join(' · ')]],
   },
   audit: {
@@ -74,7 +84,7 @@ const KINDS = {
 };
 
 /** Server-side summary strip for a Guildizer analytics sub-tab. Read-only. */
-export default function InsightsStrip({ guildId, kind }) {
+export default function InsightsStrip({ guildId, kind, period }) {
   const cfg = KINDS[kind];
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
@@ -95,7 +105,7 @@ export default function InsightsStrip({ guildId, kind }) {
   // A payload missing a field (older backend, partial data) shows the warning instead of crashing the whole page.
   let tiles; let lists; let series;
   try {
-    tiles = cfg.tiles(data);
+    tiles = cfg.tiles(data, period);
     lists = cfg.lists ? cfg.lists(data) : [];
     series = cfg.series ? cfg.series(data) : null;
   } catch {

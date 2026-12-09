@@ -40,7 +40,7 @@ export default function ContentTab({ guildId, channels = [] }) {
   if (loading) return <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}><CircularProgress /></Box>;
 
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={1.5}>
       {error && <Grid item xs={12}><Alert severity="warning" onClose={() => setError(null)}>{error}</Alert></Grid>}
 
       <Grid item xs={12}>

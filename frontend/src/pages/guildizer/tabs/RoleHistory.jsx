@@ -21,7 +21,6 @@ export default function RoleHistory({ guildId }) {
 
   return (
     <Box>
-      <Typography variant="subtitle2" fontWeight={600} mb={0.5}>Award history</Typography>
       {failed && <Typography variant="body2" color="error">Couldn&apos;t load history.</Typography>}
       {!rows && !failed && <CircularProgress size={18} />}
       {rows && rows.length === 0 && <Typography variant="body2" color="text.secondary">No role changes recorded yet.</Typography>}

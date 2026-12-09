@@ -33,8 +33,9 @@ test('Discord page: removed banner and connected account', async ({ page }) => {
   await setup(page);
   await page.goto('/guildizer');
   await expect(page.getByText('Guildizer was removed from 1 server.')).toBeVisible({ timeout: 20000 });
-  await expect(page.getByText('Connected as')).toBeVisible();
-  await page.getByRole('button', { name: /Add another account/ }).click();
+  await expect(page.getByRole('button', { name: /Discord account @rayz/ })).toBeVisible();
+  await page.getByRole('button', { name: /Discord account @rayz/ }).click();
+  await page.getByRole('menuitem', { name: /Add another account/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Not you?');
   await page.screenshot({ path: path.join(OUT, `discord-switch-${test.info().project.name}.png`) });
 });
@@ -106,9 +107,9 @@ test('Two linked Discord accounts: switch between them', async ({ page }) => {
     { id: '777', username: 'rayz_alt', avatar_url: null, current: false },
   ] }));
   await page.goto('/guildizer');
-  await page.getByRole('button', { name: /Switch account/ }).click({ timeout: 20000 });
+  await page.getByRole('button', { name: /Discord account @rayz/ }).click({ timeout: 20000 });
   await expect(page.getByRole('menu')).toContainText('@rayz_alt');
-  await expect(page.getByRole('menu')).toContainText('Add another Discord account');
+  await expect(page.getByRole('menu')).toContainText('Add another account');
   await page.screenshot({ path: path.join(OUT, `discord-accounts-${test.info().project.name}.png`) });
   const guildsReq = page.waitForRequest((req) => req.url().endsWith('/api/guilds') && req.headers()['x-guildizer-account'] === '777');
   await page.getByRole('menuitem', { name: /@rayz_alt/ }).click();

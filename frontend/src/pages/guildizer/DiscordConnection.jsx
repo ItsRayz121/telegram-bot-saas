@@ -55,7 +55,7 @@ export default function DiscordConnection() {
 
   return (
     <Box>
-      <DiscordAccount me={state.me} />
+      <DiscordAccount me={state.me} showManage={false} />
       <Box sx={{ display: 'flex', gap: 1, mt: 1.5, flexWrap: 'wrap' }}>
         <Button size="small" variant="outlined" onClick={() => navigate('/guildizer')}>Open Discord servers</Button>
         <Button size="small" variant="outlined" color="error" startIcon={<LinkOff />} onClick={() => setConfirm(true)}>

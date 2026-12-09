@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert, Avatar, Box, Button, InputAdornment, MenuItem, Pagination, Select, TextField,
+  Avatar, Box, Button, InputAdornment, MenuItem, Pagination, Select, TextField,
   ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
 import { EmojiEvents, Groups, PersonAdd, Bolt, Search, Save } from '@mui/icons-material';
 import DailyBars from '../charts/DailyBars';
 import { Kpi, DashPanel, ShareRow, dashCard, initial, pct } from '../charts/DashCards';
+import GuildizerCollapsibleCard from './GuildizerCollapsibleCard';
+import HelpTip from '../HelpTip';
 
 const PAGE = 10;
 const num = (n) => Number(n || 0).toLocaleString();
@@ -71,21 +73,29 @@ export default function ReferralDashboard({ data, xp, setXp, onSave, saving, sav
         <Kpi icon={<Bolt />} tone="#FAA61A" label="XP per referral" value={`${num(data.xp_per_referral)} XP`} hint="Current setting" />
       </Box>
 
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0,1fr))', xl: '3fr 4fr 5fr' } }}>
-        <Panel title="Referral rewards">
-          <Typography variant="caption" color="text.secondary" display="block" mb={1.5}>
-            The bot tracks which invite each member joined through. Members create their own tracked link with /invitelink.
+      {/* The one setting on this page: a single slim row, not a whole panel. */}
+      <Box sx={{ ...card, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '1 1 220px', minWidth: 0 }}>
+          <Typography fontWeight={600}>Referral reward</Typography>
+          <HelpTip title="Referral reward">
+            The bot tracks which invite each member joined through and gives the inviter this much XP, once per person.
+            Members make their own tracked link with /invitelink.
+          </HelpTip>
+        </Box>
+        <TextField type="number" size="small" label="XP per referral" value={xp} sx={{ width: 150 }}
+          error={xpInvalid} inputProps={{ min: 0, max: 1000, step: 1 }} onChange={(e) => setXp(e.target.value)} />
+        <Button variant="contained" size="small" startIcon={<Save />} disabled={saving || xpInvalid} onClick={onSave}>
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+        {(xpInvalid || saved || xpError) && (
+          <Typography variant="caption" sx={{ flexBasis: '100%' }}
+            color={xpInvalid || xpError ? 'error.main' : 'success.main'}>
+            {xpInvalid ? 'Enter a whole number from 0 to 1000.' : xpError || 'Saved.'}
           </Typography>
-          <TextField type="number" size="small" fullWidth label="XP per successful referral" value={xp}
-            error={xpInvalid} helperText={xpInvalid ? 'Enter a whole number from 0 to 1000.' : ' '}
-            inputProps={{ min: 0, max: 1000, step: 1 }} onChange={(e) => setXp(e.target.value)} />
-          <Button variant="contained" startIcon={<Save />} disabled={saving || xpInvalid} onClick={onSave} sx={{ mt: 0.5 }}>
-            {saving ? 'Saving…' : 'Save changes'}
-          </Button>
-          {saved && <Alert severity="success" sx={{ mt: 1.5 }}>Saved.</Alert>}
-          {xpError && <Alert severity="error" sx={{ mt: 1.5 }}>{xpError}</Alert>}
-        </Panel>
+        )}
+      </Box>
 
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0,1fr))' } }}>
         <Panel title="Top inviters" action={<Typography variant="caption" color="text.secondary">Total: {num(total)} joins</Typography>}>
           {leaders.length === 0 && <Typography variant="body2" color="text.secondary">No tracked invites yet.</Typography>}
           {leaders.slice(0, 10).map((r, i) => (
@@ -93,7 +103,7 @@ export default function ReferralDashboard({ data, xp, setXp, onSave, saving, sav
           ))}
         </Panel>
 
-        <Panel title="Referral activity · joins per day" action={(
+        <Panel title="Joins per day" action={(
           <ToggleButtonGroup size="small" exclusive value={range} onChange={(_, v) => v && setRange(v)} aria-label="Range">
             <ToggleButton value={7}>7D</ToggleButton><ToggleButton value={14}>14D</ToggleButton><ToggleButton value={30}>30D</ToggleButton>
           </ToggleButtonGroup>
@@ -105,12 +115,9 @@ export default function ReferralDashboard({ data, xp, setXp, onSave, saving, sav
         </Panel>
       </Box>
 
-      <Box sx={card}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mb: 1.5 }}>
-          <Box>
-            <Typography fontWeight={600}>Recent joins via invites</Typography>
-            <Typography variant="caption" color="text.secondary">The latest members to join and which invite brought them in.</Typography>
-          </Box>
+      <GuildizerCollapsibleCard id="gz.engagement.invites.recent_joins" title={`Recent joins via invites · ${num(total)}`}
+        help="The latest members to join and which invite brought them in." sx={{ mt: 0 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mb: 1.5 }}>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             <TextField size="small" placeholder="Search member or inviter…" value={q}
               onChange={(e) => { setQ(e.target.value); setPage(1); }}
@@ -154,7 +161,7 @@ export default function ReferralDashboard({ data, xp, setXp, onSave, saving, sav
           </Typography>
           {pages > 1 && <Pagination size="small" count={pages} page={cur} onChange={(_, p) => setPage(p)} />}
         </Box>
-      </Box>
+      </GuildizerCollapsibleCard>
     </Box>
   );
 }

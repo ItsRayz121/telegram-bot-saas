@@ -5,6 +5,7 @@ import {
   List, ListItem, ListItemText, Chip, CircularProgress, Alert, Button,
   IconButton, Tooltip,
 } from '@mui/material';
+import { WarningAmberRounded } from '@mui/icons-material';
 import {
   ArrowBack, Save, Schedule, Shield, People, Forum as ForumIcon,
   SmartToy, Bolt, Assessment, Settings as SettingsIcon, Refresh,
@@ -13,7 +14,7 @@ import guildizerApi, { linkAfterConnect } from '../../services/guildizerApi';
 import { isDiscordActivity } from '../../utils/discordActivity';
 import { GuildizerUiPrefsProvider } from '../../context/GuildizerUiPrefsContext';
 import GuildizerCollapsibleCard from '../../components/guildizer/GuildizerCollapsibleCard';
-import { useGuildPulse, BotStatusDot, RecentModeration } from '../../components/guildizer/GuildizerPulse';
+import { useGuildPulse, BotStatusDot } from '../../components/guildizer/GuildizerPulse';
 import { SaveBarContext } from './tabs/saveBar';
 import SettingsTab from './tabs/SettingsTab';
 import RoleHub from './tabs/RoleHub';
@@ -21,6 +22,7 @@ import RoleDirectory from './tabs/RoleDirectory';
 import CommandsTab from './tabs/CommandsTab';
 import ProtectionTab from './tabs/ProtectionTab';
 import BotAccessBanner from './BotAccessBanner';
+import useBotAccess from './useBotAccess';
 import SetupChecklist from './SetupChecklist';
 import AddGuildizerButton from './AddGuildizerButton';
 import LevelingTab from './tabs/LevelingTab';
@@ -35,7 +37,7 @@ import {
   WorkflowsSubtab, WebhooksSubtab, ThreadsSubtab,
 } from './tabs/AutomationSubtabs';
 import {
-  RaidsSubtab, InviteLinksSubtab, TicketsSubtab, StarboardSubtab, BoostsSubtab,
+  InviteLinksSubtab, TicketsSubtab, StarboardSubtab, BoostsSubtab,
   EventsSubtab,
 } from './tabs/EngagementSubtabs';
 import { KnowledgeBaseSubtab } from './tabs/AiSubtabs';
@@ -58,7 +60,8 @@ const CHANNEL_TYPES = { 0: 'Text', 2: 'Voice', 4: 'Category', 5: 'Announcement',
 const AREAS = [
   { label: 'Moderation', icon: Shield, subs: ['AutoMod', 'Behavior', 'Reports'] },
   { label: 'Members', icon: People, subs: ['Verification', 'Welcome', 'XP & Roles', 'Self-roles', 'Roles'] },
-  { label: 'Engagement', icon: ForumIcon, subs: ['Raids', 'Invite Links', 'Campaigns', 'Tickets', 'Starboard', 'Boosts', 'Events'] },
+  // Raids are a campaign type and live in Campaigns (as on Telegizer), not in their own subtab.
+  { label: 'Engagement', icon: ForumIcon, subs: ['Invite Links', 'Campaigns', 'Tickets', 'Starboard', 'Boosts', 'Events'] },
   { label: 'AI & Integrations', icon: SmartToy, subs: ['Knowledge Base', 'Escalation'] },
   // Telegizer Automation order is Scheduler · Auto Reply · Polls · Forwarding · Workflows · Webhooks;
   // the Discord-only "Threads" subtab trails so the shared subtabs keep Telegizer's order/positions.
@@ -104,6 +107,7 @@ function GuildizerServerDetailInner() {
   let tabName = searchParams.get('tab') || 'Moderation';
   let subName = searchParams.get('sub') || '';
   if (LEGACY_TABS[tabName]) [tabName, subName] = LEGACY_TABS[tabName];
+  if (tabName === 'Engagement' && subName === 'Raids') subName = 'Campaigns';
 
   const areaIdx = Math.max(0, AREAS.findIndex((a) => a.label === tabName));
   const area = AREAS[areaIdx];
@@ -191,6 +195,12 @@ function GuildizerServerDetailInner() {
 
   const guild = state.guild;
   const pulse = useGuildPulse(guildId, !!guild?.bot_present);
+  // Role order / missing permissions: a small chip in the header; the full explanation
+  // lives in Members › Roles, where it is fixed.
+  const { access: botAccess } = useBotAccess(guildId, !!guild?.bot_present);
+  const accessIssues = botAccess
+    ? (botAccess.roles_above?.count ? 1 : 0) + ((botAccess.missing_guild || []).length ? 1 : 0)
+    : 0;
   const channels = guild?.channels || [];
   const roles = guild?.roles || [];
 
@@ -313,10 +323,6 @@ function GuildizerServerDetailInner() {
       )}
 
       {guild?.bot_present && (
-        <Box sx={{ mt: 2 }}><BotAccessBanner guildId={guildId} /></Box>
-      )}
-
-      {guild?.bot_present && (
         <SetupChecklist guildId={guildId} onOpen={(tab, sub) => setSearchParams({ tab, sub }, { replace: true })} />
       )}
 
@@ -393,6 +399,19 @@ function GuildizerServerDetailInner() {
               {pulse?.online_count != null && ` (${pulse.online_count.toLocaleString()} online)`} ·{' '}
               {(guild.channels || []).filter((c) => c.type !== 4).length} channels ·{' '}
               {(guild.roles || []).filter((r) => r.name !== '@everyone').length} roles
+              {accessIssues > 0 && key !== 'Members/Roles' && (
+                <Tooltip describeChild title={botAccess.roles_above?.count
+                  ? 'Guildizer’s role sits below some of your roles, so it can’t act on those members. Open to fix.'
+                  : 'Guildizer is missing permissions it needs. Open to fix.'}>
+                  <Chip
+                    icon={<WarningAmberRounded sx={{ fontSize: 15 }} />}
+                    label={botAccess.roles_above?.count ? 'Fix role order' : 'Missing permissions'}
+                    size="small" color="warning" variant="outlined"
+                    onClick={() => setSearchParams({ tab: 'Members', sub: 'Roles' }, { replace: true })}
+                    sx={{ ml: 1, height: 20, fontSize: 11, verticalAlign: 'middle', '& .MuiChip-label': { px: 0.75 } }}
+                  />
+                </Tooltip>
+              )}
             </Typography>
 
             {/* Category pill nav (hand-rolled pills, Telegizer parity) */}
@@ -443,12 +462,9 @@ function GuildizerServerDetailInner() {
 
           {/* ── Tab content ── */}
           <Box sx={{ pt: 3, pb: 4 }}>
-            {area.label === 'Moderation' && (
-              <RecentModeration events={pulse?.recent}
-                onSeeAll={() => setSearchParams({ tab: 'Analytics', sub: 'Audit Log' })} />
-            )}
             {/* SETTINGS (server-level) */}
             {key === 'Settings/Overview' && <Overview guild={guild} onManageRole={() => setSearchParams({ tab: 'Members', sub: 'Roles' })} />}
+            {key === 'Members/Roles' && guild.bot_present && <BotAccessBanner guildId={guildId} />}
             {key === 'Members/Roles' && <RoleHub guildId={guildId} onNavigate={(sb) => setSearchParams({ tab: 'Members', sub: sb })} />}
             {key === 'Settings/Commands' && <CommandsTab guildId={guildId} />}
             {key === 'Settings/Team' && <TeamTab guildId={guildId} />}
@@ -466,7 +482,11 @@ function GuildizerServerDetailInner() {
             )}
 
             {/* MODERATION */}
-            {key === 'Moderation/AutoMod' && <ProtectionTab guildId={guildId} channels={channels} roles={roles} section="automod" />}
+            {key === 'Moderation/AutoMod' && (
+              <ProtectionTab guildId={guildId} channels={channels} roles={roles} section="automod"
+                recentModeration={pulse?.recent}
+                onSeeAuditLog={() => setSearchParams({ tab: 'Analytics', sub: 'Audit Log' })} />
+            )}
             {key === 'Moderation/Behavior' && <ProtectionTab guildId={guildId} channels={channels} section="behavior" onChannelCreated={addChannel} />}
             {key === 'Moderation/Reports' && <ProtectionTab guildId={guildId} channels={channels} section="reports" />}
 
@@ -477,7 +497,6 @@ function GuildizerServerDetailInner() {
             {key === 'Members/Self-roles' && <SelfRolesSubtab guildId={guildId} channels={channels} roles={roles} />}
 
             {/* ENGAGEMENT */}
-            {key === 'Engagement/Raids' && <RaidsSubtab guildId={guildId} channels={channels} />}
             {key === 'Engagement/Invite Links' && <InviteLinksSubtab guildId={guildId} />}
             {key === 'Engagement/Campaigns' && <GuildizerCampaignsEntry guildId={guildId} />}
             {key === 'Engagement/Tickets' && <TicketsSubtab guildId={guildId} channels={channels} roles={roles} />}
@@ -606,7 +625,7 @@ function BackupsCard({ guildId }) {
 function Overview({ guild, onManageRole }) {
   const channels = (guild.channels || []).filter((c) => c.type !== 4);
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={1.5}>
       <Grid item xs={12}>
         <GuildizerCollapsibleCard id="settings.overview.channels" title="Channels">
             {channels.length === 0 && <Typography variant="body2" color="text.secondary">No channels synced yet.</Typography>}

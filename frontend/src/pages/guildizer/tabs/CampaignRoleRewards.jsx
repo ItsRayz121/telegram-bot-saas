@@ -30,7 +30,6 @@ export default function CampaignRoleRewards({ guildId, safeRoles }) {
 
   return (
     <Box>
-      <Typography variant="subtitle2" fontWeight={600} mb={0.5}>Campaign reward roles</Typography>
       <Typography variant="body2" color="text.secondary" mb={1}>
         A member whose campaign submission is verified earns the role you pick — once, even for multi-task campaigns.
       </Typography>

@@ -52,7 +52,7 @@ export default function SettingsTab({ guildId, channels = [], roles = [] }) {
   if (!cfg) return <Alert severity="warning">{error || 'No settings.'}</Alert>;
 
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={1.5}>
       <Grid item xs={12}>
         <GuildizerCollapsibleCard id="members.welcome.welcome_message" status={!!cfg.welcome_enabled} title="Welcome message">
           <FormControlLabel

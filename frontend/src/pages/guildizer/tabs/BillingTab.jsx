@@ -50,7 +50,7 @@ export default function BillingTab({ guildId }) {
     : 'Free';
 
   return (
-    <Grid container spacing={2}>
+    <Grid container spacing={1.5}>
       <Grid item xs={12}>
         <GuildizerCollapsibleCard id="settings.billing.plan" title="Plan">
           <Typography variant="body2" color="text.secondary" mb={2}>

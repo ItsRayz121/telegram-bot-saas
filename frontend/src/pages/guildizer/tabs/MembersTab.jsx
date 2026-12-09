@@ -97,7 +97,7 @@ export default function MembersTab({ guildId }) {
 
   return (
     <Card variant="outlined"><CardContent>
-      <InsightsStrip guildId={guildId} kind="members" />
+      <InsightsStrip guildId={guildId} kind="members" period={period} />
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1} mb={1}>
         <Typography variant="h6" fontWeight={600}>Members ({total} tracked{matching !== total ? `, ${matching} shown` : ''})</Typography>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">

@@ -10,6 +10,7 @@ import RoleApplications from './RoleApplications';
 import ApprovalQueue from './ApprovalQueue';
 import RoleHistory from './RoleHistory';
 import CampaignRoleRewards from './CampaignRoleRewards';
+import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 
 // Members → Roles: "Option A — Compact Role Hub". One searchable list of the server's
 // real roles and HOW each one is given out. It reads the same settings the Welcome
@@ -133,34 +134,59 @@ export default function RoleHub({ guildId, onNavigate }) {
       {data.status === 'unavailable' && <Alert severity="warning" sx={{ mb: 1.5 }}>Member counts unavailable — Discord wouldn&apos;t list members.</Alert>}
 
       {rows.length === 0 && <Typography variant="body2" color="text.secondary">No roles match.</Typography>}
-      <Stack spacing={0.5}>
-        {rows.map((r) => (
-          <Stack key={r.id} direction="row" alignItems="center" spacing={1.25} onClick={() => setSel(r)} role="button" tabIndex={0}
-            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setSel(r)}
-            aria-label={`${r.name}, ${fmt(r.member_count)} members. Open details`}
-            sx={{ px: 1.25, py: 0.75, borderRadius: 1, border: '1px solid', borderColor: 'divider', cursor: 'pointer', '&:hover': { borderColor: 'primary.main' } }}>
-            <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: r.color || '#99aab5', flexShrink: 0 }} aria-hidden />
-            <Typography variant="body2" noWrap sx={{ flex: '1 1 140px', minWidth: 0 }}>{r.name}</Typography>
-            <Box sx={{ display: { xs: 'none', sm: 'block' }, flex: '2 1 200px' }}><WiredChips usage={r.usage} /></Box>
-            {!r.assignable && <Tooltip title={r.managed ? 'Integration role — managed by its app' : 'Carries moderation/management permissions — never auto-assigned'}><Lock fontSize="small" color="warning" /></Tooltip>}
-            <Typography variant="body2" fontWeight={600} sx={{ minWidth: 44, textAlign: 'right' }}>{fmt(r.member_count)}</Typography>
-          </Stack>
-        ))}
-      </Stack>
+      {/* Compact tiles: colour, name, member count, and how Guildizer hands it out. */}
+      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))' } }}>
+        {rows.map((r) => {
+          const u = r.usage;
+          const how = [
+            u.self_role_menus.length > 0 && 'Self-select',
+            u.auto_role && 'Auto on join',
+            u.level_rewards.length > 0 && `Level ${[...u.level_rewards].sort((x, y) => x - y).join(', ')}`,
+          ].filter(Boolean).join(' · ');
+          return (
+            <Box key={r.id} onClick={() => setSel(r)} role="button" tabIndex={0}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setSel(r)}
+              aria-label={`${r.name}, ${fmt(r.member_count)} members. Open details`}
+              sx={{
+                p: 1.25, borderRadius: 1.5, border: '1px solid', borderColor: 'divider', cursor: 'pointer', minWidth: 0,
+                borderLeft: '3px solid', borderLeftColor: r.color || '#99aab5',
+                '&:hover, &:focus-visible': { borderColor: 'primary.main', borderLeftColor: r.color || '#99aab5', outline: 'none' },
+              }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+                <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{r.name}</Typography>
+                {!r.assignable && (
+                  <Tooltip title={r.managed ? 'Integration role — managed by its app' : 'Carries moderation/management permissions — never auto-assigned'}>
+                    <Lock sx={{ fontSize: 15 }} color="warning" />
+                  </Tooltip>
+                )}
+              </Box>
+              <Typography variant="h6" fontWeight={600} lineHeight={1.3}>{fmt(r.member_count)}</Typography>
+              <Typography variant="caption" color={how ? 'primary.light' : 'text.disabled'} noWrap display="block">
+                {how || 'Not given by Guildizer'}
+              </Typography>
+            </Box>
+          );
+        })}
+      </Box>
 
-      <Box sx={{ mt: 3 }}>
+      {/* Everything below is secondary, so it starts folded. */}
+      <GuildizerCollapsibleCard id="members.roles.applications" title="Role applications"
+        help="Members apply for a role with /applyrole. Staff approve or reject here; approving gives the real Discord role." sx={{ mt: 2 }}>
         <RoleApplications guildId={guildId} safeRoles={(data.roles || []).filter((r) => r.assignable && !r.everyone)} />
-      </Box>
+      </GuildizerCollapsibleCard>
 
-      <Box sx={{ mt: 3 }}>
+      <GuildizerCollapsibleCard id="members.roles.staff_approval" title="Staff approval for level ranks">
         <ApprovalQueue guildId={guildId} kinds={['rank']} roleName={(id) => (data.roles.find((r) => r.id === id) || {}).name || id} />
-      </Box>
+      </GuildizerCollapsibleCard>
 
-      <Box sx={{ mt: 3 }}>
+      <GuildizerCollapsibleCard id="members.roles.campaign_rewards" title="Campaign reward roles">
         <CampaignRoleRewards guildId={guildId} safeRoles={(data.roles || []).filter((r) => r.assignable && !r.everyone)} />
-      </Box>
+      </GuildizerCollapsibleCard>
 
-      <Box sx={{ mt: 3 }}><RoleHistory guildId={guildId} /></Box>
+      <GuildizerCollapsibleCard id="members.roles.award_history" title="Award history"
+        help="Who received which role and where it came from. Roles changed directly in Discord show as “Changed in Discord”.">
+        <RoleHistory guildId={guildId} />
+      </GuildizerCollapsibleCard>
 
       <Dialog open={!!sel} onClose={() => setSel(null)} fullWidth maxWidth="xs">
         {sel && (
