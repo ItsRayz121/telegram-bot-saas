@@ -267,7 +267,10 @@ def test_support_chat_falls_back_to_a_fixed_answer_when_ai_fails(monkeypatch):
     ch = dm(LINKED, "How can i add guildizer into my server")
     assert "Add to a server" in ch.sent[0].content
     ch = dm(LINKED, "write me a poem")                                      # nothing fixed fits
-    assert "couldn't answer that just now" in ch.sent[0].content
+    import dm_support
+    stems = [r.split("{contact}")[0] for r in dm_support.AI_FAILURE_REPLIES]
+    assert any(ch.sent[0].content.startswith(stem) for stem in stems)
+    assert len(set(stems)) >= 3                                             # varied wording
     sources = [s for d, s in log(LINKED) if d == "out"]
     assert "faq_fallback" in sources and "ai_error" in sources
 

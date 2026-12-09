@@ -14,11 +14,10 @@ import {
   Delete, Code,
 } from '@mui/icons-material';
 import guildizerApi, {
-  guildizerLoginUrl, guildizerNotifications, guildListCache, linkAfterConnect, guildizerUnlinkAccount,
+  guildizerLoginUrl, guildizerNotifications, guildListCache, linkAfterConnect,
 } from '../../services/guildizerApi';
 import { ConnectWizard } from './GuildizerBots';
 import AddGuildizerButton from './AddGuildizerButton';
-import DiscordAccount from './DiscordAccount';
 import NotificationBell from '../../components/NotificationBell';
 import AnnouncementBanner from '../../components/AnnouncementBanner';
 import PushNudge from '../../components/PushNudge';
@@ -74,10 +73,8 @@ export default function GuildizerServers() {
   const [botsEntitled, setBotsEntitled] = useState(false);
   const [error, setError] = useState(OAUTH_ERRORS[params.get('error')] || null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [me, setMe] = useState(null);
   const [redeemOpen, setRedeemOpen] = useState(false);
   const [addBotOpen, setAddBotOpen] = useState(false);
-  const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [botSearch, setBotSearch] = useState('');
 
   // Custom (white-label) bots are best-effort: a failure here must never block the
@@ -116,7 +113,6 @@ export default function GuildizerServers() {
           guildListCache.save(guilds);
           setState({ loading: false, connected: true, guilds, inviteUrl: data?.invite_url || null, fullAccess: data?.full_access_invite !== false });
           setIsAdmin(!!me.is_admin);
-          setMe(me);
         }
         await botsDone;
       } catch (e) {
@@ -228,7 +224,6 @@ export default function GuildizerServers() {
       {/* Secondary controls row — only meaningful once connected (all auth-gated). */}
       {state.connected && (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-          <Box sx={{ mr: 'auto', minWidth: 0 }}><DiscordAccount me={me} onDisconnect={() => setDisconnectOpen(true)} /></Box>
           {isAdmin && (
             <Button size="small" variant="outlined" startIcon={<AdminPanelSettings />} onClick={() => navigate('/guildizer/admin')}>
               Admin
@@ -278,25 +273,6 @@ export default function GuildizerServers() {
         onConnected={() => { setAddBotOpen(false); loadBots(); }}
       />
       <RedeemDialog open={redeemOpen} onClose={() => setRedeemOpen(false)} />
-      <Dialog open={disconnectOpen} onClose={() => setDisconnectOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>Disconnect Discord?</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="text.secondary">
-            Your servers and their settings stay as they are, and the bot keeps running.
-            You'll just need to press Connect Discord to manage them again.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDisconnectOpen(false)}>Cancel</Button>
-          <Button color="error" onClick={async () => {
-            try { await guildizerUnlinkAccount(); } catch { /* still show signed-out state */ }
-            setDisconnectOpen(false);
-            setState({ loading: false, connected: false, guilds: [], inviteUrl: null });
-          }}>
-            Disconnect
-          </Button>
-        </DialogActions>
-      </Dialog>
     </Container>
   );
 }

@@ -453,6 +453,11 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _log.exception("[OfficialBot] engagement deep-link failed")
         return
 
+    # ── Handle ?start=login_<token>: "Continue with Telegram" on the website ──
+    if args and args[0].startswith("login_"):
+        await _handle_web_login_start(update, args[0][len("login_"):])
+        return
+
     # ── Handle ?start=connect_<code> deep-link ────────────────────────────────
     if args and args[0].startswith("connect_"):
         code = args[0][len("connect_"):]
@@ -547,6 +552,54 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode=ParseMode.MARKDOWN,
         reply_markup=keyboard,
     )
+
+
+_WEB_LOGIN_EXPIRED = ("This sign-in link has expired or was already used.\n\n"
+                      "Go back to the website and press Continue with Telegram again.")
+
+
+async def _handle_web_login_start(update, token):
+    """/start login_<token>: ask before signing a browser in. Nothing is approved
+    until the person taps Yes, so a forwarded link can't sign anyone in by itself."""
+    from .routes.telegram_signin import load_request
+    state = load_request(token)
+    if not state or state.get("st") != "pending":
+        await update.message.reply_text(_WEB_LOGIN_EXPIRED)
+        return
+    browser = state.get("ua") or "a browser"
+    await update.message.reply_text(
+        "Sign in to Telegizer on the website?\n\n"
+        f"Requested from: {browser}\n\n"
+        "Only tap Yes if you just pressed \"Continue with Telegram\" yourself. "
+        "If someone sent you this link, tap No: it would sign them in to your account.",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("Yes, sign me in", callback_data=f"tglogin:yes:{token}"),
+            InlineKeyboardButton("No", callback_data=f"tglogin:no:{token}"),
+        ]]),
+    )
+
+
+async def on_web_login_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    parts = (q.data or "").split(":", 2)
+    if len(parts) != 3 or update.effective_chat is None or update.effective_chat.type != ChatType.PRIVATE:
+        await q.answer()
+        return
+    _, choice, token = parts
+    from .routes.telegram_signin import approve_request, deny_request
+    if choice == "yes":
+        ok = approve_request(token, q.from_user)
+        text = ("Done. Go back to the website: you're being signed in."
+                if ok else _WEB_LOGIN_EXPIRED)
+    else:
+        ok = deny_request(token)
+        text = "Cancelled. Nobody was signed in." if ok else _WEB_LOGIN_EXPIRED
+    _log.info("[OfficialBot] web login %s tg_user=%s ok=%s", choice, q.from_user.id, ok)
+    await q.answer()
+    try:
+        await q.edit_message_text(text)
+    except Exception:  # noqa: BLE001 - message too old to edit: send instead
+        await context.bot.send_message(chat_id=update.effective_chat.id, text=text)
 
 
 async def _handle_account_connect(update, context, user, flask_app, frontend, bot_un, code):
@@ -7149,6 +7202,7 @@ class OfficialBotRunner:
         a.add_handler(CallbackQueryHandler(on_assistant_pick, pattern=r"^assist_"))
         a.add_handler(CallbackQueryHandler(on_bot_guard_action, pattern=r"^botguard:"))
         a.add_handler(CallbackQueryHandler(on_group_invite_action, pattern=r"^gti:"))
+        a.add_handler(CallbackQueryHandler(on_web_login_action, pattern=r"^tglogin:"))
         a.add_handler(CallbackQueryHandler(callback_handler))
         # Bot's own membership changes (added/removed from groups)
         a.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))

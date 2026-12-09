@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'react-toastify';
 import {
-  Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography,
+  Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography,
 } from '@mui/material';
 import { Forum, LinkOff } from '@mui/icons-material';
-import guildizerApi, { guildizerLoginUrl, guildizerUnlinkAccount } from '../../services/guildizerApi';
+import guildizerApi, {
+  activeDiscordAccount, guildListCache, guildizerLinkedAccounts, guildizerLoginUrl, guildizerMakePrimary, guildizerUnlinkAccount,
+} from '../../services/guildizerApi';
 import DiscordAccount from './DiscordAccount';
+import AccountGroups from '../../components/AccountGroups';
 
 // Discord row of Settings > Connections: Connect / Switch / Disconnect, same as Telegram.
 export default function DiscordConnection() {
@@ -13,6 +17,7 @@ export default function DiscordConnection() {
   const [state, setState] = useState({ loading: true, me: null, error: false });
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [accounts, setAccounts] = useState([]);
 
   useEffect(() => {
     let alive = true;
@@ -24,6 +29,16 @@ export default function DiscordConnection() {
       .catch((e) => { if (alive) setState({ loading: false, me: null, error: e?.response?.status !== 401 }); });
     return () => { alive = false; };
   }, []);
+
+  // Every Discord account on this Telegizer account, with the servers each one manages.
+  useEffect(() => {
+    if (!state.me?.id) return undefined;
+    let alive = true;
+    guildizerLinkedAccounts()
+      .then(({ data }) => { if (alive) setAccounts(Array.isArray(data?.accounts) ? data.accounts : []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [state.me?.id]);
 
   if (state.loading) return <CircularProgress size={20} />;
 
@@ -42,6 +57,19 @@ export default function DiscordConnection() {
     );
   }
 
+  const makePrimary = async (id) => {
+    setBusy(true);
+    try {
+      await guildizerMakePrimary(id);
+      activeDiscordAccount.set('');          // follow the primary instead of this browser's pick
+      guildListCache.clear();
+      window.location.reload();
+    } catch {
+      setBusy(false);
+      toast.error("Couldn't change the primary Discord account. Try again.");
+    }
+  };
+
   const disconnect = async () => {
     setBusy(true);
     try { await guildizerUnlinkAccount(); } catch { /* still show signed-out */ }
@@ -56,6 +84,27 @@ export default function DiscordConnection() {
   return (
     <Box>
       <DiscordAccount me={state.me} showManage={false} />
+      {accounts.length > 0 && (
+        <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.5 }}>
+          {accounts.map((a) => (
+            <Box component="li" key={a.id}
+              sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, py: 0.75, borderBottom: 1, borderColor: 'divider' }}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography variant="body2" fontWeight={500} noWrap>
+                  {a.global_name || a.username}
+                  {a.username && <Typography component="span" variant="body2" color="text.secondary"> @{a.username}</Typography>}
+                </Typography>
+                <AccountGroups items={a.servers || []} noun="server" emptyText="No servers with Guildizer yet" />
+              </Box>
+              {a.current
+                ? <Chip size="small" color="primary" label="Primary" title="The account the Discord dashboard opens with" />
+                : accounts.length > 1 && (
+                  <Button size="small" disabled={busy} onClick={() => makePrimary(a.id)}>Make primary</Button>
+                )}
+            </Box>
+          ))}
+        </Box>
+      )}
       <Box sx={{ display: 'flex', gap: 1, mt: 1.5, flexWrap: 'wrap' }}>
         <Button size="small" variant="outlined" onClick={() => navigate('/guildizer')}>Open Discord servers</Button>
         <Button size="small" variant="outlined" color="error" startIcon={<LinkOff />} onClick={() => setConfirm(true)}>

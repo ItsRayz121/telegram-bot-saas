@@ -73,13 +73,14 @@ async function setup(page) {
 
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, `gz-layout-${name}-${test.info().project.name}.png`), fullPage: true });
 
-test('header chip instead of the banner; no Raids; latest moderation below protection activity', async ({ page }) => {
+test('header chip instead of the banner; no Raids; no separate Latest moderation card', async ({ page }) => {
   await setup(page);
   await page.goto('/guildizer/servers/101');
   const chip = page.getByRole('button', { name: 'Fix role order' });
   await expect(chip).toBeVisible({ timeout: 20000 });
   await expect(page.getByText('Guildizer’s role is below 6 of your roles')).toHaveCount(0);
-  await expect(page.getByText('Latest moderation · 2')).toBeVisible();
+  await expect(page.getByText(/Latest moderation · /)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Protection activity/ })).toBeVisible();
   await shot(page, 'automod');
   await page.getByText('Engagement', { exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Raids' })).toHaveCount(0);

@@ -162,6 +162,9 @@ def test_second_discord_account_is_added_and_switchable(app):
     accounts = fresh.get("/auth/telegizer/accounts", headers={"X-Telegizer-Token": "tg-ana"}).get_json()
     assert [a["id"] for a in accounts["accounts"]] == [str(BOB), str(ANA)] and accounts["multi"] is True
     assert accounts["accounts"][0]["current"] is True
+    # Each account lists the Guildizer servers it manages ("who added what").
+    assert [g["name"] for g in accounts["accounts"][0]["servers"]] == ["Bob's"]
+    assert [g["name"] for g in accounts["accounts"][1]["servers"]] == ["Ana's"]
     # Someone else's Discord account can't be picked with the header.
     other = fresh.get("/auth/me", headers={"X-Telegizer-Token": "tg-bob", "X-Guildizer-Account": str(ANA)})
     assert other.status_code == 401
@@ -315,3 +318,23 @@ def test_revoked_in_discord_removes_access(app, monkeypatch):
         assert db.query(UserGuild).filter_by(user_id=ANA).count() == 0
     finally:
         db.close()
+
+
+def test_make_primary_changes_the_default_account(app):
+    c = app.test_client()
+    _cookie(c, BOB)
+    assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+    h = {"X-Telegizer-Token": "tg-ana"}
+    fresh = app.test_client()
+    assert fresh.get("/auth/me", headers=h).get_json()["id"] == str(BOB)      # newest link
+    assert fresh.post("/auth/telegizer/primary", json={"id": str(ANA)}, headers=h).status_code == 200
+    assert app.test_client().get("/auth/me", headers=h).get_json()["id"] == str(ANA)
+    # Only an account linked to this Telegizer login can be made primary.
+    assert fresh.post("/auth/telegizer/primary", json={"id": "999"}, headers=h).status_code == 404
+    assert fresh.post("/auth/telegizer/primary", json={"id": str(ANA)},
+                      headers={"X-Telegizer-Token": "tg-bob"}).status_code == 404
+    # restore: Bob back on his own
+    _cookie(c, BOB)
+    c.post("/auth/telegizer/unlink", headers={"X-Telegizer-Token": "tg-ana", "X-Guildizer-Account": str(BOB)})
+    _cookie(c, ANA)
+    c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"})

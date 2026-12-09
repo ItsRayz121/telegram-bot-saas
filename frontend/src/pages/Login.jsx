@@ -4,10 +4,11 @@ import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-d
 import AuthShell, { LegalLinks } from '../components/auth/AuthShell';
 import {
   PasswordField, FormError, SubmitButton, SwitchLine,
-  OrDivider, MethodButton, TermsNote, BackToOptions, StepFade,
+  MethodButton, TermsNote, BackToOptions, StepFade,
 } from '../components/auth/AuthFields';
 import GoogleButton from '../components/auth/GoogleButton';
 import DiscordButton, { useDiscordSignInAvailable } from '../components/auth/DiscordButton';
+import TelegramButton, { useTelegramSignInAvailable } from '../components/auth/TelegramButton';
 import TwoFactorStep from '../components/auth/TwoFactorStep';
 import useGoogleSignIn from '../components/auth/useGoogleSignIn';
 import { completeSignIn } from '../components/auth/session';
@@ -37,6 +38,8 @@ export default function Login() {
   const [googleOk, setGoogleOk] = useState(null); // null = still checking
   const google = useGoogleSignIn();
   const discordOk = useDiscordSignInAvailable();
+  const telegramOk = useTelegramSignInAvailable();
+  const [telegramError, setTelegramError] = useState('');
   // Landing straight on ?method=email: still find out whether to offer "All sign-in options".
   useEffect(() => {
     let alive = true;
@@ -52,7 +55,7 @@ export default function Login() {
   const [pendingToken, setPendingToken] = useState('');
 
   // Straight to the email form only when neither one-click method is available.
-  const emailStep = params.get('method') === 'email' || (googleOk === false && discordOk === false);
+  const emailStep = params.get('method') === 'email' || (googleOk === false && discordOk === false && telegramOk === false);
   const discordError = DISCORD_ERRORS[params.get('error')] || (params.get('error') ? DISCORD_ERRORS.default : '');
   const toEmail = () => setParams({ method: 'email' });
   const toOptions = () => { setError(''); setParams({}); };
@@ -102,13 +105,13 @@ export default function Login() {
     return (
       <AuthShell title="Sign in to Telegizer" subtitle="Welcome back. Choose how you'd like to sign in." footer={<LegalLinks />}>
         <StepFade stepKey="options">
-          <FormError message={google.error || discordError} attempt={google.attempt} />
+          <FormError message={google.error || telegramError || discordError} attempt={google.attempt} />
           <Box sx={{ display: 'grid', gap: 1.25 }}>
             <GoogleButton text="continue_with" onCredential={google.onCredential} onAvailability={setGoogleOk} busy={google.busy} />
             <DiscordButton available={discordOk} />
+            <TelegramButton available={telegramOk} onPending2fa={setPendingToken} onError={setTelegramError} />
+            <MethodButton onClick={toEmail}>Continue with email</MethodButton>
           </Box>
-          <OrDivider />
-          <MethodButton onClick={toEmail}>Continue with email</MethodButton>
           <TermsNote />
           {switchLine}
         </StepFade>
@@ -119,10 +122,10 @@ export default function Login() {
   const emailInvalid = emailTouched && form.email !== '' && !EMAIL_RE.test(form.email);
   return (
     <AuthShell
-      title={googleOk || discordOk ? 'Sign in with email' : 'Welcome back'}
+      title={googleOk || discordOk || telegramOk ? 'Sign in with email' : 'Welcome back'}
       subtitle="Enter the email and password for your Telegizer account."
       footer={<LegalLinks />}
-      above={googleOk || discordOk ? <BackToOptions onClick={toOptions} /> : null}
+      above={googleOk || discordOk || telegramOk ? <BackToOptions onClick={toOptions} /> : null}
     >
       <StepFade stepKey="email">
         <FormError message={error} attempt={attempt} />

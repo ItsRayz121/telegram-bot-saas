@@ -18,7 +18,6 @@ import { useGuildPulse, BotStatusDot } from '../../components/guildizer/Guildize
 import { SaveBarContext } from './tabs/saveBar';
 import SettingsTab from './tabs/SettingsTab';
 import RoleHub from './tabs/RoleHub';
-import RoleDirectory from './tabs/RoleDirectory';
 import CommandsTab from './tabs/CommandsTab';
 import ProtectionTab from './tabs/ProtectionTab';
 import BotAccessBanner from './BotAccessBanner';
@@ -463,7 +462,7 @@ function GuildizerServerDetailInner() {
           {/* ── Tab content ── */}
           <Box sx={{ pt: 3, pb: 4 }}>
             {/* SETTINGS (server-level) */}
-            {key === 'Settings/Overview' && <Overview guild={guild} onManageRole={() => setSearchParams({ tab: 'Members', sub: 'Roles' })} />}
+            {key === 'Settings/Overview' && <Overview guild={guild} />}
             {key === 'Members/Roles' && guild.bot_present && <BotAccessBanner guildId={guildId} />}
             {key === 'Members/Roles' && <RoleHub guildId={guildId} onNavigate={(sb) => setSearchParams({ tab: 'Members', sub: sb })} />}
             {key === 'Settings/Commands' && <CommandsTab guildId={guildId} />}
@@ -622,7 +621,7 @@ function BackupsCard({ guildId }) {
   );
 }
 
-function Overview({ guild, onManageRole }) {
+function Overview({ guild }) {
   const channels = (guild.channels || []).filter((c) => c.type !== 4);
   return (
     <Grid container spacing={1.5}>
@@ -636,11 +635,6 @@ function Overview({ guild, onManageRole }) {
                 </ListItem>
               ))}
             </List>
-        </GuildizerCollapsibleCard>
-      </Grid>
-      <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="settings.overview.roles" title="Roles">
-            <RoleDirectory guildId={guild.id} onManage={onManageRole} />
         </GuildizerCollapsibleCard>
       </Grid>
       <Grid item xs={12}>

@@ -4723,6 +4723,53 @@ git push origin main
 - Fallback answer and the new add-bot wording: `discord-board/backend/tests/test_dm_support.py`.
 - Layout in a real browser (desktop + phone): `frontend/e2e/discord-dashboard-layout.spec.js`.
 
+## `(this commit)` — Continue with Telegram, sign-in & connections in Settings, Discord de-duplication
+**Date:** 2026-12-09 · **Risk:** medium · **Touches:** auth (new website sign-in method), official bot `/start` hot path, Discord DM support replies
+
+### What changed
+- **Continue with Telegram** on sign-in and sign-up. `POST /api/auth/telegram/start` stores a 10-minute request
+  in Redis (`tglogin:<token>`); the official bot's `/start login_<token>` asks "Sign in to Telegizer on the
+  website?" (shows the browser) and only a tap on **Yes** approves it. The page polls `/api/auth/telegram/poll`
+  with a secret that never leaves the browser; the request is single use. New Telegram users get an account
+  the same way other sign-ups do (registration flag, IP/device limits, Terms, trial). 2FA still applies.
+- The "or" divider is gone from sign-in and sign-up: all methods in one stack.
+- **Settings › Sign-in & connections**: sign-in methods row; linked Telegram accounts moved inside it, each
+  listing the groups it added (from the `bot_added` events); each Discord account lists its Guildizer servers;
+  **Make primary** (`POST /auth/telegizer/primary` on Guildizer) re-dates that link so every device opens it.
+- Discord page: the account chip ("Connected as") is only in Settings now. "Latest moderation" is a short list
+  inside Protection activity, not its own card. Duplicates removed: Leveling's Leaderboard card (now a
+  "Leaderboard" link to Analytics) and Settings › Overview's Roles card (lives in Members › Roles). The invite
+  chart is renamed "Invite joins per day".
+- Bot DM support: five different wordings when the AI gives no answer and no fixed answer fits.
+- Railway (not in git): `GUILDIZER_BRIDGE_SECRET` set on telegram-bot-saas, Discord Board and Discord Bot
+  (Discord sign-in now on); the Discord Bot worker uses `GUILDIZER_AI_PROVIDER=openai` with the working
+  OpenAI key (gpt-4o-mini), because its OpenRouter and old OpenAI keys were rejected.
+
+### To revert
+​```bash
+git revert <this commit>
+git push origin main
+​```
+
+### What revert restores, and what it does NOT
+- ✅ The Telegram button, `/start login_` handling, the new endpoints and the Settings layout go away.
+- ⚠️ Accounts already created with Continue with Telegram stay (auth_provider `telegram`); they can still use
+  the Mini App. Primary changes stay (they only moved `telegizer_linked_at`). Messages the bot sent stay.
+- ⚠️ The Railway variables are not touched by a revert. To turn Discord sign-in off use its switch below.
+
+### Kill switch (if any)
+- Admin flag **`telegram_signin_enabled`** off: the button disappears and start/poll refuse (~30 s, no deploy).
+  Old bot links then answer "expired".
+- Discord sign-in: admin flag `discord_signin_enabled` (existing).
+- DM support AI: `GUILDIZER_SUPPORT_AI_ENABLED=0` on the Discord Bot service (existing).
+
+### Safety properties (verified, not assumed)
+- Pending until Yes, wrong secret gets nothing, single use, "No" blocks it, Terms needed for a new account,
+  linked accounts found, kill switch: `backend/tests/test_telegram_signin.py`.
+- Groups per Telegram account: `backend/tests/test_linked_account_groups.py`; servers per Discord account and
+  primary only for your own linked accounts: `discord-board/backend/tests/test_account_link.py`.
+- Real browser, desktop + phone: `frontend/e2e/discord-connections.spec.js`, `discord-dashboard-layout.spec.js`.
+
 ## Template — copy this for the next change
 
 ```markdown

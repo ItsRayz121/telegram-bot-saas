@@ -121,6 +121,9 @@ export const activeDiscordAccount = {
 // The Discord accounts linked to this Telegizer login: [{id, username, avatar_url, current}].
 export const guildizerLinkedAccounts = () => guildizerApi.get('/auth/telegizer/accounts');
 
+// Make one linked Discord account the default on every device (it becomes the newest link).
+export const guildizerMakePrimary = (id) => guildizerApi.post('/auth/telegizer/primary', { id: String(id) });
+
 // Tie the signed-in Discord account to the signed-in Telegizer account, so the
 // Telegizer login alone brings the Discord servers back (any browser, after logout
 // or clearing cookies). Called right after a fresh "Connect Discord".

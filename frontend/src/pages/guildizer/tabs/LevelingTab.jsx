@@ -1,12 +1,13 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
   Box, Grid, Typography, Switch, FormControlLabel, TextField,
-  MenuItem, Button, List, ListItem, ListItemText, Chip, CircularProgress, Alert,
+  MenuItem, Button, Chip, CircularProgress, Alert,
   Snackbar, Stack, IconButton,
 } from '@mui/material';
 import { Add, Delete } from '@mui/icons-material';
 import { MessagePreview, PreviewPanel } from '../../../components/preview/MessagePreview';
 import { toast } from 'react-toastify';
+import { useSearchParams } from 'react-router-dom';
 import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import { useSaveBar } from './saveBar';
@@ -27,7 +28,6 @@ const VOICE_TYPE = 2;
 export default function LevelingTab({ guildId, channels = [], roles = [] }) {
   const [cfg, setCfg] = useState(null);
   const [orig, setOrig] = useState(null);
-  const [board, setBoard] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -42,6 +42,7 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
   const assignableRoles = roles.filter((r) => !r.managed && r.name !== '@everyone');
   const allRoles = [...assignableRoles, ...extraRoles.filter((x) => !assignableRoles.some((r) => r.id === x.id))];
   const rewardRoles = safeIds ? allRoles.filter((r) => safeIds.has(r.id) || extraRoles.some((x) => x.id === r.id)) : allRoles;
+  const [, setParams] = useSearchParams();
   const roleName = (id) => allRoles.find((r) => r.id === id)?.name || id;
 
   useEffect(() => {
@@ -52,10 +53,8 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
   }, [guildId]);
 
   useEffect(() => {
-    Promise.all([
-      guildizerApi.get(`/api/guilds/${guildId}/leveling`),
-      guildizerApi.get(`/api/guilds/${guildId}/leaderboard?limit=10`).catch(() => ({ data: { leaderboard: [] } })),
-    ]).then(([s, b]) => { setCfg(s.data); setOrig(JSON.stringify(s.data)); setBoard(b.data.leaderboard || []); })
+    guildizerApi.get(`/api/guilds/${guildId}/leveling`)
+      .then((s) => { setCfg(s.data); setOrig(JSON.stringify(s.data)); })
       .catch(() => setError('Failed to load leveling.'))
       .finally(() => setLoading(false));
   }, [guildId]);
@@ -83,12 +82,6 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
 
   const l2 = cfg.leveling2 || {};
   const rewards = l2.role_rewards || [];
-  // "next rank in N XP" from the saved milestone ladder (level N needs (N - 1) x 100 XP).
-  const nextRank = (m) => {
-    const next = [...rewards].filter((r) => r.role_id && Number(r.level) > Number(m.level)).sort((a, b) => a.level - b.level)[0];
-    if (!next) return rewards.length ? 'Top rank reached' : undefined;
-    return `${Math.max(0, (Number(next.level) - 1) * 100 - Number(m.xp || 0))} XP to ${roleName(next.role_id)} (level ${next.level})`;
-  };
   const numL2 = (label, key, max = 1000) => (
     <TextField type="number" size="small" margin="dense" fullWidth label={label}
       value={l2[key] ?? 0} inputProps={{ min: 0, max }} onChange={(e) => setL2({ [key]: Number(e.target.value) })} />
@@ -97,7 +90,8 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
   return (
     <Grid container spacing={1.5}>
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="members.leveling.xp_level_system" status={!!cfg.levels_enabled} title="XP & level system">
+        <GuildizerCollapsibleCard id="members.leveling.xp_level_system" status={!!cfg.levels_enabled} title="XP & level system"
+          action={<Button size="small" onClick={() => setParams({ tab: 'Analytics', sub: 'Leaderboard' })}>Leaderboard</Button>}>
           <FormControlLabel control={<Switch checked={cfg.levels_enabled} onChange={(e) => set({ levels_enabled: e.target.checked })} />} label="Award XP for chatting (100 XP per level)" />
           <TextField type="number" size="small" margin="dense" fullWidth label="XP per message"
             value={cfg.xp_per_message} inputProps={{ min: 0, max: 1000 }} onChange={(e) => set({ xp_per_message: Number(e.target.value) })} />
@@ -338,21 +332,6 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
         </GuildizerCollapsibleCard>
       </Grid>
 
-      <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="gz.leveling.leaderboard" title="Leaderboard">
-          {board.length === 0 && <Typography variant="body2" color="text.secondary">No XP earned yet.</Typography>}
-          <List dense>
-            {board.map((m) => (
-              <ListItem key={m.user_id} disableGutters secondaryAction={<Typography variant="caption" color="text.secondary">{m.xp} XP</Typography>}>
-                <Typography variant="body2" fontWeight={600} color="primary.main" sx={{ width: 34 }}>#{m.rank}</Typography>
-                <ListItemText primary={m.username || m.user_id} primaryTypographyProps={{ noWrap: true }}
-                  secondary={nextRank(m)} />
-                <Chip size="small" label={`Lvl ${m.level}`} sx={{ mr: 1 }} />
-              </ListItem>
-            ))}
-          </List>
-        </GuildizerCollapsibleCard>
-      </Grid>
 
       <Grid item xs={12}>
         <GuildizerCommandCard

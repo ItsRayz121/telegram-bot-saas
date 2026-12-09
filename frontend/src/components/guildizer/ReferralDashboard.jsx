@@ -103,7 +103,7 @@ export default function ReferralDashboard({ data, xp, setXp, onSave, saving, sav
           ))}
         </Panel>
 
-        <Panel title="Joins per day" action={(
+        <Panel title="Invite joins per day" action={(
           <ToggleButtonGroup size="small" exclusive value={range} onChange={(_, v) => v && setRange(v)} aria-label="Range">
             <ToggleButton value={7}>7D</ToggleButton><ToggleButton value={14}>14D</ToggleButton><ToggleButton value={30}>30D</ToggleButton>
           </ToggleButtonGroup>

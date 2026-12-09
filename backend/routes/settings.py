@@ -1893,7 +1893,38 @@ def list_telegram_accounts():
             "is_primary": True,
             "linked_at": user.telegram_connected_at.isoformat() if user.telegram_connected_at else None,
         }]
-    return jsonify({"accounts": legacy + [a.to_dict() for a in accounts]})
+    rows = legacy + [a.to_dict() for a in accounts]
+    groups_by_tg, other = _groups_by_adder(user.id, {str(r["telegram_user_id"]) for r in rows})
+    for r in rows:
+        r["groups"] = groups_by_tg.get(str(r["telegram_user_id"]), [])
+    return jsonify({"accounts": rows, "other_groups": other})
+
+
+def _groups_by_adder(user_id, tg_ids, limit=50):
+    """The account's groups, split by which of its Telegram accounts added the bot
+    (newest "bot_added" event per group). Groups added another way (custom bot,
+    someone else, before this was logged) come back in `other`."""
+    from ..models import BotEvent, TelegramGroup
+    groups = TelegramGroup.query.filter_by(owner_user_id=user_id).order_by(TelegramGroup.title).all()
+    if not groups:
+        return {}, []
+    adder = {}
+    events = BotEvent.query.filter(
+        BotEvent.telegram_group_id.in_([g.telegram_group_id for g in groups]),
+        BotEvent.event_type == "bot_added",
+    ).order_by(BotEvent.created_at.asc()).all()
+    for ev in events:
+        added_by = (ev.metadata_ or {}).get("added_by_telegram_id")
+        if added_by is not None:
+            adder[ev.telegram_group_id] = str(added_by)
+    by_tg, other = {}, []
+    for g in groups:
+        item = {"id": g.id, "title": g.title, "bot": g.linked_via_bot_type or "official"}
+        who = adder.get(g.telegram_group_id)
+        bucket = by_tg.setdefault(who, []) if who in tg_ids else other
+        if len(bucket) < limit:
+            bucket.append(item)
+    return by_tg, other
 
 
 @settings_bp.route("/account/telegram-accounts", methods=["POST"])

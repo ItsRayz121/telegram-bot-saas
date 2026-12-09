@@ -623,6 +623,26 @@ def telegizer_link():
     return jsonify(linked=True)
 
 
+def _servers_by_account(db, user_ids, limit=50):
+    """Servers with Guildizer in them that each Discord account can manage (Settings
+    shows them under the account). Same source as the server list: the account's
+    Discord server list, saved at sign-in."""
+    if not user_ids:
+        return {}
+    rows = (db.query(UserGuild.user_id, Guild.id, Guild.name, Guild.custom_bot_id)
+            .join(Guild, Guild.id == UserGuild.guild_id)
+            .filter(UserGuild.user_id.in_(user_ids), UserGuild.can_manage.is_(True),
+                    Guild.bot_present.is_(True))
+            .order_by(Guild.name)
+            .all())
+    out = {}
+    for uid, gid, name, custom_bot_id in rows:
+        lst = out.setdefault(uid, [])
+        if len(lst) < limit:
+            lst.append({"id": str(gid), "name": name or str(gid), "custom_bot": custom_bot_id is not None})
+    return out
+
+
 @auth_bp.get("/auth/telegizer/accounts")
 def telegizer_accounts():
     """The Discord accounts linked to the signed-in Telegizer account (Settings and
@@ -636,11 +656,38 @@ def telegizer_accounts():
     try:
         current = account_link.linked_discord_id(db)
         users = account_link.linked_users(db, tg_id)
-        accounts = [{**u.to_dict(), "current": u.id == current} for u in users]
+        servers = _servers_by_account(db, [u.id for u in users])
+        accounts = [{**u.to_dict(), "current": u.id == current, "servers": servers.get(u.id, [])}
+                    for u in users]
     finally:
         db.close()
         SessionLocal.remove()
     return jsonify(accounts=accounts, multi=account_link.multi_enabled())
+
+
+@auth_bp.post("/auth/telegizer/primary")
+def telegizer_primary():
+    """Make one linked Discord account the primary: the one every browser opens with
+    unless it picked another. Primary = the newest link, so this just re-dates it."""
+    if not account_link.enabled():
+        return jsonify(error="not_found"), 404
+    tg_id = account_link.telegizer_user_id()
+    if tg_id is None:
+        return jsonify(error="telegizer_login_required"), 401
+    raw = str((request.get_json(silent=True) or {}).get("id") or "")
+    if not raw.isdigit() or len(raw) > 20:
+        return jsonify(error="bad_id"), 400
+    db = SessionLocal()
+    try:
+        user = next((u for u in account_link.linked_users(db, tg_id) if u.id == int(raw)), None)
+        if user is None:
+            return jsonify(error="not_linked"), 404
+        user.telegizer_linked_at = datetime.utcnow()
+        db.commit()
+    finally:
+        db.close()
+        SessionLocal.remove()
+    return jsonify(primary=raw)
 
 
 @auth_bp.post("/auth/telegizer/unlink")

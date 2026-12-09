@@ -304,6 +304,8 @@ def create_app():
     app.register_blueprint(auth_bp)
     from .routes.discord_signin import discord_signin_bp
     app.register_blueprint(discord_signin_bp)
+    from .routes.telegram_signin import telegram_signin_bp
+    app.register_blueprint(telegram_signin_bp)
     app.register_blueprint(bots_bp)
     app.register_blueprint(settings_bp)
     from .routes.night_mode import night_mode_bp

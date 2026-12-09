@@ -1056,7 +1056,6 @@ export default function ProtectionTab({
           <GuildizerCollapsibleCard
             id="gz.moderation.protection_activity"
             title="Protection activity"
-            sx={{ mt: 2, mb: 2 }}
             action={(
               <Button size="small" onClick={loadEvents} disabled={eventsLoading}>
                 {eventsLoading ? 'Refreshing…' : 'Refresh'}
@@ -1093,22 +1092,24 @@ export default function ProtectionTab({
                   ))}
                 </Box>
               )}
+              {/* Moderation the bot did lately (warnings, timeouts, deletes), in the same
+                  card instead of a separate one. Full history: Analytics › Audit Log. */}
+              {recentModeration?.length > 0 && (
+                <Box sx={{ mt: 2 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                    <Typography variant="subtitle2" sx={{ flex: 1 }}>Latest moderation</Typography>
+                    {onSeeAuditLog && <Button size="small" onClick={onSeeAuditLog}>Audit log</Button>}
+                  </Box>
+                  {recentModeration.map((ev) => (
+                    <Box key={ev.id} sx={{ display: 'flex', gap: 0.75, minWidth: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider', '&:last-of-type': { borderBottom: 0 } }}>
+                      <Typography variant="body2" noWrap title={ev.detail || describeAction(ev)} sx={{ minWidth: 0, flex: 1 }}>{describeAction(ev)}</Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{relativeTime(ev.created_at)}</Typography>
+                    </Box>
+                  ))}
+                </Box>
+              )}
           </GuildizerCollapsibleCard>
 
-          {/* What moderation did lately (warnings, timeouts, deletes). Collapsed by default;
-              the full history is Analytics › Audit Log. */}
-          <GuildizerCollapsibleCard id="gz.moderation.latest_moderation"
-            title={`Latest moderation${recentModeration?.length ? ` · ${recentModeration.length}` : ''}`}
-            action={onSeeAuditLog && <Button size="small" onClick={onSeeAuditLog}>Audit log</Button>}>
-            {!recentModeration?.length ? (
-              <Typography variant="body2" color="text.disabled">Nothing yet.</Typography>
-            ) : recentModeration.map((ev) => (
-              <Box key={ev.id} sx={{ display: 'flex', gap: 0.75, minWidth: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider', '&:last-of-type': { borderBottom: 0 } }}>
-                <Typography variant="body2" noWrap title={ev.detail || describeAction(ev)} sx={{ minWidth: 0, flex: 1 }}>{describeAction(ev)}</Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{relativeTime(ev.created_at)}</Typography>
-              </Box>
-            ))}
-          </GuildizerCollapsibleCard>
         </>
       )}
 

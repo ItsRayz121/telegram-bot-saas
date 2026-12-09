@@ -20,6 +20,7 @@ import TimezoneSelect from '../components/TimezoneSelect';
 import ReferralLinks from '../components/ReferralLinks';
 import { guildizerUnlinkAccount } from '../services/guildizerApi';
 import DiscordConnection from './guildizer/DiscordConnection';
+import AccountGroups from '../components/AccountGroups';
 
 function safeParseUser() {
   try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
@@ -382,8 +383,28 @@ function TelegramConnectSection({ user, onUserRefresh }) {
 }
 
 // ── Linked Telegram Accounts ───────────────────────────────────────────────────
+// The ways this account can sign in, at the top of Sign-in & connections.
+function SignInMethods({ user }) {
+  const methods = [
+    { label: 'Email & password', on: !!user.email && ['email', 'both'].includes(user.auth_provider) },
+    { label: 'Google', on: user.auth_provider === 'google' },
+    { label: 'Telegram', on: !!user.telegram_connected || !!user.telegram_user_id },
+    { label: 'Discord', on: user.auth_provider === 'discord' },
+  ].filter((m) => m.on);
+  if (!methods.length) return null;
+  return (
+    <Box sx={{ mb: 2.5 }}>
+      <Typography variant="caption" color="text.secondary" component="div" mb={0.5}>You can sign in with</Typography>
+      <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+        {methods.map((m) => <Chip key={m.label} size="small" icon={<CheckCircle />} label={m.label} variant="outlined" color="success" />)}
+      </Box>
+    </Box>
+  );
+}
+
 function LinkedTelegramAccountsSection() {
   const [accounts, setAccounts] = React.useState([]);
+  const [otherGroups, setOtherGroups] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
   const [addingCode, setAddingCode] = React.useState(false);
 
@@ -392,6 +413,7 @@ function LinkedTelegramAccountsSection() {
     try {
       const r = await telegramAccount.listLinkedAccounts();
       setAccounts(r.data.accounts || []);
+      setOtherGroups(r.data.other_groups || []);
     } catch { /* ignore */ }
     finally { setLoading(false); }
   }, []);
@@ -449,9 +471,8 @@ function LinkedTelegramAccountsSection() {
 
   return (
     <Box>
-      <Typography variant="body2" color="text.secondary" mb={1.5}>
-        Link multiple Telegram accounts to the same email — manage all your groups and bots
-        from one dashboard regardless of which Telegram account you're using.
+      <Typography variant="body2" color="text.secondary" mb={1}>
+        All your Telegram accounts, and the groups each one added. Every group shows up in one dashboard.
       </Typography>
 
       {accounts.length > 0 && (
@@ -474,7 +495,13 @@ function LinkedTelegramAccountsSection() {
                     {acct.is_primary && <Chip label="Primary" size="small" color="primary" sx={{ height: 18, fontSize: '0.6875rem' }} />}
                   </Box>
                 }
-                secondary={acct.linked_at ? `Linked ${new Date(acct.linked_at).toLocaleDateString()}` : ''}
+                secondary={(
+                  <Box component="span" sx={{ display: 'block' }}>
+                    {acct.linked_at ? `Linked ${new Date(acct.linked_at).toLocaleDateString()}` : ''}
+                    <AccountGroups items={acct.groups || []} noun="group" />
+                  </Box>
+                )}
+                secondaryTypographyProps={{ component: 'div' }}
               />
               <ListItemSecondaryAction sx={{ display: 'flex', gap: 0.5 }}>
                 {!acct.is_primary && acct.id && (
@@ -496,6 +523,15 @@ function LinkedTelegramAccountsSection() {
             </ListItem>
           ))}
         </List>
+      )}
+
+      {otherGroups.length > 0 && (
+        <Box sx={{ mb: 2 }}>
+          <Typography variant="caption" color="text.secondary" component="div">
+            Added another way (custom bot, a teammate, or before we recorded who added it)
+          </Typography>
+          <AccountGroups items={otherGroups} noun="group" />
+        </Box>
       )}
 
       <Button
@@ -1149,10 +1185,14 @@ export default function Settings() {
         )}
 
         {/* Connections: one place for both platforms (one account, both bots) */}
-        <Section title="Connections" icon={<LinkIcon color="primary" />}>
+        <Section title="Sign-in & connections" icon={<LinkIcon color="primary" />}>
+          <SignInMethods user={user} />
           <Box id="telegram">
             <Typography variant="subtitle2" fontWeight={600} mb={1}>Telegram</Typography>
             <TelegramConnectSection user={user} onUserRefresh={fetchUser} />
+            <Box sx={{ mt: 2 }}>
+              <LinkedTelegramAccountsSection />
+            </Box>
           </Box>
           <Divider sx={{ my: 2.5 }} />
           <Box id="discord">
@@ -1161,10 +1201,6 @@ export default function Settings() {
           </Box>
         </Section>
 
-        {/* Linked Telegram Accounts */}
-        <Section title="Linked Telegram accounts" icon={<Telegram color="primary" />}>
-          <LinkedTelegramAccountsSection />
-        </Section>
 
         {/* Two-Factor Authentication — requires email/password */}
         {user.email && (

@@ -29,12 +29,13 @@ async function setup(page) {
   await page.route('**/api/custom-bots', (r) => json(r, { bots: [], entitled: false }));
 }
 
-test('Discord page: removed banner and connected account', async ({ page }) => {
+test('Discord page: removed banner; the connected account is only in Settings', async ({ page }) => {
   await setup(page);
   await page.goto('/guildizer');
   await expect(page.getByText('Guildizer was removed from 1 server.')).toBeVisible({ timeout: 20000 });
-  await expect(page.getByRole('button', { name: /Discord account @rayz/ })).toBeVisible();
-  await page.getByRole('button', { name: /Discord account @rayz/ }).click();
+  await expect(page.getByRole('button', { name: /Discord account @rayz/ })).toHaveCount(0);
+  await page.goto('/settings');
+  await page.locator('#discord').getByRole('button', { name: /Discord account @rayz/ }).click({ timeout: 20000 });
   await page.getByRole('menuitem', { name: /Add another account/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Not you?');
   await page.screenshot({ path: path.join(OUT, `discord-switch-${test.info().project.name}.png`) });
@@ -62,10 +63,11 @@ test('Server page: first-five-minutes checklist', async ({ page }) => {
   await expect(page).toHaveURL(/tab=Members&sub=Welcome/);
 });
 
-test('Settings: one Connections section for Telegram and Discord', async ({ page }) => {
+test('Settings: one Sign-in & connections section for Telegram and Discord', async ({ page }) => {
   await setup(page);
   await page.goto('/settings');
-  await expect(page.getByText('Connections', { exact: true })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('Sign-in & connections', { exact: true })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('Linked Telegram accounts', { exact: true })).toHaveCount(0);
   await expect(page.locator('#discord')).toContainText('Connected as');
   await expect(page.locator('#discord')).toContainText('Disconnect Discord');
   await page.locator('#telegram').scrollIntoViewIfNeeded();
@@ -100,20 +102,24 @@ test('Custom bot wizard names the Developer Portal switch to fix', async ({ page
   await page.screenshot({ path: path.join(OUT, `discord-wizard-${test.info().project.name}.png`) });
 });
 
-test('Two linked Discord accounts: switch between them', async ({ page }) => {
+test('Two linked Discord accounts: servers per account, make one primary', async ({ page }) => {
   await setup(page);
   await page.route('**/auth/telegizer/accounts', (r) => json(r, { multi: true, accounts: [
-    { id: '555', username: 'rayz', avatar_url: null, current: true },
-    { id: '777', username: 'rayz_alt', avatar_url: null, current: false },
+    { id: '555', username: 'rayz', avatar_url: null, current: true, servers: [{ id: '101', name: 'Crypto Hub', custom_bot: false }] },
+    { id: '777', username: 'rayz_alt', avatar_url: null, current: false, servers: [] },
   ] }));
-  await page.goto('/guildizer');
-  await page.getByRole('button', { name: /Discord account @rayz/ }).click({ timeout: 20000 });
-  await expect(page.getByRole('menu')).toContainText('@rayz_alt');
-  await expect(page.getByRole('menu')).toContainText('Add another account');
+  let primary = null;
+  await page.route('**/auth/telegizer/primary', (r) => { primary = r.request().postDataJSON(); return json(r, { primary: '777' }); });
+  await page.goto('/settings');
+  const discord = page.locator('#discord');
+  await expect(discord.getByText('1 server added')).toBeVisible({ timeout: 20000 });
+  await discord.getByText('1 server added').click();
+  await expect(discord.getByText('Crypto Hub')).toBeVisible();
+  await expect(discord.getByText('No servers with Guildizer yet')).toBeVisible();
+  await expect(discord.getByText('Primary', { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(OUT, `discord-accounts-${test.info().project.name}.png`) });
-  const guildsReq = page.waitForRequest((req) => req.url().endsWith('/api/guilds') && req.headers()['x-guildizer-account'] === '777');
-  await page.getByRole('menuitem', { name: /@rayz_alt/ }).click();
-  await guildsReq;
+  await discord.getByRole('button', { name: 'Make primary' }).click();
+  await expect.poll(() => primary).toEqual({ id: '777' });
 });
 
 async function loggedOut(page) {
@@ -290,4 +296,29 @@ test('Disconnect with two accounts unlinks the one being shown, not the other', 
   const confirm = page.getByRole('dialog').getByRole('button', { name: /Disconnect/ });
   if (await confirm.count()) await confirm.click();
   await expect.poll(() => header).toBe('777');
+});
+
+test('Continue with Telegram: open the bot, tap Yes, signed in (no "or" divider)', async ({ page }) => {
+  await loggedOut(page);
+  await page.route('**/api/auth/telegram/config', (r) => json(r, { enabled: true }));
+  await page.route('**/api/auth/telegram/start', (r) => json(r, {
+    token: 'tok_1234567890abcdefghij', secret: 's3cret', url: 'https://t.me/TelegizerBot?start=login_tok_1234567890abcdefghij', expires_in: 600,
+  }));
+  let polls = 0;
+  let body = null;
+  await page.route('**/api/auth/telegram/poll', (r) => {
+    polls += 1;
+    body = r.request().postDataJSON();
+    return polls < 2 ? json(r, { status: 'pending' })
+      : json(r, { status: 'approved', created: false, token: 'jwt', user: { id: 1, full_name: 'Neo', subscription_tier: 'free' } });
+  });
+  await page.goto('/login');
+  await expect(page.getByRole('button', { name: 'Continue with Telegram' })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/^or$/i)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Continue with Telegram' }).click();
+  const open = page.getByRole('link', { name: 'Open Telegram' });
+  await expect(open).toHaveAttribute('href', /t\.me\/TelegizerBot\?start=login_/);
+  await page.screenshot({ path: path.join(OUT, `telegram-login-${test.info().project.name}.png`) });
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
+  expect(body).toMatchObject({ token: 'tok_1234567890abcdefghij', secret: 's3cret', tos_accepted: true });
 });

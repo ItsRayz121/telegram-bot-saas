@@ -5,10 +5,11 @@ import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-d
 import AuthShell, { LegalLinks } from '../components/auth/AuthShell';
 import {
   PasswordField, FormError, SubmitButton, SwitchLine, Requirement,
-  OrDivider, MethodButton, TermsNote, BackToOptions, StepFade,
+  MethodButton, TermsNote, BackToOptions, StepFade,
 } from '../components/auth/AuthFields';
 import GoogleButton from '../components/auth/GoogleButton';
 import DiscordButton, { useDiscordSignInAvailable } from '../components/auth/DiscordButton';
+import TelegramButton, { useTelegramSignInAvailable } from '../components/auth/TelegramButton';
 import TwoFactorStep from '../components/auth/TwoFactorStep';
 import useGoogleSignIn from '../components/auth/useGoogleSignIn';
 import { getGoogleConfig } from '../utils/googleIdentity';
@@ -31,13 +32,16 @@ export default function Register() {
   const [googleOk, setGoogleOk] = useState(null); // null = still checking
   const google = useGoogleSignIn({ refCode });
   const discordOk = useDiscordSignInAvailable();
+  const telegramOk = useTelegramSignInAvailable();
+  const [telegramError, setTelegramError] = useState('');
+  const [telegramPending, setTelegramPending] = useState('');
   useEffect(() => {
     let alive = true;
     getGoogleConfig().then((c) => { if (alive) setGoogleOk((v) => (v === null ? !!c.enabled && !isTelegramMiniApp() : v)); });
     return () => { alive = false; };
   }, []);
   // Step 1 offers the methods; ?method=email is the short form. Keep ?ref= across both.
-  const emailStep = searchParams.get('method') === 'email' || (googleOk === false && discordOk === false);
+  const emailStep = searchParams.get('method') === 'email' || (googleOk === false && discordOk === false && telegramOk === false);
   const keepRef = refCode ? { ref: refCode } : {};
   const toEmail = () => setSearchParams({ ...keepRef, method: 'email' });
   const toOptions = () => { setError(''); setSearchParams(keepRef); };
@@ -107,8 +111,8 @@ export default function Register() {
   const nameMissing = touched.full_name && !form.full_name.trim();
   const longEnough = form.password.length >= 8;
 
-  if (google.pendingToken) {
-    return <TwoFactorStep pendingToken={google.pendingToken} onBack={google.clearPending} />;
+  if (google.pendingToken || telegramPending) {
+    return <TwoFactorStep pendingToken={google.pendingToken || telegramPending} onBack={() => { google.clearPending(); setTelegramPending(''); }} />;
   }
 
   const inviteBanner = refCode && (
@@ -137,13 +141,13 @@ export default function Register() {
       >
         <StepFade stepKey="options">
           {inviteBanner}
-          <FormError message={google.error} attempt={google.attempt} />
+          <FormError message={google.error || telegramError} attempt={google.attempt} />
           <Box sx={{ display: 'grid', gap: 1.25 }}>
             <GoogleButton text="signup_with" onCredential={google.onCredential} onAvailability={setGoogleOk} busy={google.busy} />
             <DiscordButton available={discordOk} refCode={refCode} label="Sign up with Discord" />
+            <TelegramButton available={telegramOk} refCode={refCode} label="Sign up with Telegram" onPending2fa={setTelegramPending} onError={setTelegramError} />
+            <MethodButton onClick={toEmail}>Sign up with email</MethodButton>
           </Box>
-          <OrDivider />
-          <MethodButton onClick={toEmail}>Sign up with email</MethodButton>
           <TermsNote aup />
           {switchLine}
         </StepFade>
@@ -154,10 +158,10 @@ export default function Register() {
   return (
     <AuthShell
       scene="register"
-      title={googleOk || discordOk ? 'Sign up with email' : 'Create your free account'}
+      title={googleOk || discordOk || telegramOk ? 'Sign up with email' : 'Create your free account'}
       subtitle="Free plan forever, with Pro free for 14 days. No card needed."
       footer={<LegalLinks />}
-      above={googleOk || discordOk ? <BackToOptions onClick={toOptions}>All sign-up options</BackToOptions> : null}
+      above={googleOk || discordOk || telegramOk ? <BackToOptions onClick={toOptions}>All sign-up options</BackToOptions> : null}
     >
       <StepFade stepKey="email">
       {inviteBanner}

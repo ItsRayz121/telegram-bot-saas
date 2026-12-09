@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import os
+import random
 import re
 import time
 from datetime import datetime, timedelta
@@ -522,6 +523,17 @@ def clean_reply(text: str) -> str:
     return t[:1200]
 
 
+# Said when the AI gives no answer and no fixed answer fits. Several wordings so a
+# person who retries doesn't get the same canned line back each time.
+AI_FAILURE_REPLIES = (
+    "I couldn't answer that just now. Try again in a minute, or reach our team: {contact}",
+    "Sorry, my answer didn't come through. Ask me again in a moment, or our team can help: {contact}",
+    "I'm having trouble thinking that one through right now. Give me a minute, or contact the team: {contact}",
+    "That one slipped past me. Try rewording it, or reach a person here: {contact}",
+    "I can't reply properly right now. Please try again shortly. If it's urgent, our team is here: {contact}",
+)
+
+
 def ai_reply(discord_id: int, chat_id: int, text: str, status: dict) -> tuple[str, str, object | None]:
     """(reply, source, ai result). Sync: DB + one AI call at most. source is 'ai' or a
     limit/failure marker; the caller saves and sends."""
@@ -549,8 +561,7 @@ def ai_reply(discord_id: int, chat_id: int, text: str, status: dict) -> tuple[st
         if hit:
             _key, answer, link = hit
             return (answer + (f"\n{link[0]}: {link[1]}" if link else ""), "faq_fallback", None)
-        return (f"I couldn't answer that just now. Try again in a minute, or reach our team: {contact_url()}",
-                "ai_error", None)
+        return (random.choice(AI_FAILURE_REPLIES).format(contact=contact_url()), "ai_error", None)
     reply = clean_reply(result.text)
     if not reply:
         return (f"Our team can help with that: {contact_url()}", "ai_error", None)
