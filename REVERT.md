@@ -4115,7 +4115,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <this commit>
+git revert 067c667
 git push origin main
 ```
 
@@ -4723,7 +4723,7 @@ git push origin main
 - Fallback answer and the new add-bot wording: `discord-board/backend/tests/test_dm_support.py`.
 - Layout in a real browser (desktop + phone): `frontend/e2e/discord-dashboard-layout.spec.js`.
 
-## `(this commit)` — Continue with Telegram, sign-in & connections in Settings, Discord de-duplication
+## `067c667` — Continue with Telegram, sign-in & connections in Settings, Discord de-duplication
 **Date:** 2026-12-09 · **Risk:** medium · **Touches:** auth (new website sign-in method), official bot `/start` hot path, Discord DM support replies
 
 ### What changed
@@ -4747,7 +4747,7 @@ git push origin main
 
 ### To revert
 ​```bash
-git revert <this commit>
+git revert 067c667
 git push origin main
 ​```
 
