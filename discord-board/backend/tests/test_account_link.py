@@ -197,6 +197,24 @@ def test_unlink(app):
     assert relink.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
 
 
+def test_unlink_all_before_deleting_the_account(app):
+    c = app.test_client()
+    _cookie(c, BOB)
+    c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"})
+    _cookie(c, ANA)
+    c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"})
+    accounts = app.test_client().get("/auth/telegizer/accounts", headers={"X-Telegizer-Token": "tg-ana"}).get_json()
+    assert len(accounts["accounts"]) == 2
+    r = app.test_client().post("/auth/telegizer/unlink", json={"all": True}, headers={"X-Telegizer-Token": "tg-ana"})
+    assert r.status_code == 200
+    accounts = app.test_client().get("/auth/telegizer/accounts", headers={"X-Telegizer-Token": "tg-ana"}).get_json()
+    assert accounts["accounts"] == []
+    # restore: Ana linked again on a fresh session, Bob on his own
+    relink = app.test_client()
+    _cookie(relink, ANA)
+    assert relink.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
+
+
 def test_kill_switch(app, monkeypatch):
     monkeypatch.setenv("GUILDIZER_ACCOUNT_LINK_ENABLED", "0")
     fresh = app.test_client()

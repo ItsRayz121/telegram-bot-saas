@@ -950,8 +950,10 @@ export default function Settings() {
     }
   };
 
+  // Discord/Google sign-in accounts have no password: typing DELETE is the check.
+  const deleteNeedsPw = !(user?.has_password === false && ['discord', 'google'].includes(user?.auth_provider));
   const handleDeleteAccount = async () => {
-    if (!deletePw) {
+    if (deleteNeedsPw && !deletePw) {
       toast.error('Enter your password to confirm deletion');
       return;
     }
@@ -961,9 +963,10 @@ export default function Settings() {
     }
     setDeleting(true);
     try {
-      await userSettings.deleteAccount({ password: deletePw });
+      // While the token still works: detach every linked Discord account.
+      await guildizerUnlinkAccount({ all: true }).catch(() => {});
+      await userSettings.deleteAccount(deleteNeedsPw ? { password: deletePw } : { confirm: 'DELETE' });
       toast.success('Account deletion scheduled. Your data will be removed within 30 days.');
-      guildizerUnlinkAccount().catch(() => {});
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       navigate('/');
@@ -1241,12 +1244,14 @@ export default function Settings() {
             This will permanently schedule deletion of your account and all data (bots, groups, settings).
             You will have 30 days before the data is fully erased.
           </Alert>
-          <TextField
-            fullWidth type="password" label="Your password"
-            value={deletePw} onChange={(e) => setDeletePw(e.target.value)}
-            sx={{ mb: 2 }}
-            autoFocus
-          />
+          {deleteNeedsPw && (
+            <TextField
+              fullWidth type="password" label="Your password"
+              value={deletePw} onChange={(e) => setDeletePw(e.target.value)}
+              sx={{ mb: 2 }}
+              autoFocus
+            />
+          )}
           <TextField
             fullWidth label='Type "DELETE" to confirm'
             value={deleteConfirmText} onChange={(e) => setDeleteConfirmText(e.target.value)}
@@ -1256,7 +1261,7 @@ export default function Settings() {
         <DialogActions>
           <Button onClick={() => { setDeleteOpen(false); setDeletePw(''); setDeleteConfirmText(''); }} disabled={deleting}>Cancel</Button>
           <Button variant="contained" color="error" onClick={handleDeleteAccount}
-            disabled={deleting || !deletePw || deleteConfirmText !== 'DELETE'}>
+            disabled={deleting || (deleteNeedsPw && !deletePw) || deleteConfirmText !== 'DELETE'}>
             {deleting ? <CircularProgress size={20} color="inherit" /> : 'Delete forever'}
           </Button>
         </DialogActions>

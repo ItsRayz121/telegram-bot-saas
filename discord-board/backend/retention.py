@@ -82,6 +82,7 @@ _TABLES = [
     ("bot_health_events", "created_at", DEFAULT_DAYS),
     ("support_messages", "created_at", SUPPORT_DAYS),
     ("support_chats", "started_at", SUPPORT_DAYS),
+    ("bot_dms", "created_at", SUPPORT_DAYS),
 ]
 
 

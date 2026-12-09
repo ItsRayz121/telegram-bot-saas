@@ -92,7 +92,8 @@ def contact_url() -> str:
 def signin_url() -> str:
     """One-click Discord sign-up when the bridge secret is set; else the normal sign-up page
     (so the button never lands on an error before the secret is configured)."""
-    if (Config.BRIDGE_SECRET or "").strip():
+    import account_link
+    if (Config.BRIDGE_SECRET or "").strip() and account_link.signin_flag_on():
         return f"{Config.BACKEND_URL.rstrip('/')}/auth/discord/signin"
     return site("/register")
 
@@ -405,17 +406,20 @@ def end_chat(discord_id: int, status: str = "closed") -> bool:
 
 
 def _ai_counts(discord_id: int, chat_id: int) -> tuple[int, int, int]:
-    """(this chat, this person today, whole bot today) AI replies."""
+    """(this chat, this person today, whole bot today) AI replies. Counted from the
+    chats, not the message log, so the caps hold even with GUILDIZER_DM_LOG_ENABLED=0.
+    "Today" = chats active since UTC midnight (a chat spanning midnight counts fully)."""
+    from sqlalchemy import func
     from database import SessionLocal
-    from models import SupportChat, SupportMessage
+    from models import SupportChat
     db = SessionLocal()
     try:
         today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
         chat = db.get(SupportChat, chat_id)
-        base = db.query(SupportMessage).filter(SupportMessage.source == "ai", SupportMessage.created_at >= today)
+        base = db.query(func.coalesce(func.sum(SupportChat.ai_replies), 0)).filter(SupportChat.last_at >= today)
         return (int(chat.ai_replies or 0) if chat else 0,
-                base.filter(SupportMessage.discord_user_id == int(discord_id)).count(),
-                base.count())
+                int(base.filter(SupportChat.discord_user_id == int(discord_id)).scalar() or 0),
+                int(base.scalar() or 0))
     finally:
         db.close()
         SessionLocal.remove()
@@ -527,7 +531,11 @@ def ai_reply(discord_id: int, chat_id: int, text: str, status: dict) -> tuple[st
                 "limit", None)
     import ai
     history = _history(chat_id)
-    convo = "\n".join(f"{'Person' if d == 'in' else 'Support'}: {t[:MAX_INPUT_CHARS]}" for d, t in history[:-1])
+    # The current message is usually logged already as the last row: drop only that.
+    # With logging off it isn't there, and every row is a real earlier turn.
+    if history and history[-1] == ("in", (text or "")[:MAX_LOG_CHARS]):
+        history = history[:-1]
+    convo = "\n".join(f"{'Person' if d == 'in' else 'Support'}: {t[:MAX_INPUT_CHARS]}" for d, t in history)
     prompt = (f"Conversation so far:\n{convo}\n\n" if convo else "") + \
         f"Person: {text[:MAX_INPUT_CHARS]}\n\nWrite Support's next reply."
     system = SYSTEM.format(contact=contact_url(), facts=facts_text(), who=who_text(status))

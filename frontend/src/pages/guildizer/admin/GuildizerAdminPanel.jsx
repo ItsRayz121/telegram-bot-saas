@@ -403,7 +403,7 @@ const SOURCE_LABEL = {
   ai_error: 'AI failed', ai_off: 'AI off', thanks: 'Thanks', support_start: 'Chat started',
   support_end: 'Chat ended', support_contact: 'Sent to contact page', 'button:support': 'Pressed Talk to support',
   'button:referrals': 'Pressed Referrals', referrals: 'Referrals shown', referrals_signup: 'Asked to sign up',
-  referrals_link: 'Referrals link',
+  referrals_link: 'Referrals link', 'nudge:first_server': 'Sent: add to your first server',
 };
 const sourceLabel = (s) => (s?.startsWith('faq:') ? `Answer: ${s.slice(4).replace('_', ' ')}` : (SOURCE_LABEL[s] || s));
 

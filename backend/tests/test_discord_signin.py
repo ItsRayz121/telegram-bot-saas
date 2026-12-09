@@ -129,9 +129,32 @@ def test_after_disconnecting_discord_signin_no_longer_opens_the_account(app):
 def test_a_non_discord_account_with_a_stale_discord_id_is_not_opened(app):
     uid = make_user(app, email="old@example.com", discord_user_id="333")
     r = signin(app.test_client(), ticket(discord_id="333"))
-    # Never opens the email account; the duplicate Discord id makes the new one fail safely.
-    assert r.status_code == 409 and r.get_json()["code"] == "DISCORD_RETRY"
-    assert "token" not in r.get_json()
+    # Never opens the email account: the leftover id is cleared and a Discord account made.
+    assert r.status_code == 201 and r.get_json()["user"]["id"] != uid
+    with app.app_context():
+        assert db.session.get(User, uid).discord_user_id is None
+
+
+def test_passwordless_discord_account_can_be_deleted_with_typed_confirm(app):
+    c = app.test_client()
+    tok = signin(c, ticket(discord_id="444")).get_json()["token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    r = c.delete("/api/auth/account", json={}, headers=h)
+    assert r.status_code == 400 and r.get_json()["code"] == "CONFIRM_REQUIRED"
+    r = c.delete("/api/auth/account", json={"confirm": "DELETE"}, headers=h)
+    assert r.status_code == 200
+    with app.app_context():
+        assert User.query.filter_by(discord_user_id="444").first() is None
+
+
+def test_password_account_still_needs_the_password(app):
+    uid = make_user(app, email="pw@example.com")
+    from flask_jwt_extended import create_access_token
+    with app.app_context():
+        tok = create_access_token(identity=str(uid))
+    r = app.test_client().delete("/api/auth/account", json={"confirm": "DELETE"},
+                                 headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 400 and "Password is required" in r.get_json()["error"]
 
 
 def test_existing_email_is_not_merged(app):

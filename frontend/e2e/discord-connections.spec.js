@@ -200,3 +200,93 @@ test('Admin: Bot DMs & Support shows stats, unanswered questions and a thread', 
   await expect(page.getByText('Drag the Guildizer role above the others.')).toBeVisible();
   await page.screenshot({ path: path.join(OUT, `admin-support-${test.info().project.name}.png`), fullPage: true });
 });
+
+test('Already signed in: Discord sign-in connects Discord to that account, no new account', async ({ page }) => {
+  await setup(page);   // signed in as e2e@example.com
+  let signinCalled = false;
+  let linked = false;
+  await page.route('**/auth/discord/confirm', (r) => json(r, { ok: true }));
+  await page.route('**/api/auth/discord', (r) => { signinCalled = true; return json(r, {}); });
+  await page.route('**/auth/telegizer/link', (r) => { linked = r.request().headers()['x-telegizer-token'] === 'e2e'; return json(r, { linked: true }); });
+  // Ticket payload names the Discord account: {"u":"rayz"}
+  const ticket = `${Buffer.from(JSON.stringify({ d: '555', u: 'rayz', j: 'x' })).toString('base64url')}.sig`;
+  await page.goto(`/auth/discord?ticket=${ticket}`);
+  // Never linked silently: both accounts are named and the person chooses.
+  await expect(page.getByText('Connect Discord to this account?')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('@rayz will be added to', { exact: false })).toBeVisible();
+  await expect(page.getByText("You're signed in as e2e@example.com.")).toBeVisible();
+  expect(linked).toBe(false);
+  await page.screenshot({ path: path.join(OUT, `discord-confirm-link-${test.info().project.name}.png`) });
+  await page.getByRole('button', { name: 'Connect to this account' }).click();
+  await expect(page).toHaveURL(/\/guildizer$/, { timeout: 20000 });
+  expect(linked).toBe(true);
+  expect(signinCalled).toBe(false);
+});
+
+test('Already signed in as someone else: "Use a different account" signs in with Discord instead', async ({ page }) => {
+  await setup(page);
+  let linkedAs = null;
+  let loggedOut = false;
+  await page.route('**/auth/discord/confirm', (r) => json(r, { ok: true }));
+  await page.route('**/api/auth/logout', (r) => { loggedOut = true; return json(r, { ok: true }); });
+  await page.route('**/api/auth/discord', (r) => json(r, { token: 'mine', created: false,
+    user: { id: 9, email: 'me@example.com', email_verified: true, auth_provider: 'discord', subscription_tier: 'pro' } }));
+  await page.route('**/auth/telegizer/link', (r) => { linkedAs = r.request().headers()['x-telegizer-token']; return json(r, { linked: true }); });
+  await page.goto('/auth/discord?ticket=abc.def');
+  await page.getByRole('button', { name: 'Use a different account' }).click({ timeout: 20000 });
+  await expect(page).toHaveURL(/\/guildizer$/, { timeout: 20000 });
+  expect(loggedOut).toBe(true);
+  expect(linkedAs).toBe('mine');      // linked to the Discord sign-in account, not e2e's
+});
+
+test('Expired website login: Discord sign-in still works and does not bounce to /login', async ({ page }) => {
+  await loggedOut(page);
+  await page.addInitScript(() => { localStorage.setItem('token', 'expired'); });
+  await page.route('**/auth/discord/confirm', (r) => json(r, { ok: true }));
+  await page.route('**/api/auth/me', (r) => (r.request().headers().authorization === 'Bearer expired'
+    ? json(r, { error: 'expired' }, 401)
+    : json(r, { user: { id: 9, email: null, email_verified: false, auth_provider: 'discord', subscription_tier: 'pro' } })));
+  await page.route('**/api/auth/discord', (r) => json(r, { token: 'new-token', created: false,
+    user: { id: 9, email: null, email_verified: false, auth_provider: 'discord', subscription_tier: 'pro' } }));
+  await page.route('**/auth/telegizer/link', (r) => json(r, { linked: true }));
+  await page.route(/\/(?<!api\/)auth\/me$/, (r) => json(r, { id: '555', username: 'rayz', avatar_url: null }));
+  await page.route('**/api/guilds', (r) => json(r, { guilds: [], invite_url: null }));
+  await page.route('**/api/custom-bots', (r) => json(r, { bots: [], entitled: false }));
+  await page.goto('/auth/discord?ticket=abc');
+  await expect(page).toHaveURL(/\/guildizer$/, { timeout: 20000 });
+});
+
+test('Discord-only account (no password): delete with typed DELETE, every Discord account unlinked first', async ({ page }) => {
+  await setup(page);
+  const discordUser = { id: 1, email: null, email_verified: false, role: 'user', auth_provider: 'discord',
+    has_password: false, subscription_tier: 'free' };
+  await page.addInitScript((u) => localStorage.setItem('user', JSON.stringify(u)), discordUser);
+  await page.route('**/api/auth/me', (r) => json(r, { user: discordUser }));
+  const order = [];
+  await page.route('**/auth/telegizer/unlink', (r) => { order.push(['unlink', r.request().postDataJSON()]); return json(r, { linked: false }); });
+  await page.route('**/api/auth/account', (r) => { order.push(['delete', r.request().postDataJSON()]); return json(r, { message: 'ok' }); });
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Delete my account' }).click({ timeout: 20000 });
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Your password')).toHaveCount(0);
+  await dialog.getByLabel('Type "DELETE" to confirm').fill('DELETE');
+  await dialog.getByRole('button', { name: 'Delete forever' }).click();
+  await expect.poll(() => order.length).toBe(2);
+  expect(order).toEqual([['unlink', { all: true }], ['delete', { confirm: 'DELETE' }]]);
+});
+
+test('Disconnect with two accounts unlinks the one being shown, not the other', async ({ page }) => {
+  await setup(page);
+  await page.addInitScript(() => localStorage.setItem('guildizer_account', '777'));
+  await page.route('**/auth/telegizer/accounts', (r) => json(r, { multi: true, accounts: [
+    { id: '777', username: 'rayz_alt', avatar_url: null, current: true },
+    { id: '555', username: 'rayz', avatar_url: null, current: false },
+  ] }));
+  let header = null;
+  await page.route('**/auth/telegizer/unlink', (r) => { header = r.request().headers()['x-guildizer-account'] || ''; return json(r, { linked: false }); });
+  await page.goto('/settings');
+  await page.locator('#discord').getByRole('button', { name: 'Disconnect Discord' }).click({ timeout: 20000 });
+  const confirm = page.getByRole('dialog').getByRole('button', { name: /Disconnect/ });
+  if (await confirm.count()) await confirm.click();
+  await expect.poll(() => header).toBe('777');
+});

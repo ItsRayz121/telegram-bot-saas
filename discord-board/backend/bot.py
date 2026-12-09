@@ -66,6 +66,7 @@ class GuildizerBot(bot_core.CoreMixin, discord.AutoShardedClient):
         self.content_loop.start()
         self.voice_loop.start()
         self.retention_loop.start()
+        self.dm_outbox_loop.start()
         self.knowledge_sync_loop.start()
         self.custom_bot_lifecycle_loop.start()
         self.level_role_loop.start()

@@ -134,10 +134,16 @@ export async function linkAfterConnect(params) {
 }
 
 // "Disconnect Discord": removes the link and ends Discord sessions.
-export async function guildizerUnlinkAccount() {
+// The X-Guildizer-Account header must still name the chosen account while the
+// request is sent, so the active pick is cleared only afterwards. `all` unlinks every
+// Discord account on this Telegizer login (used before deleting the account).
+export async function guildizerUnlinkAccount({ all = false } = {}) {
   guildListCache.clear();
-  activeDiscordAccount.set('');
-  return guildizerApi.post('/auth/telegizer/unlink');
+  try {
+    return await guildizerApi.post('/auth/telegizer/unlink', all ? { all: true } : {});
+  } finally {
+    activeDiscordAccount.set('');
+  }
 }
 
 // Ends this browser's Discord cookie. The Telegizer link stays, so logging back in

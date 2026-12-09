@@ -287,7 +287,7 @@ def make_signin_ticket(profile: dict, linked_tg: int | None) -> str:
 def discord_signin():
     """"Continue with Discord" on telegizer.com (and "Sign up with Discord" in the bot's
     DMs): sign in with Discord, then into the Telegizer account (made if needed)."""
-    if not signin_available():
+    if not signin_available() or not account_link.signin_flag_on():
         return redirect(f"{Config.FRONTEND_URL.rstrip('/')}/login?error=discord_signin_off")
     return _authorize_redirect(f"{_OAUTH_SCOPES} email", None, intent="signin")
 
@@ -613,6 +613,9 @@ def telegizer_link():
     db = SessionLocal()
     try:
         account_link.link(db, discord_id, tg_id)
+        # Once per Discord account: the bot DMs "add Guildizer to your first server" (dm_outbox).
+        import dm_outbox
+        dm_outbox.queue_first_server(db, discord_id)
         db.commit()
     finally:
         db.close()
@@ -646,13 +649,20 @@ def telegizer_unlink():
     uid = current_user_id()
     if uid is None:
         return jsonify(error="unauthorized"), 401
+    body = request.get_json(silent=True) or {}
     db = SessionLocal()
     try:
-        account_link.unlink(db, uid)
-        u = db.get(User, uid)
-        if u is not None:
-            account_link.store_refresh_token(u, None)
-            u.session_epoch = int(u.session_epoch or 0) + 1      # end Discord sessions too
+        ids = {uid}
+        if body.get("all") is True:          # account deletion: every linked Discord account
+            tg = account_link.telegizer_user_id()
+            if tg is not None:
+                ids |= {u.id for u in account_link.linked_users(db, tg)}
+        for did in ids:
+            account_link.unlink(db, did)
+            u = db.get(User, did)
+            if u is not None:
+                account_link.store_refresh_token(u, None)
+                u.session_epoch = int(u.session_epoch or 0) + 1      # end Discord sessions too
         db.commit()
     finally:
         db.close()

@@ -440,6 +440,8 @@ def create_app():
         '/api/auth/reset-password',
         '/api/auth/verify-totp-login',
         '/api/auth/me',       # needed to fetch verification status on load
+        '/api/auth/discord',  # Discord sign-in (no email to verify)
+        '/api/auth/discord/config',
         '/health',
         '/ready',
     })

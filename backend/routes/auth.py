@@ -1479,13 +1479,17 @@ def delete_account():
 
     data = request.get_json() or {}
     password = data.get("password", "")
-    if not password:
-        return jsonify({"error": "Password is required to delete account"}), 400
-
-    if not user.password_hash:
-        return jsonify({"error": "This account uses Telegram login. Use the Mini App to manage your account.", "code": "TELEGRAM_ONLY_ACCOUNT"}), 400
-    if not bcrypt.checkpw(password.encode("utf-8"), user.password_hash.encode("utf-8")):
-        return jsonify({"error": "Incorrect password"}), 401
+    if not user.password_hash and user.auth_provider in ("discord", "google"):
+        # No password to check (Discord/Google sign-in): the typed confirmation is the gate.
+        if data.get("confirm") != "DELETE":
+            return jsonify({"error": "Type DELETE to confirm", "code": "CONFIRM_REQUIRED"}), 400
+    else:
+        if not password:
+            return jsonify({"error": "Password is required to delete account"}), 400
+        if not user.password_hash:
+            return jsonify({"error": "This account uses Telegram login. Use the Mini App to manage your account.", "code": "TELEGRAM_ONLY_ACCOUNT"}), 400
+        if not bcrypt.checkpw(password.encode("utf-8"), user.password_hash.encode("utf-8")):
+            return jsonify({"error": "Incorrect password"}), 401
 
     if user.email and user.email.lower() in Config.ADMIN_EMAILS:
         return jsonify({"error": "Admin accounts cannot be deleted via API"}), 403

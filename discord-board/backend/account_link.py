@@ -87,6 +87,28 @@ def telegizer_user_id() -> int | None:
     return uid
 
 
+_signin_flag: list = [0.0, True]
+
+
+def signin_flag_on() -> bool:
+    """Telegizer's admin switch for "Continue with Discord" (/api/auth/discord/config),
+    cached a minute. Unreachable means on: Telegizer still refuses the ticket itself
+    when the switch is off, so this only keeps people from a dead-end button."""
+    now = time.monotonic()
+    if _signin_flag[0] > now:
+        return _signin_flag[1]
+    on = True
+    if Config.TELEGIZER_API_URL:
+        try:
+            r = requests.get(f"{Config.TELEGIZER_API_URL}/api/auth/discord/config", timeout=3)
+            if r.status_code == 200:
+                on = bool(r.json().get("enabled", True))
+        except (requests.RequestException, ValueError):
+            on = True
+    _signin_flag[0], _signin_flag[1] = now + _TTL, on
+    return on
+
+
 def linked_users(db, tg_id: int) -> list:
     """Discord accounts linked to this Telegizer account, newest link first.
     "Log out everywhere" (session_epoch bump) ends a link too."""
@@ -117,6 +139,8 @@ def linked_discord_id(db) -> int | None:
 
 def linked_for_discord(db, discord_id: int) -> int | None:
     """The Telegizer account this Discord account is linked to (live link only)."""
+    if not enabled():
+        return None
     user = db.get(User, int(discord_id))
     if user is None or user.telegizer_user_id is None:
         return None

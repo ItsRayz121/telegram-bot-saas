@@ -2104,3 +2104,22 @@ class SupportMessage(Base):
     input_tokens = Column(Integer, nullable=True)
     output_tokens = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class BotDm(Base):
+    """DM outbox for the official bot (dm_outbox.py). The API process has no gateway,
+    so it queues a DM here and the bot sends it. `dedupe_key` is unique: each message
+    goes to a person once at most."""
+
+    __tablename__ = "bot_dms"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    discord_user_id = Column(BigInteger, nullable=False, index=True)
+    kind = Column(String(32), nullable=False)
+    dedupe_key = Column(String(80), nullable=False, unique=True)
+    status = Column(String(12), nullable=False, default="pending", index=True)  # pending|sending|sent|skipped|failed
+    attempts = Column(Integer, nullable=False, default=0)
+    next_try_at = Column(DateTime, default=datetime.utcnow)
+    last_error = Column(String(200), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    sent_at = Column(DateTime, nullable=True)

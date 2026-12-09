@@ -15,6 +15,9 @@ import time
 from config import Config
 from database import SessionLocal
 from models import (
+    BotDm,
+    SupportChat,
+    SupportMessage,
     AIOptOut,
     AITokenUsage,
     Campaign,
@@ -92,6 +95,11 @@ def delete_user_data(user_id: int) -> dict:
                             ("x_handle", SocialIdentity), ("xp_history", XpEvent),
                             ("xp_monthly", XpMonthly), ("servers", Member)):
             counts[name] = db.query(model).filter(model.user_id == user_id).delete(
+                synchronize_session=False)
+        # The official bot's DM support log and queued DMs are keyed by Discord id.
+        for name, model in (("support_messages", SupportMessage), ("support_chats", SupportChat),
+                            ("bot_dms", BotDm)):
+            counts[name] = db.query(model).filter(model.discord_user_id == user_id).delete(
                 synchronize_session=False)
         for name, model in (("ai_usage_unlinked", AITokenUsage),
                             ("command_usage_unlinked", FeatureUsageEvent)):

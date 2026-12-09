@@ -843,13 +843,15 @@ class CoreMixin:
         message matches one, else a short pointer with the card's buttons."""
         uid = message.author.id
         text = (message.content or "").strip()
+        chat_id = await asyncio.to_thread(dm_support.open_chat, uid)
+        # Saved before the flood guard: a quick second line is kept (and the AI sees it
+        # in the chat history on the next reply), it just doesn't get its own reply.
+        await asyncio.to_thread(dm_support.record, uid, "in", "user", text or "[attachment]", chat_id)
         key = (0, uid)
         now = time.monotonic()
         if now - _dm_last.get(key, 0.0) < 2:      # flood guard: one reply per 2 s
             return
         _dm_last[key] = now
-        chat_id = await asyncio.to_thread(dm_support.open_chat, uid)
-        await asyncio.to_thread(dm_support.record, uid, "in", "user", text or "[attachment]", chat_id)
         status = await asyncio.to_thread(dm_support.account_status, uid)
 
         if chat_id is not None and text:
@@ -902,18 +904,20 @@ class CoreMixin:
         name = getattr(interaction.user, "name", "") or ""
         try:
             if cid == dm_support.SUPPORT_ID:
+                # Acknowledge within Discord's 3 s window before any DB or HTTP work.
+                await interaction.response.defer()
                 status = await asyncio.to_thread(dm_support.account_status, uid, False)
                 await asyncio.to_thread(dm_support.record, uid, "in", "button:support", "Talk to support")
                 if not dm_support.ai_enabled() or await asyncio.to_thread(privacy.is_opted_out, uid):
                     reply = ("Our team answers through the contact page. Describe the problem there and "
                              f"include your Discord name: {dm_support.contact_url()}")
-                    await interaction.response.send_message(reply)
+                    await interaction.followup.send(reply)
                     await asyncio.to_thread(dm_support.record, uid, "out", "support_contact", reply)
                     return
                 chat_id = await asyncio.to_thread(dm_support.start_chat, uid, name, status.get("tg_id"))
                 reply = ("You're talking to Guildizer support. Tell me what you need in one message and "
                          "I'll answer here. Our team can read this chat.")
-                await interaction.response.send_message(reply, view=dm_support.end_view())
+                await interaction.followup.send(reply, view=dm_support.end_view())
                 await asyncio.to_thread(dm_support.record, uid, "out", "support_start", reply, chat_id)
             elif cid == dm_support.END_ID:
                 ended = await asyncio.to_thread(dm_support.end_chat, uid)
@@ -2334,6 +2338,19 @@ class CoreMixin:
 
     @retention_loop.before_loop
     async def _before_retention(self) -> None:
+        await self.wait_until_ready()
+
+    # --- DMs the API queued (dm_outbox.py); official bot only ---------------------
+    @tasks.loop(seconds=30)
+    async def dm_outbox_loop(self) -> None:
+        try:
+            import dm_outbox
+            await dm_outbox.deliver(self)
+        except Exception:  # noqa: BLE001
+            log.exception("dm outbox delivery failed")
+
+    @dm_outbox_loop.before_loop
+    async def _before_dm_outbox(self) -> None:
         await self.wait_until_ready()
 
     # --- continuous raids: a new original tweet starts a raid --------------------------

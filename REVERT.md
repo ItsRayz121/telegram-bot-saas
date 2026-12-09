@@ -4637,6 +4637,53 @@ On the **Discord Bot (worker)** service:
 - Sent views are stopped first, so discord.py doesn't keep one live view per DM in memory.
 - Button clicks are answered by custom_id in `on_interaction`, so they keep working after restarts.
 
+## `(this commit)` — "Add me to a server" follow-up DM, Discord sign-in cross-check fixes
+**Date:** 2026-12-08 · **Risk:** medium · **Touches:** bot hot path (official bot DMs) / data deletion (account delete, privacy delete, new queue pruned after 90 days)
+
+### What changed
+- **Follow-up DM (new `bot_dms` queue, `dm_outbox.py`):** when someone links Discord to Telegizer and
+  the official bot isn't in any server they manage, one DM is queued ("add me to your first server",
+  with the add button). The worker sends it from a 30-second loop: at most once per Discord account,
+  3 tries, a closed-DMs refusal is not retried, skipped if they unlinked or already added the bot.
+  Rows are pruned after 90 days by the retention sweep (`RETENTION_SUPPORT_DAYS`).
+- **Website:** opening a "Continue with Discord" link while already signed in now asks "Connect
+  Discord to this account?" instead of linking silently (shared computers). Disconnecting one of
+  several Discord accounts unlinks the chosen one (it unlinked the wrong one before).
+- **Account deletion:** every linked Discord account is unlinked first. Discord/Google sign-in
+  accounts with no password can delete by typing DELETE (they could not delete at all before).
+- **Privacy:** /privacy delete and admin GDPR purge now also delete the person's DM log
+  (`support_messages`, `support_chats`) and queued DMs (`bot_dms`).
+- **Smaller fixes:** support caps hold with the DM log off; a quick second line is saved; the
+  admin overview counts in SQL; "Talk to support" acknowledges the click before slow work; the
+  Telegizer `discord_signin_enabled` switch now also hides the bot's and Guildizer's sign-up
+  links; Discord ids left on email/Telegram accounts by the first release are cleared on sign-up.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ No follow-up DM; the previous sign-in, unlink and delete behaviour.
+- ⚠️ Follow-up DMs already sent stay sent. Accounts deleted and rows erased by privacy delete or
+  purge do not come back. Cleared leftover Discord ids are not restored (they opened nothing).
+- ⚠️ The `bot_dms` table stays (unused) until dropped by hand.
+
+### Kill switch (if any)
+On the **Discord Bot (worker)** service:
+- `GUILDIZER_DM_NUDGE_ENABLED=0` — nothing new is queued and nothing queued is sent.
+- Telegizer admin switch `discord_signin_enabled` off — hides "Continue with Discord" on the site,
+  the bot card and Guildizer within about a minute.
+
+### Safety properties (verified, not assumed)
+- Each follow-up is claimed atomically (pending → sending), so two workers can't both send it;
+  one row per Discord account (unique dedupe key) (`tests/test_dm_outbox.py`).
+- Unlink-all only touches Discord accounts linked to the caller's own Telegizer login
+  (`tests/test_account_link.py`).
+- Passwordless delete only for `discord`/`google` accounts without a password; password accounts
+  still need the password (`backend/tests/test_discord_signin.py`).
+
 ## Template — copy this for the next change
 
 ```markdown

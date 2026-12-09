@@ -1106,6 +1106,10 @@ def purge_user(user_id: int):
                        (GuildTeamMember, GuildTeamMember.user_id),
                        (UserGuild, UserGuild.user_id), (Member, Member.user_id)):
         counts[model.__tablename__] = g.db.query(model).filter(col == user_id).delete()
+    from models import BotDm, SupportChat, SupportMessage
+    for model in (SupportMessage, SupportChat, BotDm):      # official bot DM log + queue
+        counts[model.__tablename__] = g.db.query(model).filter(
+            model.discord_user_id == user_id).delete(synchronize_session=False)
 
     # Guild-owned records stay, but usernames are personal data — anonymize.
     anonymized = 0
@@ -1148,14 +1152,19 @@ def support_overview():
     import dm_support
     days = _as_int(request.args.get("days", 7), 7, 1, 90)
     since = datetime.utcnow() - timedelta(days=days)
-    rows = (g.db.query(SupportMessage.direction, SupportMessage.source, SupportMessage.discord_user_id,
-                       SupportMessage.input_tokens, SupportMessage.output_tokens)
-            .filter(SupportMessage.created_at >= since).all())
-    people = {r[2] for r in rows if r[0] == "in"}
-    out_sources = Counter(r[1] for r in rows if r[0] == "out")
-    faq = Counter(s.split(":", 1)[1] for s in out_sources.elements() if s.startswith("faq:"))
-    tokens_in = sum(int(r[3] or 0) for r in rows)
-    tokens_out = sum(int(r[4] or 0) for r in rows)
+    # Counted in SQL: a busy week must not load every message into memory.
+    grouped = (g.db.query(SupportMessage.direction, SupportMessage.source, func.count(SupportMessage.id),
+                          func.coalesce(func.sum(SupportMessage.input_tokens), 0),
+                          func.coalesce(func.sum(SupportMessage.output_tokens), 0))
+               .filter(SupportMessage.created_at >= since)
+               .group_by(SupportMessage.direction, SupportMessage.source).all())
+    people_n = (g.db.query(func.count(func.distinct(SupportMessage.discord_user_id)))
+                .filter(SupportMessage.created_at >= since, SupportMessage.direction == "in").scalar() or 0)
+    out_sources = Counter({src: int(n) for d, src, n, _i, _o in grouped if d == "out"})
+    messages_in = sum(int(n) for d, _s, n, _i, _o in grouped if d == "in")
+    faq = Counter({s.split(":", 1)[1]: n for s, n in out_sources.items() if s.startswith("faq:")})
+    tokens_in = sum(int(i) for _d, _s, _n, i, _o in grouped)
+    tokens_out = sum(int(o) for _d, _s, _n, _i, o in grouped)
     # The questions the fixed answers missed: the best list of what to add next.
     unanswered = []
     fallback_rows = (g.db.query(SupportMessage).filter(SupportMessage.created_at >= since,
@@ -1172,7 +1181,7 @@ def support_overview():
     capped = g.db.query(SupportChat).filter(SupportChat.started_at >= since, SupportChat.status == "capped").count()
     lim = dm_support.limits()
     return jsonify(
-        days=days, people=len(people), messages_in=sum(1 for r in rows if r[0] == "in"),
+        days=days, people=int(people_n), messages_in=messages_in,
         menus=out_sources.get("menu", 0), faq_answers=sum(faq.values()),
         fallbacks=out_sources.get("fallback", 0), ai_replies=out_sources.get("ai", 0),
         support_chats=chats, capped_chats=capped, input_tokens=tokens_in, output_tokens=tokens_out,

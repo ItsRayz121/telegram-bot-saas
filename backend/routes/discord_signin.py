@@ -177,6 +177,11 @@ def discord_signin():
         if blocked:
             return blocked
 
+        # The first release saved the Discord id on linked (email/Telegram) accounts too.
+        # It opens nothing now (only "discord" accounts are looked up), so free it.
+        User.query.filter(User.discord_user_id == discord_id, User.auth_provider != "discord").update(
+            {User.discord_user_id: None}, synchronize_session=False)
+
         name = (claims.get("n") or claims.get("u") or "").strip()[:255] or f"Discord user {discord_id[-4:]}"
         now = datetime.utcnow()
         user = User(

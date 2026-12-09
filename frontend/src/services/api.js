@@ -135,6 +135,22 @@ api.interceptors.response.use(
   }
 );
 
+// This browser's Telegizer user if its login is still good, else null. A plain request,
+// outside the interceptors: a 401 here must not sign out of Guildizer or jump to /login
+// (the Discord sign-in page uses it mid-flow, while a fresh Discord login waits to be linked).
+export async function liveSessionUser() {
+  const token = localStorage.getItem('token');
+  if (!token) return null;
+  try {
+    const r = await axios.get(`${BASE_URL}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` }, withCredentials: true, timeout: 8000,
+    });
+    return r.status === 200 ? (r.data?.user || r.data || {}) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const auth = {
   register: (data) => api.post('/api/auth/register', data),
   login: (data) => api.post('/api/auth/login', data),

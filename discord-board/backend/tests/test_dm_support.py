@@ -335,3 +335,77 @@ def test_admin_endpoints(monkeypatch):
     t = c.get(f"/api/admin/support/people/{LINKED}").get_json()
     assert t["user"]["linked"] is True and t["chats"][0]["ai_replies"] == 1
     assert [m["source"] for m in t["messages"]][-2:] == ["user", "ai"]
+
+
+def test_caps_hold_with_the_dm_log_off(monkeypatch):
+    fake = FakeAI(monkeypatch)
+    monkeypatch.setenv("GUILDIZER_DM_LOG_ENABLED", "0")
+    monkeypatch.setenv("GUILDIZER_SUPPORT_AI_PER_USER_DAY", "1")
+    click(LINKED, "gz:dm:support")
+    dm(LINKED, "first question")
+    click(LINKED, "gz:dm:support")              # a new chat the same day
+    ch = dm(LINKED, "second question")
+    assert len(fake.calls) == 1 and "reached my limit" in ch.sent[0].content
+
+
+def test_quick_second_line_is_kept(monkeypatch):
+    import bot_core
+    FakeAI(monkeypatch)
+    click(LINKED, "gz:dm:support")
+    ch = Channel()
+    asyncio.run(bot()._handle_official_dm(NS(author=NS(id=LINKED, name="x"), content="my bot", channel=ch)))
+    asyncio.run(bot()._handle_official_dm(NS(author=NS(id=LINKED, name="x"), content="can't kick", channel=ch)))
+    assert len(ch.sent) == 1                                 # one reply
+    assert [s for d, s in log(LINKED) if d == "in"][-2:] == ["user", "user"]   # both lines saved
+    bot_core._dm_last.clear()
+
+
+def test_signup_button_follows_the_telegizer_switch(monkeypatch):
+    import account_link
+    import dm_support
+    from config import Config
+
+    class R:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"enabled": False}
+    calls = []
+    monkeypatch.setattr(Config, "TELEGIZER_API_URL", "https://api.example")
+    monkeypatch.setattr(account_link.requests, "get", lambda url, **kw: calls.append(url) or R())
+    account_link._signin_flag[0] = 0.0                       # drop the test default
+    _, view = asyncio.run(_async(lambda: dm_support.card({"linked": False}, 42)))
+    assert view.children[0].url == "https://telegizer.com/register"
+    assert calls == ["https://api.example/api/auth/discord/config"]
+    dm_support.signin_url()
+    assert len(calls) == 1                                   # cached
+
+
+def test_history_keeps_every_turn_with_the_log_off(monkeypatch):
+    import dm_support
+    monkeypatch.setattr(dm_support, "_history", lambda chat_id: [("in", "earlier"), ("out", "answer")])
+    fake = FakeAI(monkeypatch)
+    click(LINKED, "gz:dm:support")
+    dm(LINKED, "new question")
+    assert "Person: earlier" in fake.calls[0][1] and "Support: answer" in fake.calls[0][1]
+
+
+def test_privacy_delete_removes_the_dm_log(monkeypatch):
+    import privacy
+    FakeAI(monkeypatch)
+    from database import SessionLocal
+    from models import BotDm, SupportChat, SupportMessage
+    click(STRANGER, "gz:dm:support")
+    db = SessionLocal()
+    db.add(BotDm(discord_user_id=STRANGER, kind="first_server", dedupe_key=f"t:{STRANGER}"))
+    db.commit()
+    db.close()
+    counts = privacy.delete_user_data(STRANGER)
+    assert counts["support_messages"] >= 1 and counts["support_chats"] == 1 and counts["bot_dms"] == 1
+    db = SessionLocal()
+    try:
+        for m in (SupportMessage, SupportChat, BotDm):
+            assert db.query(m).filter(m.discord_user_id == STRANGER).count() == 0
+    finally:
+        db.close()
