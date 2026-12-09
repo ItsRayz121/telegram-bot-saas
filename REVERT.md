@@ -4769,7 +4769,7 @@ git push origin main
 - Groups per Telegram account: `backend/tests/test_linked_account_groups.py`; servers per Discord account and
   primary only for your own linked accounts: `discord-board/backend/tests/test_account_link.py`.
 - Real browser, desktop + phone: `frontend/e2e/discord-connections.spec.js`, `discord-dashboard-layout.spec.js`.
-- Cross-check fixes (follow-up commit): `/api/auth/telegram/start` and `/poll` added to the CSRF exemptions like
+- Cross-check fixes (`c332f01`): `/api/auth/telegram/start` and `/poll` added to the CSRF exemptions like
   `/api/auth/discord` (a stale login cookie returned "CSRF validation failed"; `test_csrf_exemptions.py`);
   Cancel during a status check no longer signs in (e2e "Cancel stops waiting"); Settings reloads the linked
   Telegram list on connect/disconnect; "Primary" marks the account every device opens with. Revert that
