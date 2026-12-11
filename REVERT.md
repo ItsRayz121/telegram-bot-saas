@@ -57,6 +57,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `SHARED_BANS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Bans stay in their own group; joins aren't checked against the shared list. People already banned stay banned. |
 | `JOIN_REQUESTS_ENABLED` | `0` | **Telegizer.** The bot stops answering join requests; they wait for an admin in Telegram. |
 | `CAS_ENABLED` | `0` | **Telegizer.** Joining members are no longer checked against the CAS spammer list. |
+| `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4972,6 +4973,39 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_cas.py` on both bot types: no key means no request, timeouts let people in, the pause, report-only mode.
 - Not tested against the live CAS service (no key yet).
+
+## Deleted and edited message log (Discord + Telegram)
+**Date:** 2026-12-11 · **Risk:** low · **Touches:** bot hot path (message edits and deletes)
+**Commit:** `git log --oneline --grep="message log for deleted"`
+
+### What changed
+- **Discord**, official and custom bots, **off by default** (Moderation > Behavior > Message log): members' deleted and
+  edited messages are posted to a staff channel. The text is read from the bot's memory and never saved in our database.
+  Posts are batched every 2 seconds and capped, so a purge or raid can't flood the channel.
+- **Telegram**, official and custom bots, **off by default** (Moderation > Edited messages): an edit made more than a
+  minute after posting is saved in the activity log with the text before and after. At most 30 an hour per group.
+  Telegram doesn't report deleted messages to bots.
+- Writing a Telegram entry also deletes that group's own `message_edited` entries older than 30 days, nothing else.
+- The official Discord bot keeps 5000 recent messages in memory instead of 1000, about 10 MB more (estimate).
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Nothing new is logged.
+- ⚠️ Posts already in the staff channel, and saved Telegram entries, stay.
+
+### Kill switch
+- `MESSAGE_LOG_ENABLED=0` on **Discord Bot (worker)** and/or **telegram-bot-saas**.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_message_log.py`: the log never logs itself, bots are skipped, batching and cap, a
+  logging error never stops edit moderation.
+- `backend/tests/test_edit_log.py` on both bot types: only opted-in groups are remembered, hourly cap, cleanup touches
+  only its own entries.
 
 ## Template — copy this for the next change
 

@@ -320,6 +320,7 @@ export default function ProtectionTab({
   const setWl = setSection('warn_ladder');
   const setRp = setSection('reports');
   const setMl = setSection('mod_log');
+  const setMsl = setSection('message_log');
   const setAa = setSection('admin_alerts');
   const setSr = setSection('social_replies');
 
@@ -1207,6 +1208,37 @@ export default function ProtectionTab({
               {staffNote('mod_log')}
               {cfg.mod_log?.enabled && <LogChannelCheck guildId={guildId} channelId={cfg.mod_log?.channel_id} onRecheck={refreshAccess} />}
               <StaffReport guildId={guildId} logChannelSet={!!(cfg.mod_log?.enabled && cfg.mod_log?.channel_id)} />
+            </GuildizerCollapsibleCard>
+          </Grid>
+
+          <Grid item xs={12}>
+            <GuildizerCollapsibleCard id="gz.moderation.message_log" status={!!cfg.message_log?.enabled} title="Message log"
+              help="Posts members' deleted and edited messages to a staff channel. Text is read from the bot's memory, so messages posted before its last restart, or long ago, show without it. We don't store the text.">
+              <FormControlLabel
+                control={<Switch checked={!!cfg.message_log?.enabled} onChange={(e) => setMsl({ enabled: e.target.checked })} />}
+                label="Log deleted and edited messages"
+              />
+              {offerPrivate(cfg.message_log?.enabled && cfg.message_log?.channel_id) && (
+                <PrivateLogChannel guildId={guildId} section="message_log" onCreated={privateChannelCreated('message_log')} />
+              )}
+              {staffNote('message_log')}
+              {cfg.message_log?.enabled && (
+                <>
+                  {channelSelect('Post to', cfg.message_log?.channel_id, (v) => setMsl({ channel_id: v }), 'Pick a channel')}
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 2 }} mt={1} useFlexGap>
+                    <FormControlLabel label="Deleted messages"
+                      control={<Switch checked={cfg.message_log?.log_deletes !== false} onChange={(e) => setMsl({ log_deletes: e.target.checked })} />} />
+                    <FormControlLabel label="Edited messages"
+                      control={<Switch checked={cfg.message_log?.log_edits !== false} onChange={(e) => setMsl({ log_edits: e.target.checked })} />} />
+                  </Stack>
+                  <Autocomplete multiple size="small" disableCloseOnSelect options={textChannels} sx={{ my: 2 }}
+                    getOptionLabel={(c) => `# ${c.name}`} isOptionEqualToValue={(a, b) => a.id === b.id}
+                    value={textChannels.filter((c) => (cfg.message_log?.ignore_channel_ids || []).includes(String(c.id)))}
+                    onChange={(_, v) => setMsl({ ignore_channel_ids: v.map((c) => String(c.id)) })}
+                    renderInput={(p) => <TextField {...p} label="Channels to leave out" helperText="Leave out private channels that people in the log channel shouldn't read." />} />
+                  <LogChannelCheck guildId={guildId} channelId={cfg.message_log?.channel_id} onRecheck={refreshAccess} />
+                </>
+              )}
             </GuildizerCollapsibleCard>
           </Grid>
 

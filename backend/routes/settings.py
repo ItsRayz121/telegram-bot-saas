@@ -34,6 +34,8 @@ _ALLOWED_SETTING_KEYS = {
     "join_requests",
     # known-spammer check (cas.py)
     "cas",
+    # edited-message log (edit_log.py)
+    "edit_log",
     # scheduled group close (night_mode.py)
     "night_mode",
 }

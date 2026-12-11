@@ -2613,7 +2613,11 @@ class BotInstance:
         """AutoMod for edits (content rules only). Same as official_bot.on_edited_message."""
         from .bot_features.moderation import edit_moderation_enabled, is_moderatable_edit
         message = update.edited_message
-        if not is_moderatable_edit(message) or not edit_moderation_enabled():
+        if not is_moderatable_edit(message):
+            return
+        from . import edit_log
+        await asyncio.to_thread(edit_log.record, self.app_context, f"bot:{self.bot_id}", message)
+        if not edit_moderation_enabled():
             return
         try:
             chat = message.chat
@@ -2635,6 +2639,8 @@ class BotInstance:
         group = await self._get_or_create_group(chat_id, chat.title, context.bot, chat_type=chat.type)
         if not group:
             return  # private chat or limit reached — skip all processing
+        from . import edit_log
+        edit_log.remember(group.settings, update.message)
 
         with self.app_context.app_context():
             from .database import DatabaseManager

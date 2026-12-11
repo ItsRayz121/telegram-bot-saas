@@ -66,6 +66,7 @@ import RankCardStyle from '../components/RankCardStyle';
 import NightModeCard from '../components/NightModeCard';
 import SharedBans from '../components/SharedBans';
 import JoinRequests from '../components/JoinRequests';
+import EditedMessages from '../components/EditedMessages';
 import { FlowSteps } from '../components/FlowEmptyState';
 import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
@@ -1381,6 +1382,13 @@ function GroupSettingsInner() {
                 <FeatureAlerts items={protectionAlerts('cas_')} fmt={fmtTs} onSeeAll={seeProtection} />
               </CollapsibleCard>
             )}
+
+            <CollapsibleCard id="tg.moderation.edit_log" status={!!settingsData.edit_log?.enabled} title="Edited messages"
+              help="Records messages changed more than a minute after posting, with the text before and after. Kept for 30 days. Telegram doesn't tell bots about deleted messages, so those can't be shown here.">
+              <FormControlLabel label="Record edited messages"
+                control={<Switch checked={!!settingsData.edit_log?.enabled} onChange={(e) => updateSetting('edit_log.enabled', e.target.checked)} />} />
+              {settingsData.edit_log?.enabled && <EditedMessages botId={botId} groupId={groupId} fmt={fmtTs} />}
+            </CollapsibleCard>
 
             {/* Raid Mode — behaviour-based coordinated-spam lockdown (Phase 3) */}
             <CollapsibleCard

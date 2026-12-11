@@ -37,7 +37,9 @@ class GuildizerBot(bot_core.CoreMixin, discord.AutoShardedClient):
     custom_bot_id = None   # None = the official bot identity
 
     def __init__(self) -> None:
-        super().__init__(intents=bot_core.build_intents())
+        # Shared by every server, and the only source of a deleted message's old text
+        # (message_log.py), so larger than discord.py's default of 1000.
+        super().__init__(intents=bot_core.build_intents(), max_messages=5000)
         self.tree = bot_core.GuildizerTree(self)
         self._booted = False   # guard one-time startup work across (re)connects/shards
 

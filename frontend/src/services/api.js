@@ -259,6 +259,8 @@ export const sharedBans = (botId, groupId) => {
 
 export const casStatus = (botId, groupId) => api.get(`${groupBase(botId, groupId)}/cas/status`);
 
+export const editLog = (botId, groupId) => api.get(`${groupBase(botId, groupId)}/edit-log`);
+
 export const joinRequests = {
   status: (botId, groupId) => api.get(`${groupBase(botId, groupId)}/join-requests/status`),
   createLink: (botId, groupId) => api.post(`${groupBase(botId, groupId)}/join-requests/link`),

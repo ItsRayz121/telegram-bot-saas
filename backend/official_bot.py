@@ -2691,7 +2691,11 @@ async def on_edited_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     from .bot_features.moderation import edit_moderation_enabled, is_moderatable_edit
     message = update.edited_message
     flask_app = context.bot_data.get("flask_app")
-    if not flask_app or not is_moderatable_edit(message) or not edit_moderation_enabled():
+    if not flask_app or not is_moderatable_edit(message):
+        return
+    from . import edit_log
+    await asyncio.to_thread(edit_log.record, flask_app, "official", message)
+    if not edit_moderation_enabled():
         return
     group_id = str(message.chat_id)
     try:
@@ -2732,6 +2736,8 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if thread_id and is_topic and _capture_topic_official(tg, thread_id, None):
                     flag_modified(tg, "settings")
                 db.session.commit()
+                from . import edit_log
+                edit_log.remember(tg.settings, message)
     except Exception:
         pass
 

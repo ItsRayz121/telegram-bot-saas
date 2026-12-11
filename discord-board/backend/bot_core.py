@@ -49,6 +49,7 @@ import slow_mode
 import knowledge
 import content_runtime
 import governor
+import message_log
 import mod_log
 import guild_pulse
 import guild_sync
@@ -711,6 +712,7 @@ class CoreMixin:
                     cfg, message.channel.id,
                     [r.id for r in getattr(message.author, "roles", [])],
                     [(cfg.get("mod_log") or {}).get("channel_id"),
+                     (cfg.get("message_log") or {}).get("channel_id"),
                      (cfg.get("admin_alerts") or {}).get("channel_id")]):
                 sd = slow_mode.check(message.guild.id, message.author.id, cfg)
             if sd is not None:
@@ -809,9 +811,63 @@ class CoreMixin:
         content rules too. Raw event: it also fires for messages older than the cache.
         XP, auto-replies, mirrors, workflows and rate counters do not run on edits."""
         try:
+            await self._log_edit(payload)
+        except Exception:  # noqa: BLE001 - logging must never stop moderation
+            log.exception("message log failed for guild %s", payload.guild_id)
+        try:
             await self._moderate_edit(payload)
         except Exception:  # noqa: BLE001 - an edit must never break the event loop
             log.exception("edit moderation failed for guild %s", payload.guild_id)
+
+    # --- deleted / edited message log (message_log.py) ----------------------------
+    async def _message_log_cfg(self, guild_id, channel_id, kind):
+        """(guild, channel, cfg) when this change should be logged, else None."""
+        if guild_id is None or not message_log.enabled() or not serves(self, guild_id):
+            return None
+        guild = self.get_guild(guild_id)
+        channel = guild.get_channel_or_thread(channel_id) if guild else None
+        if channel is None:
+            return None
+        cfg = await asyncio.to_thread(self._load_moderation, guild_id)
+        return (guild, channel, cfg) if message_log.wants(cfg, kind, channel) else None
+
+    async def _log_edit(self, payload: discord.RawMessageUpdateEvent) -> None:
+        data = payload.data
+        if (not data.get("edited_timestamp") or data.get("webhook_id") or not data.get("author")
+                or data["author"].get("bot", False)):
+            return
+        before = payload.cached_message.content if payload.cached_message is not None else None
+        if before is not None and before == (data.get("content") or ""):
+            return
+        found = await self._message_log_cfg(payload.guild_id, payload.channel_id, "log_edits")
+        if found:
+            guild, channel, cfg = found
+            message = discord.Message(state=self._connection, channel=channel, data=data)
+            message_log.queue(self, guild, cfg["message_log"]["channel_id"],
+                              message_log.edited_embed(before, message, channel))
+
+    async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent) -> None:
+        cached = payload.cached_message
+        if cached is not None and (cached.author.bot or cached.webhook_id):
+            return
+        try:
+            found = await self._message_log_cfg(payload.guild_id, payload.channel_id, "log_deletes")
+            if found:
+                guild, channel, cfg = found
+                message_log.queue(self, guild, cfg["message_log"]["channel_id"],
+                                  message_log.deleted_embed(cached, channel))
+        except Exception:  # noqa: BLE001
+            log.exception("message log failed for guild %s", payload.guild_id)
+
+    async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent) -> None:
+        try:
+            found = await self._message_log_cfg(payload.guild_id, payload.channel_id, "log_deletes")
+            if found:
+                guild, channel, cfg = found
+                embed, file = message_log.bulk_embed(len(payload.message_ids), payload.cached_messages, channel)
+                message_log.queue(self, guild, cfg["message_log"]["channel_id"], embed, file)
+        except Exception:  # noqa: BLE001
+            log.exception("message log failed for guild %s", payload.guild_id)
 
     async def _moderate_edit(self, payload: discord.RawMessageUpdateEvent) -> None:
         data = payload.data

@@ -173,3 +173,47 @@ test('known spammers: shown only when the server has a CAS key, saved with the p
   await page.getByRole('button', { name: /^Save/ }).first().click();
   await expect.poll(() => state.saved?.cas?.enabled).toBe(true);
 });
+
+// ── Message log ──────────────────────────────────────────────────────────────────────────
+
+test('discord message log: private channel button, what to log, saved', async ({ page }) => {
+  await setup(page);
+  let saved = null;
+  const cfg = { warnings: {}, warn_ladder: { steps: [] }, auto_clean: {}, mod_log: {}, admin_alerts: {}, automod: {}, command_permissions: {},
+    bot_policy: {}, anti_nuke: {}, emoji_reactions: {}, social_replies: {}, reports: {},
+    message_log: { enabled: false, channel_id: null, log_deletes: true, log_edits: true, ignore_channel_ids: [] } };
+  await page.route('**/api/guilds/101/moderation', (r) => {
+    if (r.request().method() === 'PUT') { saved = r.request().postDataJSON(); return json(r, { ...cfg, ...saved }); }
+    return json(r, cfg);
+  });
+  await page.goto('/guildizer/servers/101?tab=moderation&sub=Behavior');
+  const card = page.getByRole('button', { name: /^Message log/ });
+  if (!(await card.isVisible().catch(() => false))) await page.getByRole('button', { name: 'Behavior' }).or(page.getByRole('tab', { name: 'Behavior' })).first().click({ timeout: 20000 });
+  await card.click();
+  await page.getByLabel('Log deleted and edited messages').check();
+  await page.getByLabel('Edited messages', { exact: true }).uncheck();
+  await expect(page.getByLabel('Channels to leave out')).toBeVisible();
+  await noSideScroll(page);
+  await card.scrollIntoViewIfNeeded();
+  await shot(page, 'message-log');
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect.poll(() => saved?.message_log?.enabled).toBe(true);
+  expect(saved.message_log.log_edits).toBe(false);
+});
+
+for (const [kind, url, api] of [['official', `/groups/${TG}`, `**/api/telegram-groups/${TG}/edit-log`], ['custom', '/bot/3/group/7', '**/api/bots/3/groups/7/edit-log']]) {
+  test(`telegram-${kind} edited messages: switch, entries, save`, async ({ page }) => {
+    const state = await setupTelegram(page, { automod: {} });
+    await page.route(api, (r) => json(r, { entries: [{ id: 1, detail: `@sam: hello → https://scam.example/${'a'.repeat(120)}`, created_at: '2026-12-11T09:00:00' }] }));
+    await page.goto(url);
+    const card = page.getByRole('button', { name: /^Edited messages/ });
+    await card.click({ timeout: 20000 });
+    await page.getByLabel('Record edited messages').check();
+    await expect(page.getByText(/@sam: hello → https/)).toBeVisible();
+    await noSideScroll(page);
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, `edit-log-${kind}`);
+    await page.getByRole('button', { name: /^Save/ }).first().click();
+    await expect.poll(() => state.saved?.edit_log?.enabled).toBe(true);
+  });
+}

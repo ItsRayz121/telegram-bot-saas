@@ -371,6 +371,19 @@ def update_moderation(guild_id: int):
             ch = ml_in["channel_id"]
             ml["channel_id"] = str(ch) if ch and str(ch).isdigit() else None
         extra["mod_log"] = ml
+    if isinstance(body.get("message_log"), dict):
+        msl_in = body["message_log"]
+        msl = dict(extra.get("message_log") or {})
+        for key in ("enabled", "log_deletes", "log_edits"):
+            if key in msl_in:
+                msl[key] = bool(msl_in[key])
+        if "channel_id" in msl_in:
+            ch = msl_in["channel_id"]
+            msl["channel_id"] = str(ch) if ch and str(ch).isdigit() else None
+        if isinstance(msl_in.get("ignore_channel_ids"), list):
+            msl["ignore_channel_ids"] = list(dict.fromkeys(
+                str(x) for x in msl_in["ignore_channel_ids"] if str(x).isdigit()))[:50]
+        extra["message_log"] = msl
     if isinstance(body.get("admin_alerts"), dict):
         aa_in = body["admin_alerts"]
         aa = dict(extra.get("admin_alerts") or {})
@@ -795,6 +808,7 @@ def get_bot_access(guild_id: int):
 # Sections whose channel the dashboard can create for the owner, and the channel's name.
 _PRIVATE_CHANNELS = {
     "mod_log": ("guildizer-mod-log", "Guildizer mod-action log. Staff only."),
+    "message_log": ("guildizer-message-log", "Deleted and edited messages. Staff only."),
     "admin_alerts": ("guildizer-alerts", "Guildizer critical alerts. Staff only."),
 }
 

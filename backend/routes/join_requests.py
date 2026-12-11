@@ -2,7 +2,7 @@
 saved with the group settings; these routes report the setup and make an approval link."""
 from flask import Blueprint, jsonify
 
-from .. import cas, join_requests
+from .. import cas, edit_log, join_requests
 from ..group_ref import dual_route, telegram_call
 from ..middleware.rate_limit import rate_limit
 
@@ -30,3 +30,9 @@ def join_requests_link(ref):
 def cas_status(ref):
     """The dashboard shows the CAS card only when this server has a CAS key."""
     return jsonify({"available": cas.available()})
+
+
+@dual_route(join_requests_bp, "/edit-log", ["GET"])
+@rate_limit(requests_per_minute=60)
+def edited_messages(ref):
+    return jsonify({"entries": edit_log.latest(ref)})

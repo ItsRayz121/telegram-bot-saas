@@ -303,6 +303,9 @@ _DEFAULTS: dict = {
     # ── Known spammers (cas.py) ───────────────────────────────────────────────
     "cas": {"enabled": False, "action": "ban"},   # ban | log
 
+    # ── Edited-message log (edit_log.py) ──────────────────────────────────────
+    "edit_log": {"enabled": False},
+
     # ── Join requests (join_requests.py) ──────────────────────────────────────
     # Off by default. Only matters in groups that approve new members.
     "join_requests": {

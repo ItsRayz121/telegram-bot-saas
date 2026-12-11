@@ -170,6 +170,9 @@ EXTRA_DEFAULTS = {
     # every moderation action (automod removals + manual mod commands) is
     # mirrored there as an embed (mod_log.py).
     "mod_log": {"enabled": False, "channel_id": None},
+    # Deleted / edited messages, posted to a staff channel (message_log.py).
+    "message_log": {"enabled": False, "channel_id": None, "log_deletes": True,
+                    "log_edits": True, "ignore_channel_ids": []},
     # Phase 2 parity — consolidated critical-alerts channel. One place an admin
     # gets the high-signal safety events, instead of wiring each feature's own
     # channel. Additive: per-feature alert channels still work (admin_alerts.py).
