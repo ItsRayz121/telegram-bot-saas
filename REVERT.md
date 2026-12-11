@@ -59,6 +59,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `CAS_ENABLED` | `0` | **Telegizer.** Joining members are no longer checked against the CAS spammer list. |
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
 | `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
+| `SOCIAL_ALERTS_ENABLED` | `0` | **Guildizer + Telegizer.** Social alerts stop checking and posting. Alerts are kept. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -5043,6 +5044,47 @@ git push origin main
   leaves the appeal open, two admins can't both answer, only staff can answer, a person can only appeal as themselves,
   and the message failing never stops the ban.
 - Not tested against live Telegram or Discord.
+
+## Social alerts: YouTube, RSS, X, Twitch (Telegram + Discord)
+**Date:** 2026-12-11 · **Risk:** medium · **Touches:** live plan limit (new), background posting
+**Commit:** `git log --oneline --grep="social alerts"`
+
+### What changed
+- New tab, Automation > Social Alerts. The bot posts in a group or channel when a followed YouTube channel, RSS feed,
+  X account or Twitch channel has something new. Official and custom bots on both platforms. Nothing runs until
+  somebody adds an alert.
+- **Plan limit, counting active alerts per group or server:** 1 on Free, 10 on Pro, 25 on Enterprise (Telegram).
+  Checked when an alert is added or switched on. Alerts already running are not switched off when a plan ends.
+- Alerts run in the Telegram web service's scheduler and in the Discord Bot (worker). Addresses typed by owners are only
+  fetched when they are public, on every redirect.
+- After 5 failures in a row (about 17 hours) an alert is paused and the owner is told once.
+- X alerts use the owner's own twitterapi.io key and never the platform's. Twitch is hidden until `TWITCH_CLIENT_ID` and
+  `TWITCH_CLIENT_SECRET` are set on both services (and on the Discord web API, which shows the option).
+- New table `social_alerts` in both databases. Deleted with the owner's account on Telegram.
+- The cookie banner now sits under dialogs; on a phone it covered their buttons.
+
+### Kill switch
+`SOCIAL_ALERTS_ENABLED=0` on `telegram-bot-saas` (Telegram) and on **Discord Bot (worker)** and **Discord Board (web API)**.
+Alerts are kept. When it's switched back on, posts older than 48 hours are skipped.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ No more checks or posts; the tab disappears.
+- ⚠️ Messages already posted stay. The `social_alerts` tables stay and are harmless.
+- ⚠️ X requests already made on an owner's twitterapi.io key are spent.
+
+### How to know it broke
+- Railway logs: `social alert <id> failed`, or `_run_social_alerts` timing out.
+- The same video or article posted twice, or old posts appearing right after an alert is added.
+
+### Tests
+- `backend/tests/test_social_feeds.py` (parsing, private addresses refused, what counts as new, both copies identical),
+  `test_social_alerts.py` in both backends, and the browser tests in `frontend/e2e/bot-gaps.spec.js`.
 
 ## Template — copy this for the next change
 

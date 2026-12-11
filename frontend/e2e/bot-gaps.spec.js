@@ -3,7 +3,7 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const { isolate } = require('./helpers');
-const { setup, json } = require('./discord-stubs');
+const { setup, json, ago } = require('./discord-stubs');
 
 const shot = (target, name) => target.screenshot({ path: path.join(__dirname, '__parity__', `gap-${name}-${test.info().project.name}.png`) });
 const noSideScroll = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
@@ -296,4 +296,97 @@ test('appeal page: a server that takes no appeals', async ({ page }) => {
   await page.route('**/api/appeals/102', (r) => json(r, { error: 'off' }, 404));
   await page.goto('/appeal/102');
   await expect(page.getByText(/doesn’t take ban appeals/)).toBeVisible({ timeout: 20000 });
+});
+
+// ── Social alerts: the same screen on Telegram (official + custom bot) and Discord ──────────
+
+async function alertsFlow(page, base, { name, fill, sent, place }) {
+  const rows = [{ id: 1, kind: 'rss', source: 'https://b.example/feed', name: 'A blog with a really long name that has to wrap somewhere', topic_id: 12,
+    channel_id: '1', role_id: 'r1', template: '', active: false, failures: 5, last_error: "That website couldn't be found.", last_posted_at: ago(90) }];
+  const calls = [];
+  let refuse = true;
+  await page.route(`**${base}/social-alerts**`, (r) => {
+    const m = r.request().method();
+    const path = new URL(r.request().url()).pathname.split('/social-alerts')[1];
+    const body = r.request().postDataJSON?.() || null;
+    if (m !== 'GET') calls.push([m, path, body]);
+    if (m === 'POST' && !path) {
+      if (refuse) { refuse = false; return json(r, { error: "That channel couldn't be found." }, 400); }
+      rows.push({ ...rows[0], id: 2, kind: body.kind, name: 'My Channel', active: true, last_error: null, failures: 0, last_posted_at: null });
+      return json(r, { alert: rows[1] }, 201);
+    }
+    if (m === 'DELETE') { rows.shift(); return json(r, { ok: true }); }
+    if (m !== 'GET') return json(r, { ok: true });
+    return json(r, { alerts: rows, limit: 1, kinds: ['youtube', 'rss', 'x'], has_x_key: false, kill_switch: false,
+      default_templates: { youtube: '{name} posted a new video: {title}\n{link}', rss: 'New from {name}: {title}\n{link}', x: '{name} posted on X:\n{link}' } });
+  });
+  return async () => {
+    await expect(page.getByRole('heading', { name: 'Social alerts' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Paused. Switch it on to try again.')).toBeVisible();
+    await page.getByRole('button', { name: 'Send test' }).click();
+    await expect(page.getByText('Test message sent')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Add alert' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Follow').click();
+    await page.getByRole('option', { name: 'X account' }).click();
+    await expect(dialog.getByRole('link', { name: 'Add it under Campaigns' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Add alert' })).toBeDisabled();
+    await dialog.getByLabel('Follow').click();
+    await page.getByRole('option', { name: 'YouTube channel' }).click();
+    await dialog.getByLabel('Channel link or @name').fill('@mychannel');
+    await fill(dialog);
+    await noSideScroll(page);
+    await shot(page, `${name}-form`);
+    await dialog.getByRole('button', { name: 'Add alert' }).click();
+    await expect(dialog.getByText("That channel couldn't be found.")).toBeVisible();      // what was typed stays
+    await dialog.getByRole('button', { name: 'Add alert' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText('My Channel')).toBeVisible();
+    expect(calls.filter((c) => c[1] === '').pop()[2]).toMatchObject({ kind: 'youtube', source: '@mychannel', ...sent });
+
+    await expect(page.getByRole('button', { name: 'Add alert' })).toBeDisabled();
+    await expect(page.getByText(`Your plan includes 1 active alert per ${place}. Pro includes 10.`)).toBeVisible();
+    await noSideScroll(page);
+    await shot(page, name);
+    await page.getByRole('button', { name: /^Delete A blog/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByText(/^A blog with/)).toBeHidden();
+    expect(calls.pop()[0]).toBe('DELETE');
+  };
+}
+
+for (const [kind, url, base] of [
+  ['official', `/groups/${encodeURIComponent(TG)}?tab=automation&sub=Social%20Alerts`, `/api/telegram-groups/${TG}`],
+  ['custom', '/bot/3/group/7?tab=automation&sub=Social%20Alerts', '/api/bots/3/groups/7'],
+]) {
+  test(`social alerts, ${kind} Telegram bot: add, plan limit, test, delete`, async ({ page }) => {
+    await setupTelegram(page, {});
+    await page.route('**/forum-topics', (r) => json(r, { topics: [{ thread_id: 12, name: 'News' }] }));
+    const flow = await alertsFlow(page, base, {
+      name: `social-alerts-${kind}`, place: 'group', sent: { topic_id: 12 },
+      fill: async (dialog) => {
+        await dialog.getByText('Main group chat', { exact: true }).click();
+        await page.getByRole('option', { name: /News/ }).click();
+      },
+    });
+    await page.goto(url);
+    await flow();
+  });
+}
+
+test('social alerts, Discord: add, plan limit, test, delete', async ({ page }) => {
+  await setup(page);
+  const flow = await alertsFlow(page, '/api/guilds/101', {
+    name: 'social-alerts-discord', place: 'server', sent: { channel_id: '2', role_id: 'r1' },
+    fill: async (dialog) => {
+      await expect(dialog.getByRole('button', { name: 'Add alert' })).toBeDisabled();
+      await dialog.getByLabel('Post in').click();
+      await page.getByRole('option', { name: '# support' }).click();
+      await dialog.getByLabel('Mention a role (optional)').click();
+      await page.getByRole('option', { name: '@Moderator' }).click();
+    },
+  });
+  await page.goto('/guildizer/servers/101?tab=Automation&sub=Social%20Alerts');
+  await flow();
 });

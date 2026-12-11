@@ -3271,6 +3271,8 @@ def _scheduler_loop(app):
             _run_task_with_timeout(_run_night_mode, timeout=55, label="_run_night_mode", flask_app=app)
             # Join requests nobody answered in time (join_requests.py).
             _run_task_with_timeout(_run_join_requests, timeout=55, label="_run_join_requests", flask_app=app)
+            # New videos, articles, posts and streams people follow (social_alerts.py).
+            _run_task_with_timeout(_run_social_alerts, timeout=55, label="_run_social_alerts", flask_app=app)
             # Check subscription expiry warnings every 6 hours
             if now_ts - _last_expiry_check[0] > 6 * 3600:
                 _last_expiry_check[0] = now_ts
@@ -3670,6 +3672,13 @@ def _run_join_requests():
     summary = join_requests.sweep()
     if any(summary.values()):
         _scheduler_log.info("[SCHEDULER] join requests: %s", summary)
+
+
+def _run_social_alerts():
+    from . import social_alerts
+    stats = social_alerts.run_due()
+    if stats["sent"]:
+        _scheduler_log.info("[SCHEDULER] social alerts: %s", stats)
 
 
 def _run_official_scheduled_polls():

@@ -3329,6 +3329,37 @@ class BanAppeal(db.Model):
                 "decided_at": self.decided_at.isoformat() + "Z" if self.decided_at else None}
 
 
+class SocialAlert(db.Model):
+    """"Post here when this source has something new" (social_alerts.py)."""
+    __tablename__ = "social_alerts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)           # "official" | "bot:<id>"
+    owner_user_id = db.Column(db.Integer, nullable=True, index=True)   # the group's owner; no FK
+    created_by = db.Column(db.Integer, nullable=True)
+    kind = db.Column(db.String(16), nullable=False)              # youtube | rss | x | twitch
+    source_key = db.Column(db.String(500), nullable=False)       # channel id, feed URL, handle or login
+    name = db.Column(db.String(120), nullable=False)
+    topic_id = db.Column(db.BigInteger, nullable=True)
+    template = db.Column(db.String(500), nullable=True)          # empty = the default text
+    active = db.Column(db.Boolean, default=True, nullable=False)
+    seen = db.Column(db.JSON, nullable=True)                     # post ids dealt with; NULL = not checked yet
+    next_check_at = db.Column(db.DateTime, nullable=False, index=True)
+    failures = db.Column(db.Integer, default=0, nullable=False)  # in a row
+    last_error = db.Column(db.String(300), nullable=True)
+    last_posted_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.Index("idx_social_alerts_chat_bot", "chat_id", "bot_key"),)
+
+    def to_dict(self):
+        return {"id": self.id, "kind": self.kind, "source": self.source_key, "name": self.name,
+                "topic_id": self.topic_id, "template": self.template or "", "active": self.active,
+                "last_error": self.last_error, "failures": self.failures or 0,
+                "last_posted_at": self.last_posted_at.isoformat() + "Z" if self.last_posted_at else None}
+
+
 class GroupCloseState(db.Model):
     """Runtime state of a scheduled group close (night_mode.py).
 

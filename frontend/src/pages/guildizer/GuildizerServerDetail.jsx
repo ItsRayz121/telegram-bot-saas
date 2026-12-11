@@ -33,7 +33,7 @@ import TeamTab from './tabs/TeamTab';
 import SettingsTransfer from '../../components/SettingsTransfer';
 import {
   SchedulerSubtab, AutoReplySubtab, PollsSubtab, ForwardingSubtab,
-  WorkflowsSubtab, WebhooksSubtab, ThreadsSubtab,
+  WorkflowsSubtab, WebhooksSubtab, ThreadsSubtab, SocialAlertsSubtab,
 } from './tabs/AutomationSubtabs';
 import {
   InviteLinksSubtab, TicketsSubtab, StarboardSubtab, BoostsSubtab,
@@ -62,9 +62,9 @@ const AREAS = [
   // Raids are a campaign type and live in Campaigns (as on Telegizer), not in their own subtab.
   { label: 'Engagement', icon: ForumIcon, subs: ['Invite Links', 'Campaigns', 'Tickets', 'Starboard', 'Boosts', 'Events'] },
   { label: 'AI & Integrations', icon: SmartToy, subs: ['Knowledge Base', 'Escalation'] },
-  // Telegizer Automation order is Scheduler · Auto Reply · Polls · Forwarding · Workflows · Webhooks;
+  // Telegizer Automation order is Scheduler · Auto Reply · Polls · Forwarding · Workflows · Webhooks · Social Alerts;
   // the Discord-only "Threads" subtab trails so the shared subtabs keep Telegizer's order/positions.
-  { label: 'Automation', icon: Bolt, subs: ['Scheduler', 'Auto Reply', 'Polls', 'Forwarding', 'Workflows', 'Webhooks', 'Threads'] },
+  { label: 'Automation', icon: Bolt, subs: ['Scheduler', 'Auto Reply', 'Polls', 'Forwarding', 'Workflows', 'Webhooks', 'Social Alerts', 'Threads'] },
   // Telegizer Analytics lands on "Members" first; the Guildizer-only "Overview" trails so the
   // default landing subtab and the shared subtab order both match Telegizer 1:1.
   { label: 'Analytics', icon: Assessment, subs: ['Members', 'Leaderboard', 'Audit Log', 'Warnings', 'Digest', 'AI Activity', 'Overview'] },
@@ -512,6 +512,7 @@ function GuildizerServerDetailInner() {
             {key === 'Automation/Auto Reply' && <AutoReplySubtab guildId={guildId} />}
             {key === 'Automation/Polls' && <PollsSubtab guildId={guildId} channels={channels} />}
             {key === 'Automation/Forwarding' && <ForwardingSubtab guildId={guildId} channels={channels} />}
+            {key === 'Automation/Social Alerts' && <SocialAlertsSubtab guildId={guildId} channels={channels} roles={roles} />}
             {key === 'Automation/Threads' && <ThreadsSubtab guildId={guildId} channels={channels} />}
             {key === 'Automation/Workflows' && <WorkflowsSubtab guildId={guildId} channels={channels} roles={roles} />}
             {key === 'Automation/Webhooks' && <WebhooksSubtab guildId={guildId} channels={channels} />}

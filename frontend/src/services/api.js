@@ -266,6 +266,17 @@ export const banAppeals = (botId, groupId) => {
   return { list: () => api.get(url), decide: (id, body) => api.post(`${url}/${id}`, body) };
 };
 
+export const socialAlerts = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/social-alerts`;
+  return {
+    list: () => api.get(url),
+    create: (body) => api.post(url, body),
+    update: (id, body) => api.put(`${url}/${id}`, body),
+    remove: (id) => api.delete(`${url}/${id}`),
+    test: (id) => api.post(`${url}/${id}/test`),
+  };
+};
+
 export const joinRequests = {
   status: (botId, groupId) => api.get(`${groupBase(botId, groupId)}/join-requests/status`),
   createLink: (botId, groupId) => api.post(`${groupBase(botId, groupId)}/join-requests/link`),

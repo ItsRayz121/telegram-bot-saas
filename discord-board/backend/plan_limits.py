@@ -19,6 +19,7 @@ LIMITS = {
         # Matches Telegizer's FREE_MAX_CUSTOM_FIELDS. Pro is capped at 4 by
         # Discord's modal limit (5 components incl. the proof input), not by plan.
         "campaign_fields": 3,
+        "social_alerts": 1,
     },
     "pro": {
         "active_campaigns": 10,
@@ -30,6 +31,7 @@ LIMITS = {
         "auto_responses": 50,
         "knowledge_docs": 50,
         "campaign_fields": 4,
+        "social_alerts": 10,
     },
 }
 

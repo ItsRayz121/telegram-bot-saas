@@ -1101,6 +1101,36 @@ class BanAppeal(Base):
                 "created_at": iso(self.created_at), "decided_at": iso(self.decided_at)}
 
 
+class SocialAlert(Base):
+    """"Post here when this source has something new" (social_alerts.py)."""
+
+    __tablename__ = "social_alerts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    created_by = Column(BigInteger)
+    kind = Column(String(16), nullable=False)              # youtube | rss | x | twitch
+    source_key = Column(String(500), nullable=False)       # channel id, feed URL, handle or login
+    name = Column(String(120), nullable=False)
+    channel_id = Column(BigInteger, nullable=False)
+    role_id = Column(BigInteger)                           # mentioned with each alert
+    template = Column(String(500))                         # empty = the default text
+    active = Column(Boolean, default=True, nullable=False)
+    seen = Column(JSON)                                    # post ids dealt with; NULL = not checked yet
+    next_check_at = Column(DateTime, nullable=False, index=True)
+    failures = Column(Integer, default=0, nullable=False)  # in a row
+    last_error = Column(String(300))
+    last_posted_at = Column(DateTime)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "kind": self.kind, "source": self.source_key, "name": self.name,
+                "channel_id": str(self.channel_id), "role_id": str(self.role_id) if self.role_id else "",
+                "template": self.template or "", "active": self.active,
+                "last_error": self.last_error, "failures": self.failures or 0,
+                "last_posted_at": self.last_posted_at.isoformat() + "Z" if self.last_posted_at else None}
+
+
 class PendingVerification(Base):
     """A join-captcha challenge awaiting the member's response (Phase 11).
     Expired rows are swept by the bot loop (kick/keep per config)."""

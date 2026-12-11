@@ -348,9 +348,10 @@ def get_ban(guild_id: int, user_id: int, token: str | None = None) -> dict | Non
     return resp.json()
 
 
-def post_message(channel_id: int, token: str | None, content: str, components: list | None = None) -> dict:
-    """One plain message that pings nobody."""
-    body = {"content": content[:1900], "allowed_mentions": {"parse": []}}
+def post_message(channel_id: int, token: str | None, content: str, components: list | None = None,
+                 ping_role: int | None = None) -> dict:
+    """One plain message that pings nobody, except ping_role when given."""
+    body = {"content": content[:1900], "allowed_mentions": {"parse": [], **({"roles": [str(ping_role)]} if ping_role else {})}}
     if components:
         body["components"] = components
     resp = requests.post(f"{API_BASE}/channels/{channel_id}/messages", headers=_bot_headers(token),

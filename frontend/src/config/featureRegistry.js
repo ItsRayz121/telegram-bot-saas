@@ -69,6 +69,7 @@ export const FEATURE_TABS = [
       { label: 'Forwarding',  officialOnly: false },
       { label: 'Workflows',   officialOnly: false },
       { label: 'Webhooks',    officialOnly: false },
+      { label: 'Social Alerts', officialOnly: false },
     ],
   },
   {

@@ -1,20 +1,64 @@
 /**
  * Automation area subtabs (Telegizer-parity IA):
- * Scheduler · Auto Reply · Polls · Forwarding · Workflows · Webhooks.
+ * Scheduler · Auto Reply · Polls · Forwarding · Workflows · Webhooks · Social Alerts.
  * Each wraps an existing card with its own data loading so subtabs stay
  * independent and deep-linkable.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Box, CircularProgress, Alert, Typography, Switch,
-  FormControlLabel, TextField, MenuItem, Button, Snackbar,
+  FormControlLabel, TextField, MenuItem, Button, Snackbar, Card, CardContent,
 } from '@mui/material';
 import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
+import SocialAlerts from '../../../components/SocialAlerts';
 import { SchedulerCard, PollsCard, AutoResponsesCard } from './ContentTab';
 import { WorkflowsCard, MirrorsCard, WebhooksCard } from './AutomationTab';
 
 const TEXT_TYPES = new Set([0, 5]);
+
+/** Posts new videos, articles, X posts and streams in a channel. */
+export function SocialAlertsSubtab({ guildId, channels = [], roles = [] }) {
+  const api = useMemo(() => {
+    const url = `/api/guilds/${guildId}/social-alerts`;
+    return {
+      list: () => guildizerApi.get(url),
+      create: (body) => guildizerApi.post(url, body),
+      update: (id, body) => guildizerApi.put(`${url}/${id}`, body),
+      remove: (id) => guildizerApi.delete(`${url}/${id}`),
+      test: (id) => guildizerApi.post(`${url}/${id}/test`),
+    };
+  }, [guildId]);
+  const textChannels = channels.filter((c) => TEXT_TYPES.has(c.type));
+  const pingable = roles.filter((r) => !r.managed && r.name !== '@everyone');
+  const nameOf = (list, id) => list.find((x) => String(x.id) === String(id))?.name;
+  const target = {
+    empty: { channel_id: '', role_id: '' },
+    ready: (form) => !!form.channel_id,
+    text: (a) => `#${nameOf(channels, a.channel_id) || 'deleted channel'}${a.role_id ? `, mentions @${nameOf(roles, a.role_id) || 'deleted role'}` : ''}`,
+    fields: (form, set) => (
+      <>
+        <TextField select label="Post in" value={nameOf(textChannels, form.channel_id) ? form.channel_id : ''}
+          onChange={(e) => set({ channel_id: e.target.value })}>
+          {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
+        </TextField>
+        <TextField select label="Mention a role (optional)" value={nameOf(pingable, form.role_id) ? form.role_id : ''} InputLabelProps={{ shrink: true }}
+          SelectProps={{ displayEmpty: true }} onChange={(e) => set({ role_id: e.target.value })}
+          helperText={form.role_id ? 'Let anyone mention this role in Discord, or give the bot the Mention Everyone permission.' : ''}>
+          <MenuItem value="">Nobody</MenuItem>
+          {pingable.map((r) => <MenuItem key={r.id} value={r.id}>@{r.name}</MenuItem>)}
+        </TextField>
+      </>
+    ),
+  };
+  return (
+    <Card><CardContent>
+      <SocialAlerts api={api} place="server" target={target}
+        campaignsUrl={`/guildizer/servers/${guildId}?tab=Engagement&sub=Campaigns`}
+        billingUrl={`/guildizer/servers/${guildId}?tab=Settings&sub=Billing`} />
+    </CardContent></Card>
+  );
+}
 
 function useList(guildId, path, field) {
   const [items, setItems] = useState(null);

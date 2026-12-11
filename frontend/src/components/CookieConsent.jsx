@@ -59,7 +59,7 @@ export default function CookieConsent() {
         left: { xs: 0, sm: 16 },
         right: { xs: 0, sm: 'auto' },
         maxWidth: { sm: 520 },
-        zIndex: 9999,
+        zIndex: 1250, // under dialogs (1300): on a phone it covered their buttons
         bgcolor: 'background.paper',
         border: '1px solid',
         borderColor: 'divider',

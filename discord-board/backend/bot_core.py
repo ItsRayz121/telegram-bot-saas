@@ -32,6 +32,7 @@ import automation_runtime
 import bot_policy
 import campaign_runtime
 import raid_auto
+import social_alerts
 import campaign_views
 import command_cleanup
 import command_registrar
@@ -2503,6 +2504,21 @@ class CoreMixin:
 
     @raid_auto_loop.before_loop
     async def _before_raid_auto_loop(self) -> None:
+        await self.wait_until_ready()
+
+    # --- social alerts: new videos, articles, posts and streams (social_alerts.py) -----
+    @tasks.loop(minutes=1)
+    async def social_alerts_loop(self) -> None:
+        """Every minute, post for the alerts that are due, on official and custom-bot servers."""
+        try:
+            stats = await asyncio.to_thread(social_alerts.run_due)
+            if stats["sent"]:
+                log.info("social alerts: %s", stats)
+        except Exception as exc:  # noqa: BLE001
+            log.error("social alerts loop failed: %s", exc)
+
+    @social_alerts_loop.before_loop
+    async def _before_social_alerts_loop(self) -> None:
         await self.wait_until_ready()
 
     # --- campaign tasks: re-check X actions that had not shown up yet ----------------

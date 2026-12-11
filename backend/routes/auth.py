@@ -1397,7 +1397,7 @@ def _purge_user_data(user):
         AssistantConversationState, WorkspaceReminder, AutomationWorkflow,
         ForwardRule, CustomBot, TelegramGroup, TelegramGroupLinkCode,
         AutoResponse, InviteLink, SuspiciousActivity, EngagementCampaign,
-        PlatformSetting, ComplianceRequest, SharedBan,
+        PlatformSetting, ComplianceRequest, SharedBan, SocialAlert,
     )
     from ..assistant.hub_models import HubExtractionBatch
 
@@ -1426,6 +1426,7 @@ def _purge_user_data(user):
         (ForwardRule, ForwardRule.owner_user_id),
         (HubExtractionBatch, HubExtractionBatch.user_id),
         (SharedBan, SharedBan.owner_user_id),
+        (SocialAlert, SocialAlert.owner_user_id),
     ]:
         model.query.filter(col == uid).delete(synchronize_session=False)
 
