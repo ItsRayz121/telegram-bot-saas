@@ -130,7 +130,7 @@ export default function PollCreator({ botId, groupId, defaultTimezone }) {
                     )}
                   </TableCell>
                   <TableCell>
-                    <Chip label={p.is_sent ? 'Sent' : (p.scheduled_at ? 'Pending' : '—')} size="small" color={p.is_sent ? 'success' : 'warning'} />
+                    <Chip label={p.not_sent ? 'Not sent' : p.is_sent ? 'Sent' : (p.scheduled_at ? 'Pending' : '—')} size="small" color={p.not_sent ? 'error' : p.is_sent ? 'success' : 'warning'} />
                   </TableCell>
                   <TableCell>
                     <IconButton aria-label="Delete" size="small" color="error" onClick={() => handleDelete(p.id)}><Delete fontSize="small" /></IconButton>

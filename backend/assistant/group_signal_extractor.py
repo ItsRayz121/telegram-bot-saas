@@ -214,7 +214,9 @@ def run_extraction(app=None):
 
     try:
         from ..models import db, TelegramGroup, MessageBuffer, GroupDailySignal, User
-        from ..assistant.ai_key_resolver import get_workspace_ai_key
+        from ..assistant.ai_key_resolver import (
+            get_workspace_ai_key, PlatformCostLimitError, QuotaExceededError,
+        )
 
         today = date.today()
         cutoff = datetime.utcnow() - timedelta(hours=24)
@@ -222,6 +224,7 @@ def run_extraction(app=None):
         groups = TelegramGroup.query.filter_by(is_disabled=False).all()
         _log.info("GroupSignalExtractor: processing %d groups", len(groups))
 
+        no_ai = 0
         for group in groups:
             try:
                 messages = (
@@ -256,14 +259,18 @@ def run_extraction(app=None):
                         **signal_data,
                     )
                     db.session.add(record)
+                # Saved per group: a later group's rollback must not discard this one.
+                db.session.commit()
 
+            except (QuotaExceededError, PlatformCostLimitError):
+                no_ai += 1  # plan has no platform AI (or it is used up): expected, not an error
             except Exception as exc:
                 _log.warning("Signal extraction failed for group %s: %s", group.telegram_group_id, exc)
                 db.session.rollback()
                 continue
 
-        db.session.commit()
-        _log.info("GroupSignalExtractor: committed signals for %d groups", len(groups))
+        _log.info("GroupSignalExtractor: done, %d groups, %d skipped (no platform AI available)",
+                  len(groups), no_ai)
 
     except Exception as exc:
         _log.error("GroupSignalExtractor run failed: %s", exc)

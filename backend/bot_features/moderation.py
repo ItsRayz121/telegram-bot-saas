@@ -534,7 +534,7 @@ class ModerationSystem:
                     reason=f"Warning escalation: {count} warnings",
                 )
         except Exception as e:
-            logger.error(f"Warning escalation '{action}' failed for {user_id}: {e}")
+            logger.error(f"Warning escalation '{action}' failed for {user_id} in chat {chat_id}: {e}")
 
     async def _delayed_delete(self, bot, chat_id, message_id, delay_seconds):
         import asyncio

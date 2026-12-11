@@ -59,6 +59,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `ENGAGEMENT_LIKE_DIRECT_LINK` | `0` | Raid DM Like button goes back to the tap-then-"Open the post on X" message. |
 | `ENGAGEMENT_PROMO` | `false` | Turns off the promo footer. |
 | `USE_CELERY` | `1` | Re-enables Celery dispatch (see `railway.worker.toml` for the full 4 steps). |
+| `STARTUP_LOCK_TIMEOUT_MS` | `0` | Web start waits without limit for a busy database table again (default `3000`). Use a higher number, e.g. `10000`, if startup logs say "startup step skipped". |
+| `RETRY_CAPS` | `off` | Every capped job, including custom-bot scheduled messages and polls, goes back to retrying without limit. |
 | `GUNICORN_MAX_REQUESTS` | `0` | Stops the web worker from recycling itself. |
 | `SCHEDULER_SHARED_POOL` | `0` | Scheduler goes back to a fresh thread pool per job per tick. |
 | `MALLOC_ARENA_MAX` | `8` | Restores glibc's default per-thread malloc arenas. |
@@ -4774,6 +4776,43 @@ git push origin main
   Cancel during a status check no longer signs in (e2e "Cancel stops waiting"); Settings reloads the linked
   Telegram list on connect/disconnect; "Primary" marks the account every device opens with. Revert that
   commit together with this one.
+
+## (this commit) — deploys can't freeze each other; scheduled posts of a switched-off bot stop after 4 tries
+**Date:** 2026-12-11 · **Risk:** medium · **Touches:** app startup (every deploy), scheduled message/poll delivery
+
+### What changed
+- **Startup:** each database step now ends its transaction before the next one, and waits at most 3 s for a busy
+  table (`backend/startup_guard.py`). Two deploys starting together used to wait on each other until Railway's
+  5-minute health check failed both (2026-12-09).
+- **Custom-bot scheduled messages and polls:** if the bot is off when one is due, it is tried 4 times over about
+  21 minutes, then marked "Not sent" and the owner gets one alert. Before, it was retried every minute forever and
+  went out late whenever the bot came back. A repeating message continues at its next normal time once the bot runs.
+- **Group signals job:** a group whose plan has no platform AI is skipped quietly. Results are saved per group, so
+  one failing group no longer discards the others. Plans that include AI may therefore see group health alerts
+  that were being lost.
+- A failed automatic mute/ban now logs which chat it happened in.
+
+### To revert
+​```bash
+git revert <sha>
+git push origin main
+​```
+
+### What revert restores, and what it does NOT
+- ✅ The old startup order, unlimited retries and the old job behaviour.
+- ⚠️ The new columns (`send_attempts`, `last_attempt_at` on `scheduled_messages` and `polls`) stay; the old code ignores them.
+- ⚠️ After a revert, messages marked "Not sent" are picked up again and go out late if their bot is running. Delete unwanted ones first.
+- ⚠️ Alerts already sent stay sent.
+
+### Kill switch (if any)
+- `RETRY_CAPS=off`: unlimited retries again (same late-send warning as above).
+- `STARTUP_LOCK_TIMEOUT_MS=0`: no limit on waiting for a busy table at startup.
+
+### Safety properties (verified, not assumed)
+- Real Postgres, three instances starting together: old code froze in 2 of 5 rounds, new code in 0 of 10. With the
+  `users`, `bots`, `groups`, `telegram_groups` and `custom_bots` tables locked throughout, it still started in 92 s.
+- Cap, single alert, resume, stop date, editing, kill switch: `backend/tests/test_scheduled_retry_cap.py`,
+  `test_startup_guard.py`, `test_group_signals_job.py`.
 
 ## Template — copy this for the next change
 

@@ -15,6 +15,8 @@ REPORTS = ("moderation", "Reports")
 NIGHT_MODE = ("moderation", "Behavior")
 DIGEST = ("analytics", "Digest")
 WORKFLOWS = ("automation", "Workflows")
+SCHEDULED = ("automation", "Scheduler")
+POLLS = ("automation", "Polls")
 
 
 def _query(where):

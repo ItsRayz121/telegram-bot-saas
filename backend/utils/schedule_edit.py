@@ -104,6 +104,8 @@ def apply_edit(msg, data, now=None):
                     "The new send time must be in the future. Editing never sends immediately or "
                     "replays a past time.")
             msg.send_at = new_send
+            if getattr(msg, "send_attempts", None):  # a new time gets a fresh set of tries
+                msg.send_attempts, msg.last_attempt_at = 0, None
 
     if "stop_date" in data:
         if data.get("stop_date"):

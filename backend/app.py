@@ -701,42 +701,47 @@ def create_app():
             "error_id": error_id,
         }), 500
 
-    with app.app_context():
-        db.create_all()
-        _run_migrations()
-        _run_referral_migrations()
-        _run_bot_token_encryption_migration()
-        _run_payment_history_migration()
-        _run_index_migrations()
-        _run_security_migrations()
-        _run_anti_abuse_migrations()
-        _run_official_bot_migrations()
-        _run_telegram_connect_migrations()
-        _run_stability_migrations()
-        _fix_custom_bot_group_types()
-        _run_phase3_migrations()
-        _run_phase4_migrations()
-        _run_phase5_migrations()
-        _run_phase6_migrations()
-        _run_member_removed_migration()
-        _run_engagement_extras_migration()
-        _run_smart_links_migration()
-        _run_workspace_migrations()
-        _run_marketplace_migrations()
-        _backfill_group_defaults()
-        _run_token_hash_hmac_migration()
-        _run_assistant_bot_migration()
-        _run_assistant_spaces_migration()
-        _run_linked_telegram_accounts_migration()
-        _run_onboarding_emails_migration()
-        _run_assistant_v2_migrations()
-        _run_xp_period_migrations()
-        _run_user_columns_migration()
-        _run_scheduled_job_runs_migration()
-        _run_custom_bot_lifecycle_migration()
-        _run_pending_verification_columns_migration()
-        _run_knowledge_sources_migration()
-        _run_retry_cap_migration()
+    # See startup_guard: no step may hold locks for the next one, and none may wait
+    # forever, or two deploys starting together freeze each other.
+    from .startup_guard import limited_lock_wait, run_steps
+    with app.app_context(), limited_lock_wait(db.engine):
+        run_steps(db, [
+            db.create_all,
+            _run_migrations,
+            _run_referral_migrations,
+            _run_bot_token_encryption_migration,
+            _run_payment_history_migration,
+            _run_index_migrations,
+            _run_security_migrations,
+            _run_anti_abuse_migrations,
+            _run_official_bot_migrations,
+            _run_telegram_connect_migrations,
+            _run_stability_migrations,
+            _fix_custom_bot_group_types,
+            _run_phase3_migrations,
+            _run_phase4_migrations,
+            _run_phase5_migrations,
+            _run_phase6_migrations,
+            _run_member_removed_migration,
+            _run_engagement_extras_migration,
+            _run_smart_links_migration,
+            _run_workspace_migrations,
+            _run_marketplace_migrations,
+            _backfill_group_defaults,
+            _run_token_hash_hmac_migration,
+            _run_assistant_bot_migration,
+            _run_assistant_spaces_migration,
+            _run_linked_telegram_accounts_migration,
+            _run_onboarding_emails_migration,
+            _run_assistant_v2_migrations,
+            _run_xp_period_migrations,
+            _run_user_columns_migration,
+            _run_scheduled_job_runs_migration,
+            _run_custom_bot_lifecycle_migration,
+            _run_pending_verification_columns_migration,
+            _run_knowledge_sources_migration,
+            _run_retry_cap_migration,
+        ])
 
         # Self-healing custom-bot reconciliation: auto-create missing custom_bots
         # twins, link + activate custom-bot groups. Guarantees future custom bots
@@ -1190,6 +1195,10 @@ def _run_retry_cap_migration():
         "ALTER TABLE automation_workflows ADD COLUMN IF NOT EXISTS paused_reason VARCHAR(300)",
         "ALTER TABLE hub_meetings ADD COLUMN IF NOT EXISTS calendar_push_attempts INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE hub_meetings ADD COLUMN IF NOT EXISTS calendar_last_attempt_at TIMESTAMP",
+        "ALTER TABLE scheduled_messages ADD COLUMN IF NOT EXISTS send_attempts INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE scheduled_messages ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMP",
+        "ALTER TABLE polls ADD COLUMN IF NOT EXISTS send_attempts INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE polls ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMP",
     ]
     try:
         with db.engine.connect() as conn:
@@ -3716,9 +3725,73 @@ def _run_official_scheduled_polls():
     _scheduler_log.info("[SCHEDULER] Finished processing %d official polls", len(pending))
 
 
+def _running_custom_bot(group_id):
+    """(group, bot, running instance) for a custom-bot group; instance is None while the bot is off."""
+    from .models import Group, Bot
+    group = Group.query.get(group_id)
+    bot = Bot.query.get(group.bot_id) if group else None
+    if not bot or not bot.is_active:
+        return group, bot, None
+    with bot_manager._lock:
+        instance = bot_manager.active_bots.get(bot.id)
+    return group, bot, instance if instance and instance.application else None
+
+
+def _due_scheduled_items(model, when, now):
+    """Unsent rows whose time has come, minus those that gave up or are waiting to retry."""
+    from . import retry_policy as rp
+    q = model.query.filter(when <= now, when != None, model.is_sent == False)  # noqa: E711,E712
+    if rp.enabled():
+        q = q.filter(model.send_attempts < rp.max_attempts())
+    return [i for i in q.all() if rp.due(i.send_attempts or 0, i.last_attempt_at, now)]
+
+
+def _scheduled_item_blocked(item, bot, now, label):
+    """The bot is off, so the item can't go out: count the try. True when it was the last one."""
+    from . import retry_policy as rp
+    if not rp.enabled():  # kill switch on: don't pile up a count that bites later
+        _scheduler_log.warning("[SCHEDULER] %s id=%s skipped: bot %s is not running", label, item.id, bot and bot.id)
+        return False
+    item.send_attempts = (item.send_attempts or 0) + 1
+    item.last_attempt_at = now
+    _scheduler_log.warning("[SCHEDULER] %s id=%s not sent, bot %s is not running (try %d of %d)",
+                           label, item.id, bot and bot.id, item.send_attempts, rp.max_attempts())
+    return rp.exhausted(item.send_attempts)
+
+
+def _resume_repeating_messages(now):
+    """A repeating message that gave up continues once its bot is back, at its next
+    normal time. The occurrences it missed are not posted late."""
+    from . import retry_policy as rp
+    from .models import ScheduledMessage
+    if not rp.enabled():
+        return
+    stopped = ScheduledMessage.query.filter(
+        ScheduledMessage.is_sent == False,  # noqa: E712
+        ScheduledMessage.repeat_interval > 0,
+        ScheduledMessage.send_attempts >= rp.max_attempts(),
+    ).all()
+    changed = False
+    for msg in stopped:
+        if _running_custom_bot(msg.group_id)[2] is None:
+            continue
+        if msg.send_at <= now:
+            every = timedelta(minutes=msg.repeat_interval)
+            msg.send_at += every * ((now - msg.send_at) // every + 1)
+        if msg.stop_date and msg.send_at > msg.stop_date:
+            msg.is_sent = True
+        msg.send_attempts, msg.last_attempt_at = 0, None
+        changed = True
+        _scheduler_log.info("[SCHEDULER] msg id=%s resumed, next send %s UTC", msg.id, msg.send_at)
+    if changed:
+        db.session.commit()
+
+
 def _run_scheduled_messages():
     import asyncio
-    from .models import db, ScheduledMessage, Group, Bot
+    from . import retry_policy as rp
+    from .dashboard_links import SCHEDULED, custom_group
+    from .models import db, ScheduledMessage
 
     # Acquire a PostgreSQL session-level advisory lock so that only one
     # gunicorn worker (or Railway instance) processes scheduled messages at
@@ -3737,30 +3810,24 @@ def _run_scheduled_messages():
         pass  # Non-PostgreSQL DB (e.g. SQLite in dev) — proceed without lock
 
     now = datetime.utcnow()
-    pending = ScheduledMessage.query.filter(
-        ScheduledMessage.send_at <= now,
-        ScheduledMessage.is_sent == False,
-    ).all()
+    pending = _due_scheduled_items(ScheduledMessage, ScheduledMessage.send_at, now)
+    gave_up = []
 
     if pending:
         _scheduler_log.info(f"[SCHEDULER] {len(pending)} scheduled message(s) due at {now.strftime('%Y-%m-%d %H:%M:%S')} UTC")
 
     for msg in pending:
-        group = Group.query.get(msg.group_id)
-        if not group:
-            _scheduler_log.warning(f"[SCHEDULER] msg id={msg.id} skipped — group {msg.group_id} not found")
-            continue
-        bot = Bot.query.get(group.bot_id)
-        if not bot or not bot.is_active:
-            _scheduler_log.warning(f"[SCHEDULER] msg id={msg.id} skipped — bot not active for group {group.id}")
-            continue
-        with bot_manager._lock:
-            instance = bot_manager.active_bots.get(bot.id)
-        if not instance or not instance.application:
-            _scheduler_log.warning(
-                f"[SCHEDULER] msg id={msg.id} title='{msg.title}' skipped — "
-                f"bot {bot.id} not running"
-            )
+        group, bot, instance = _running_custom_bot(msg.group_id)
+        if instance is None:
+            if _scheduled_item_blocked(msg, bot, now, "msg") and bot:
+                gave_up.append((
+                    bot.user_id, "scheduled_message_failed", f"“{msg.title}” wasn't sent",
+                    "Your bot was off when it was due. " + (
+                        "The message continues at its next scheduled time once the bot is running again."
+                        if msg.repeat_interval else
+                        "Start the bot, then edit the message and pick a new time."),
+                    custom_group(bot.id, group.id, SCHEDULED), group.telegram_group_id, f"scheduled:{msg.id}",
+                ))
             continue
 
         # Effective timezone: per-item → group.timezone column → settings JSON → UTC
@@ -3829,6 +3896,7 @@ def _run_scheduled_messages():
 
         if msg.repeat_interval:
             msg.send_at = now + timedelta(minutes=msg.repeat_interval)
+            msg.send_attempts, msg.last_attempt_at = 0, None
             if msg.stop_date and msg.send_at > msg.stop_date:
                 msg.is_sent = True
         else:
@@ -3837,11 +3905,16 @@ def _run_scheduled_messages():
     if pending:
         db.session.commit()
         _scheduler_log.info(f"[SCHEDULER] Finished processing {len(pending)} scheduled messages")
+    _resume_repeating_messages(now)  # last: its commit releases the lock taken above
+    for owner, type_, title, text_, url, chat, ref in gave_up:  # after the commit: alerts use the session
+        rp.notify_owner(owner, type_, title, text_, url=url, group_id=chat, ref=ref)
 
 
 def _run_scheduled_polls():
     import asyncio
-    from .models import db, Poll, Group, Bot
+    from . import retry_policy as rp
+    from .dashboard_links import POLLS, custom_group
+    from .models import db, Poll
 
     # Same advisory lock pattern as _run_scheduled_messages — different lock ID.
     try:
@@ -3855,31 +3928,21 @@ def _run_scheduled_polls():
         pass
 
     now = datetime.utcnow()
-    pending = Poll.query.filter(
-        Poll.scheduled_at <= now,
-        Poll.scheduled_at != None,
-        Poll.is_sent == False,
-    ).all()
+    pending = _due_scheduled_items(Poll, Poll.scheduled_at, now)
+    gave_up = []
 
     if pending:
         _scheduler_log.info(f"[SCHEDULER] {len(pending)} scheduled poll(s) due at {now.strftime('%Y-%m-%d %H:%M:%S')} UTC")
 
     for poll in pending:
-        group = Group.query.get(poll.group_id)
-        if not group:
-            _scheduler_log.warning(f"[SCHEDULER] poll id={poll.id} skipped — group {poll.group_id} not found")
-            continue
-        bot = Bot.query.get(group.bot_id)
-        if not bot or not bot.is_active:
-            _scheduler_log.warning(f"[SCHEDULER] poll id={poll.id} skipped — bot not active for group {group.id}")
-            continue
-        with bot_manager._lock:
-            instance = bot_manager.active_bots.get(bot.id)
-        if not instance or not instance.application:
-            _scheduler_log.warning(
-                f"[SCHEDULER] poll id={poll.id} skipped — "
-                f"bot {bot.id} not running (active_bots={list(bot_manager.active_bots.keys())})"
-            )
+        group, bot, instance = _running_custom_bot(poll.group_id)
+        if instance is None:
+            if _scheduled_item_blocked(poll, bot, now, "poll") and bot:
+                gave_up.append((
+                    bot.user_id, "scheduled_poll_failed", "A scheduled poll wasn't sent",
+                    f"Your bot was off when “{poll.question[:80]}” was due. Start the bot, then create the poll again.",
+                    custom_group(bot.id, group.id, POLLS), group.telegram_group_id, f"poll:{poll.id}",
+                ))
             continue
 
         effective_tz = (
@@ -3929,6 +3992,8 @@ def _run_scheduled_polls():
     if pending:
         db.session.commit()
         _scheduler_log.info(f"[SCHEDULER] Finished processing {len(pending)} scheduled polls")
+    for owner, type_, title, text_, url, chat, ref in gave_up:  # after the commit: alerts use the session
+        rp.notify_owner(owner, type_, title, text_, url=url, group_id=chat, ref=ref)
 
 
 app = create_app()

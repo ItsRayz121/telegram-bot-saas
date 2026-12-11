@@ -624,6 +624,12 @@ class AuditLog(db.Model):
         }
 
 
+def _gave_up_sending(item) -> bool:
+    """True when a scheduled item ran out of tries because its bot was off."""
+    from . import retry_policy as rp
+    return bool(not item.is_sent and rp.exhausted(item.send_attempts or 0))
+
+
 class ScheduledMessage(db.Model):
     __tablename__ = "scheduled_messages"
 
@@ -642,6 +648,9 @@ class ScheduledMessage(db.Model):
     topic_id = db.Column(db.BigInteger, nullable=True)
     timezone = db.Column(db.String(50), nullable=False, default='UTC', server_default='UTC')
     is_sent = db.Column(db.Boolean, default=False)
+    # Retry cap (retry_policy): tries made while the bot was off, and when the last was.
+    send_attempts = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    last_attempt_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     def to_dict(self):
@@ -661,6 +670,7 @@ class ScheduledMessage(db.Model):
             "topic_id": self.topic_id,
             "timezone": self.timezone or "UTC",
             "is_sent": self.is_sent,
+            "not_sent": _gave_up_sending(self),
             "created_at": self.created_at.isoformat() + "Z",
         }
 
@@ -911,6 +921,9 @@ class Poll(db.Model):
     scheduled_at = db.Column(db.DateTime, nullable=True)
     timezone = db.Column(db.String(50), nullable=True, default='UTC', server_default='UTC')
     is_sent = db.Column(db.Boolean, default=False)
+    # Retry cap (retry_policy): tries made while the bot was off, and when the last was.
+    send_attempts = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    last_attempt_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def to_dict(self):
@@ -927,6 +940,7 @@ class Poll(db.Model):
             "scheduled_at": (self.scheduled_at.isoformat() + "Z") if self.scheduled_at else None,
             "timezone": self.timezone or "UTC",
             "is_sent": self.is_sent,
+            "not_sent": _gave_up_sending(self),
             "created_at": self.created_at.isoformat() + "Z",
         }
 

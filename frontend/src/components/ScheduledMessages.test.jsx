@@ -108,3 +108,11 @@ test('double-clicking Schedule creates the message once', async () => {
   expect(settings.createScheduledMessage).toHaveBeenCalledTimes(1);
   await act(async () => { resolveCreate({}); });
 });
+
+test('a message the bot could not send says so and can still be edited', async () => {
+  settings.getScheduledMessages.mockResolvedValue({ data: [{ ...SAVED, repeat_interval: null, not_sent: true }] });
+  await mount();
+  expect(document.body.textContent).toContain('Not sent');
+  expect(byLabel('Not sent')).toBeTruthy();
+  expect(byLabel('Edit scheduled message').disabled).toBe(false);
+});

@@ -13,6 +13,8 @@ import { MessagePreview, PreviewPanel } from './preview/MessagePreview';
 import { utcToLocalInput, checkSchedule, relativeFromNow, formatInterval } from '../utils/schedule';
 import DurationPicker, { formatDuration } from './DurationPicker';
 
+const statusOf = (m) => (m.not_sent ? 'Not sent' : m.is_sent ? 'Sent' : 'Scheduled');
+
 export default function ScheduledMessages({ botId, groupId, defaultTimezone }) {
   const [messages, setMessages] = useState([]);
   const [open, setOpen] = useState(false);
@@ -163,14 +165,21 @@ export default function ScheduledMessages({ botId, groupId, defaultTimezone }) {
             <Paper key={m.id} variant="outlined" sx={{ px: 1.5, py: 1.25, borderRadius: 2 }}>
               {/* Line 1: status dot, title, actions. Line 2: when · how often · cleanup. */}
               <Stack direction="row" alignItems="center" spacing={1}>
-                <Tooltip title={m.is_sent ? 'Sent' : 'Scheduled'}>
-                  <Box aria-label={m.is_sent ? 'Sent' : 'Scheduled'} sx={{
+                <Tooltip title={statusOf(m)}>
+                  <Box aria-label={statusOf(m)} sx={{
                     width: 8, height: 8, borderRadius: '50%', flexShrink: 0,
-                    bgcolor: m.is_sent ? 'success.main' : 'warning.main',
+                    bgcolor: m.not_sent ? 'error.main' : m.is_sent ? 'success.main' : 'warning.main',
                   }}
                   />
                 </Tooltip>
                 <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{m.title}</Typography>
+                {m.not_sent && (
+                  <Tooltip title={m.repeat_interval
+                    ? 'Your bot was off when this was due. It continues at its next scheduled time once the bot is running again.'
+                    : 'Your bot was off when this was due. Start the bot, then edit this message and pick a new time.'}>
+                    <Chip label="Not sent" size="small" variant="outlined" color="error" sx={{ height: 22 }} />
+                  </Tooltip>
+                )}
                 {m.tz_review && (
                   <Tooltip title="Saved before timezone handling was corrected. The stored time is unchanged; open Edit to check it reads right.">
                     <Chip label="Check time" size="small" variant="outlined" color="warning" sx={{ height: 22 }} />

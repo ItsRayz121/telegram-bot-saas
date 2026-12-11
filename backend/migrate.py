@@ -4,6 +4,8 @@ import os
 # starts the Telegram bots and the scheduler thread. A migration container has no
 # business polling Telegram, so opt out before the import happens.
 os.environ.setdefault("DISABLE_BACKGROUND_THREADS", "1")
+# Same 10s as below: the pre-deploy can wait longer for a busy table than the web start.
+os.environ.setdefault("STARTUP_LOCK_TIMEOUT_MS", "10000")
 
 from sqlalchemy import event  # noqa: E402
 from sqlalchemy.engine import Engine  # noqa: E402
