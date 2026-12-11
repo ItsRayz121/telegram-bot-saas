@@ -320,7 +320,17 @@ def test_revoked_in_discord_removes_access(app, monkeypatch):
         db.close()
 
 
-def test_make_primary_changes_the_default_account(app):
+def test_make_primary_changes_the_default_account(app, monkeypatch):
+    import account_link
+
+    class Frozen(datetime):      # every link lands in the same clock tick
+        @classmethod
+        def utcnow(cls):
+            return datetime(2031, 1, 1)
+    monkeypatch.setattr(account_link, "datetime", Frozen)
+    first = app.test_client()
+    _cookie(first, ANA)
+    assert first.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
     c = app.test_client()
     _cookie(c, BOB)
     assert c.post("/auth/telegizer/link", headers={"X-Telegizer-Token": "tg-ana"}).status_code == 200
