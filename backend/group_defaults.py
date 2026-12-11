@@ -300,6 +300,9 @@ _DEFAULTS: dict = {
     # other groups that switched it on, and the other way round.
     "shared_bans": {"enabled": False},
 
+    # ── Known spammers (cas.py) ───────────────────────────────────────────────
+    "cas": {"enabled": False, "action": "ban"},   # ban | log
+
     # ── Join requests (join_requests.py) ──────────────────────────────────────
     # Off by default. Only matters in groups that approve new members.
     "join_requests": {

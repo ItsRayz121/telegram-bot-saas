@@ -5,7 +5,7 @@ import {
   Grid, CircularProgress, Chip, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Paper, Select, MenuItem,
   FormControl, InputLabel, Pagination, Divider, Dialog, DialogTitle,
-  DialogContent, DialogActions, Tooltip, Alert, Stack,
+  DialogContent, DialogActions, Tooltip, Alert, Stack, Link,
   useTheme, useMediaQuery,
 } from '@mui/material';
 import {
@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, sharedBans, digest as digestApi, insights } from '../services/api';
+import { settings, sharedBans, casStatus, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -128,6 +128,8 @@ const PROTECTION_EVENT_META = {
   raid_lockdown_join:  { icon: '🔒', label: 'Member locked down (raid)' },
   shared_ban:          { icon: '🚫', label: 'Banned by your shared ban list' },
   shared_ban_paused:   { icon: '⚠️', label: 'Ban sharing paused' },
+  cas_ban:             { icon: '🚫', label: 'Known spammer banned' },
+  cas_alert:           { icon: '⚠️', label: 'Known spammer joined' },
   join_request_approved: { icon: '✅', label: 'Join request approved' },
   join_request_declined: { icon: '⛔', label: 'Join request declined' },
   join_request_waiting:  { icon: '⏳', label: 'Join request needs an admin' },
@@ -946,6 +948,15 @@ function GroupSettingsInner() {
     }
   };
 
+  // The card exists only where the server has a CAS key.
+  const [casAvailable, setCasAvailable] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setCasAvailable(false);
+    casStatus(botId, groupId).then(({ data }) => { if (live) setCasAvailable(!!data?.available); }).catch(() => {});
+    return () => { live = false; };
+  }, [botId, groupId]);
+
   const sharedBansApi = useMemo(() => sharedBans(botId, groupId), [botId, groupId]);
   const sharedBansSaved = useMemo(() => {
     try { return !!JSON.parse(origSettings || '{}').shared_bans?.enabled; } catch { return false; }
@@ -1350,6 +1361,26 @@ function GroupSettingsInner() {
                 idHelp="Numeric Telegram ID. /whois shows it." />
               <FeatureAlerts items={protectionAlerts('shared_ban')} fmt={fmtTs} onSeeAll={seeProtection} />
             </CollapsibleCard>
+
+            {casAvailable && (
+              <CollapsibleCard id="tg.moderation.cas" status={!!settingsData.cas?.enabled} title="Known spammers"
+                help="Checks each new member against CAS, a public list of Telegram spam accounts. Only the person's Telegram ID is sent. If CAS doesn't answer, the person joins as usual.">
+                <FormControlLabel label="Check new members against the CAS list"
+                  control={<Switch checked={!!settingsData.cas?.enabled} onChange={(e) => updateSetting('cas.enabled', e.target.checked)} />} />
+                <FormControl fullWidth size="small" sx={{ mt: 2 }}>
+                  <InputLabel id="cas-action">When a listed person joins</InputLabel>
+                  <Select labelId="cas-action" label="When a listed person joins" value={settingsData.cas?.action || 'ban'}
+                    onChange={(e) => updateSetting('cas.action', e.target.value)}>
+                    <MenuItem value="ban">Ban them</MenuItem>
+                    <MenuItem value="log">Only record it in the activity log</MenuItem>
+                  </Select>
+                </FormControl>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+                  <Link href="https://cas.chat" target="_blank" rel="noopener noreferrer">Powered by CAS</Link>
+                </Typography>
+                <FeatureAlerts items={protectionAlerts('cas_')} fmt={fmtTs} onSeeAll={seeProtection} />
+              </CollapsibleCard>
+            )}
 
             {/* Raid Mode — behaviour-based coordinated-spam lockdown (Phase 3) */}
             <CollapsibleCard

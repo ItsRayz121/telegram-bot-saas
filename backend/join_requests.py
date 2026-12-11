@@ -11,6 +11,7 @@ with "Invite users via link".
 
 Kill switch: JOIN_REQUESTS_ENABLED=0 (requests wait for an admin, as without the bot).
 """
+import asyncio
 import logging
 import os
 import random
@@ -131,12 +132,15 @@ async def on_request(app, bot, bot_key, request) -> None:
             cfg = config(ref.settings) if ref else None
             if not cfg or not cfg["enabled"]:
                 return
-            title, refuse = ref.title, refuse_reason(ref, user, cfg)
+            settings, title, refuse = ref.settings, ref.title, refuse_reason(ref, user, cfg)
             from .bot_features.raid_guard import is_locked_down
             raid = is_locked_down(chat_id, ref.settings)
             question, answer, choices = challenge(cfg["method"])
             row_id = _store(chat_id, bot_key, user, answer, cfg["timeout_minutes"])
 
+        from . import cas
+        if not refuse and cas.is_on(settings) and await asyncio.to_thread(cas.is_listed, user.id):
+            refuse = "known spammer on CAS"
         if refuse:
             if refuse == "no username":
                 await _tell(bot, request.user_chat_id, f"{title} only accepts people with a Telegram username. "

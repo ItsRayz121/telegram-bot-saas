@@ -32,6 +32,8 @@ _ALLOWED_SETTING_KEYS = {
     "shared_bans",
     # screening of join requests (join_requests.py)
     "join_requests",
+    # known-spammer check (cas.py)
+    "cas",
     # scheduled group close (night_mode.py)
     "night_mode",
 }

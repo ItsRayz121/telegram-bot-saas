@@ -898,7 +898,7 @@ def get_mod_log(group_id):
 PROTECTION_EVENT_TYPES = (
     "bot_restricted", "bot_banned", "bot_join_trusted", "bot_join_unhandled",
     "bot_join", "bot_approved", "raid_mode_activated", "raid_lockdown_join",
-    "shared_ban", "shared_ban_paused",
+    "shared_ban", "shared_ban_paused", "cas_ban", "cas_alert",
     "join_request_approved", "join_request_declined", "join_request_waiting",
 )
 

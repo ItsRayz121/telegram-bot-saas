@@ -240,7 +240,7 @@ const _modTypeMap = (t) => ({
 const _PROTECTION_TYPES = [
   'bot_restricted', 'bot_banned', 'bot_join_trusted', 'bot_join_unhandled',
   'bot_join', 'bot_approved', 'raid_mode_activated', 'raid_lockdown_join',
-  'shared_ban', 'shared_ban_paused',
+  'shared_ban', 'shared_ban_paused', 'cas_ban', 'cas_alert',
   'join_request_approved', 'join_request_declined', 'join_request_waiting',
 ];
 
@@ -256,6 +256,8 @@ export const sharedBans = (botId, groupId) => {
   const url = `${groupBase(botId, groupId)}/shared-bans`;
   return { list: (params) => api.get(url, { params }), add: (body) => api.post(url, body), remove: (id) => api.delete(`${url}/${id}`) };
 };
+
+export const casStatus = (botId, groupId) => api.get(`${groupBase(botId, groupId)}/cas/status`);
 
 export const joinRequests = {
   status: (botId, groupId) => api.get(`${groupBase(botId, groupId)}/join-requests/status`),

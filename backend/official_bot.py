@@ -3594,8 +3594,9 @@ async def on_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _log.warning("[OfficialBot] bot-join handling failed for %s: %s", group_id, exc)
         return
 
-    from .shared_bans import enforce_join
-    if await enforce_join(flask_app, context.bot, "official", group_id, user):
+    from . import cas, shared_bans
+    if (await shared_bans.enforce_join(flask_app, context.bot, "official", group_id, user)
+            or await cas.enforce_join(flask_app, context.bot, "official", group_id, user)):
         return
 
     # Every join is a "new member" (verified or not, even if locked down below).

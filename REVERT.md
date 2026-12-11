@@ -56,6 +56,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `EDIT_MODERATION_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (Discord Bot worker), set per service.** AutoMod stops checking edited messages. New messages are still checked. |
 | `SHARED_BANS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Bans stay in their own group; joins aren't checked against the shared list. People already banned stay banned. |
 | `JOIN_REQUESTS_ENABLED` | `0` | **Telegizer.** The bot stops answering join requests; they wait for an admin in Telegram. |
+| `CAS_ENABLED` | `0` | **Telegizer.** Joining members are no longer checked against the CAS spammer list. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4944,6 +4945,33 @@ git push origin main
 - `backend/tests/test_join_requests.py` on both bot types: someone else can't answer, a second press does nothing,
   retry cap, raid lockdown, DM failure, kill switch.
 - Not tested against live Telegram.
+
+## Known-spammer check with CAS (Telegram)
+**Date:** 2026-12-11 · **Risk:** low · **Touches:** bot hot path (joins)
+**Commit:** `git log --oneline --grep="known-spammer check"`
+
+### What changed
+- New card per group, **off by default**: "Known spammers". A joining member's Telegram ID is looked up in the public
+  CAS list; listed people are banned, or only reported in the activity log. Official and custom bots.
+- **Does nothing until `CAS_API_KEY` is set** on telegram-bot-saas. Without it no request is made and the card is hidden.
+- CAS being slow or down never blocks a join: 3 second limit, and after 5 misses in a row it pauses for 10 minutes.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Joins are no longer checked.
+- ⚠️ People already banned stay banned; unban them from the group page or in Telegram.
+
+### Kill switch
+- `CAS_ENABLED=0` on **telegram-bot-saas**, or remove `CAS_API_KEY`.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_cas.py` on both bot types: no key means no request, timeouts let people in, the pause, report-only mode.
+- Not tested against the live CAS service (no key yet).
 
 ## Template — copy this for the next change
 
