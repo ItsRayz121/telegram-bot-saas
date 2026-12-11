@@ -100,6 +100,7 @@ const Referrals = lazyWithRetry(() => import('./pages/Referrals'));
 const HubLanding = lazyWithRetry(() => import('./pages/HubLanding'));
 const HubWorkspace = lazyWithRetry(() => import('./pages/HubWorkspace'));
 const HubCustomBotWorkspace = lazyWithRetry(() => import('./pages/HubCustomBotWorkspace'));
+const BanAppealPage = lazyWithRetry(() => import('./pages/BanAppealPage'));
 const GuildizerServers = lazyWithRetry(() => import('./pages/guildizer/GuildizerServers'));
 const GuildizerManageServers = lazyWithRetry(() => import('./pages/guildizer/GuildizerManageServers'));
 const GuildizerServerDetail = lazyWithRetry(() => import('./pages/guildizer/GuildizerServerDetail'));
@@ -347,6 +348,7 @@ export default function App({ Router = BrowserRouter, routerProps } = {}) {
             <Route path="/guildizer-landing" element={<GuildizerLanding />} />
             <Route path="/echo" element={<EchoLanding />} />
             <Route path="/pricing" element={<Pricing />} />
+            <Route path="/appeal/:guildId" element={<BanAppealPage />} />
             <Route path="/payment/success" element={<PaymentSuccess />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />

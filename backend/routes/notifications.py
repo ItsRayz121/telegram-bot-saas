@@ -60,6 +60,7 @@ _TYPE_CATEGORY = {
     "lockdown": "moderation",
     "mod_action": "moderation",
     "report": "moderation",
+    "ban_appeal": "moderation",
     "protection_alert": "moderation",
     "campaign": "campaigns",
     "campaign_milestone": "campaigns",

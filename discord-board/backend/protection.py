@@ -173,12 +173,14 @@ EXTRA_DEFAULTS = {
     # Deleted / edited messages, posted to a staff channel (message_log.py).
     "message_log": {"enabled": False, "channel_id": None, "log_deletes": True,
                     "log_edits": True, "ignore_channel_ids": []},
+    # Ban appeals (appeals.py). wait_days: how long after a decline before trying again.
+    "appeals": {"enabled": False, "dm_on_ban": True, "question": "", "wait_days": 30},
     # Phase 2 parity — consolidated critical-alerts channel. One place an admin
     # gets the high-signal safety events, instead of wiring each feature's own
     # channel. Additive: per-feature alert channels still work (admin_alerts.py).
     "admin_alerts": {"enabled": False, "channel_id": None,
                      "on_ban": True, "on_raid": True,
-                     "on_nuke": True, "on_report": False},
+                     "on_nuke": True, "on_report": False, "on_appeal": True},
 }
 
 

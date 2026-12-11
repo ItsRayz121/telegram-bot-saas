@@ -78,6 +78,7 @@ _TABLES = [
     ("auto_reply_logs", "triggered_at", DEFAULT_DAYS, None),
     ("forward_logs", "created_at", DEFAULT_DAYS, None),
     ("bot_health_events", "created_at", DEFAULT_DAYS, None),
+    ("ban_appeals", "created_at", AUDIT_DAYS, "status <> 'open'"),
     # Never drop a row an admin still has to action — escalation_events doubles as
     # the pending-review queue (bot_features/escalation.py reads status='pending').
     ("escalation_events", "created_at", DEFAULT_DAYS, "status <> 'pending'"),

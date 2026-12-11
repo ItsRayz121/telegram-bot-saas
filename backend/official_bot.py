@@ -7223,6 +7223,8 @@ class OfficialBotRunner:
         )
         # Matches every engagement callback: eng_, engtask_, engv_, engh_, englock_.
         a.add_handler(CallbackQueryHandler(_eng_cb, pattern=r"^eng"), group=-1)
+        from . import appeals
+        appeals.register(a, flask_app, "official")     # before the catch-all callback handler
 
         a.add_handler(CommandHandler("start", cmd_start))
         a.add_handler(CommandHandler("help", cmd_help))

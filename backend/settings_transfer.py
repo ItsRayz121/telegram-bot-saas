@@ -60,7 +60,7 @@ EXPORTABLE_SECTIONS = (
     "warning_escalation", "auto_clean", "reports", "knowledge_base",
     "auto_responses", "escalation", "image_ai", "social_replies",
     "reactions", "raids", "digest", "admin_alerts", "command_routing", "command_table",
-    "bot_policy", "raid_guard", "assistant", "timezone", "night_mode", "join_requests", "cas", "edit_log",
+    "bot_policy", "raid_guard", "assistant", "timezone", "night_mode", "join_requests", "cas", "edit_log", "appeals",
 )
 
 

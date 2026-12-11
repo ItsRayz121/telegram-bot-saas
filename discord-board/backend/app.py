@@ -30,6 +30,7 @@ from leveling_api import leveling_bp
 from command_table_api import command_table_bp
 from protection_api import protection_bp
 from shared_bans_api import shared_bans_bp
+from appeals_api import appeals_bp
 from self_roles_api import self_roles_bp
 from roles_api import roles_bp
 from role_apps_api import role_apps_bp
@@ -97,6 +98,7 @@ def create_app() -> Flask:
     app.register_blueprint(settings_bp)
     app.register_blueprint(protection_bp)
     app.register_blueprint(shared_bans_bp)
+    app.register_blueprint(appeals_bp)
     app.register_blueprint(self_roles_bp)
     app.register_blueprint(roles_bp)
     app.register_blueprint(role_apps_bp)

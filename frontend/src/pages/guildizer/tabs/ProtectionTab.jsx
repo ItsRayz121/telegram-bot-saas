@@ -12,6 +12,7 @@ import HelpTip from '../../../components/HelpTip';
 import { FlowSteps } from '../../../components/FlowEmptyState';
 import guildizerApi from '../../../services/guildizerApi';
 import SharedBans from '../../../components/SharedBans';
+import BanAppeals from '../../../components/BanAppeals';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import BlockedWordPresets from '../../../components/BlockedWordPresets';
 import { DISCORD_PACKS } from '../../../data/blockedWordPacks';
@@ -321,6 +322,7 @@ export default function ProtectionTab({
   const setRp = setSection('reports');
   const setMl = setSection('mod_log');
   const setMsl = setSection('message_log');
+  const setAp = setSection('appeals');
   const setAa = setSection('admin_alerts');
   const setSr = setSection('social_replies');
 
@@ -331,9 +333,15 @@ export default function ProtectionTab({
       remove: (id) => guildizerApi.delete(`${url}/${id}`),
     };
   }, [guildId]);
-  const sharedBansSaved = useMemo(() => {
-    try { return !!JSON.parse(orig)[0].shared_bans?.enabled; } catch { return false; }
-  }, [orig]);
+  const savedOn = (sect) => {
+    try { return !!JSON.parse(orig)[0][sect]?.enabled; } catch { return false; }
+  };
+  const sharedBansSaved = savedOn('shared_bans');
+  const appealsSaved = savedOn('appeals');
+  const appealsApi = useMemo(() => {
+    const url = `/api/guilds/${guildId}/appeals`;
+    return { list: () => guildizerApi.get(url), decide: (id, body) => guildizerApi.post(`${url}/${id}`, body) };
+  }, [guildId]);
 
   // Trusted-bot add/remove is saved by its own endpoint; keep page state AND the
   // unsaved-changes baseline in step so the Save bar neither flags nor reverts it.
@@ -1270,6 +1278,7 @@ export default function ProtectionTab({
                       ['on_raid', 'Raid mode activated'],
                       ['on_nuke', 'Anti-nuke triggered'],
                       ['on_report', 'New member reports'],
+                      ['on_appeal', 'New ban appeals'],
                     ].map(([key, label]) => (
                       <FormControlLabel key={key}
                         control={<Switch checked={!!cfg.admin_alerts?.[key]} onChange={(e) => setAa({ [key]: e.target.checked })} />}
@@ -1300,6 +1309,14 @@ export default function ProtectionTab({
               {cfg.reports?.enabled !== false &&
                 channelSelect('Alert channel for new reports', cfg.reports?.alert_channel_id,
                   (v) => setRp({ alert_channel_id: v }), '— dashboard only —')}
+            </GuildizerCollapsibleCard>
+          </Grid>
+
+          <Grid item xs={12}>
+            <GuildizerCollapsibleCard id="gz.moderation.ban_appeals" status={!!cfg.appeals?.enabled} title="Ban appeals">
+              <BanAppeals api={appealsApi} place="server" value={cfg.appeals || {}} onChange={setAp} saved={appealsSaved} questionMax={45}
+                dmHelp="The bot sends the appeal button just before a ban it makes: AutoMod, /ban and dashboard bans. Bans from Discord’s own menu need the link."
+                linkHelp="Share it where banned people can still see it, such as your website or X profile." />
             </GuildizerCollapsibleCard>
           </Grid>
 

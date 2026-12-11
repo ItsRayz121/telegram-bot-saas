@@ -71,7 +71,7 @@ EXTRA_FIELDS = {
 # channel, role and user id inside them is stripped on export AND on import (_strip_ids), so a
 # server-specific id can never ride along in a hand-edited file.
 MOD_EXTRA_SECTIONS = ("automod", "warnings", "warn_ladder", "auto_clean", "bot_policy", "anti_nuke",
-                      "command_permissions", "verification", "reports")
+                      "command_permissions", "verification", "reports", "appeals")
 _ID_KEYS = {"channel_id", "role_id", "alert_channel_id", "trusted_bot_ids", "whitelist_user_ids",
             "trusted_user_ids", "exclude_channel_ids", "exclude_role_ids", "require_approval"}
 

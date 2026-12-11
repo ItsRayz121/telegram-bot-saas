@@ -217,3 +217,83 @@ for (const [kind, url, api] of [['official', `/groups/${TG}`, `**/api/telegram-g
     await expect.poll(() => state.saved?.edit_log?.enabled).toBe(true);
   });
 }
+
+// ── Ban appeals ──────────────────────────────────────────────────────────────────────────
+
+const APPEALS = {
+  open: [{ id: 5, user_id: '5500112233', name: '@sam_with_a_really_long_telegram_username', status: 'open', ban_reason: 'AutoMod: scam links',
+    text: `My little brother had my phone.\n\nI'm sorry. ${'verylongword'.repeat(20)}`, created_at: '2026-12-11T09:00:00Z' }],
+  decided: [{ id: 4, user_id: '1', name: '@kim', text: 'x', status: 'declined', reply: 'Third time.', created_at: '2026-12-01T09:00:00Z', decided_at: '2026-12-02T09:00:00Z' }],
+};
+async function appealsFlow(page, api, link, name) {
+  const answers = [];
+  await page.route(api, (r) => {
+    if (r.request().method() === 'POST') { answers.push(r.request().postDataJSON()); return json(r, { ok: true }); }
+    return json(r, { ...APPEALS, open: answers.length ? [] : APPEALS.open, link, kill_switch: false });
+  });
+  const card = page.getByRole('button', { name: /^Ban appeals/ });
+  await card.click({ timeout: 20000 });
+  await expect(page.getByText(/My little brother/)).toBeVisible();
+  await expect(page.getByText(link)).toBeVisible();
+  await noSideScroll(page);
+  await card.scrollIntoViewIfNeeded();
+  await shot(page, name);
+  await page.locator('#main-content').or(page.locator('[id="card-tg.moderation.ban_appeals"]')).last().getByRole('button', { name: 'Accept', exact: true }).click();
+  await page.getByLabel('Message to them (optional)').fill('Welcome back');
+  await page.getByRole('button', { name: 'Accept and unban' }).click();
+  await expect(page.getByText('No appeals waiting.')).toBeVisible();
+  expect(answers).toEqual([{ decision: 'accept', reply: 'Welcome back' }]);
+}
+
+for (const [kind, url, api] of [['official', `/groups/${TG}`, /\/api\/telegram-groups\/-1009001\/appeals/], ['custom', '/bot/3/group/7', /\/api\/bots\/3\/groups\/7\/appeals/]]) {
+  test(`telegram-${kind} ban appeals`, async ({ page }) => {
+    await setupTelegram(page, { automod: {}, appeals: { enabled: true, wait_days: 21 } });
+    await page.goto(`${url}?tab=moderation&sub=Reports`);
+    await appealsFlow(page, api, `https://t.me/my_bot?start=appeal_${TG}`, `appeals-${kind}`);
+    await expect(page.getByText('Wait 21 days')).toBeVisible();
+  });
+}
+
+test('discord ban appeals', async ({ page }) => {
+  await setup(page);
+  const cfg = { warnings: {}, warn_ladder: { steps: [] }, auto_clean: {}, mod_log: {}, admin_alerts: {}, automod: {}, command_permissions: {},
+    bot_policy: {}, anti_nuke: {}, emoji_reactions: {}, social_replies: {}, reports: {}, appeals: { enabled: true, dm_on_ban: true, question: '', wait_days: 30 } };
+  await page.route('**/api/guilds/101/moderation', (r) => json(r, cfg));
+  await page.route('**/api/guilds/101/reports**', (r) => json(r, { reports: [] }));
+  await page.goto('/guildizer/servers/101?tab=moderation&sub=Reports');
+  await appealsFlow(page, /\/api\/guilds\/101\/appeals/, 'https://telegizer.com/appeal/101', 'appeals-discord');
+});
+
+test('appeal page: sign in, write, send; the proof leaves the address bar', async ({ page }) => {
+  await isolate(page);
+  const sent = [];
+  let state = { state: 'can', ban_reason: 'Spam links', question: '' };
+  await page.route('**/api/appeals/101**', (r) => {
+    if (r.request().method() === 'GET') return json(r, { server: { id: '101', name: 'BitgetWallet Pakistan', icon: null }, text_min: 10, text_max: 1000 });
+    sent.push(r.request().postDataJSON());
+    if (!r.request().url().endsWith('/state')) state = { state: 'open' };
+    return json(r, { name: 'sam', ...state });
+  });
+  await page.goto('/appeal/101');
+  await expect(page.getByRole('button', { name: 'Continue with Discord' })).toBeVisible({ timeout: 20000 });
+  await noSideScroll(page);
+  await shot(page, 'appeal-signin');
+  await page.goto('about:blank');
+  await page.goto('/appeal/101#t=proof');
+  await expect(page.getByText('Ban reason: Spam links')).toBeVisible({ timeout: 20000 });
+  expect(page.url()).not.toContain('proof');
+  const send = page.getByRole('button', { name: 'Send appeal' });
+  await expect(send).toBeDisabled();
+  await page.getByRole('textbox').fill('I am sorry, please let me back in.');
+  await shot(page, 'appeal-form');
+  await send.click();
+  await expect(page.getByText(/Your appeal was sent/)).toBeVisible();
+  expect(sent[sent.length - 1]).toEqual({ token: 'proof', text: 'I am sorry, please let me back in.' });
+});
+
+test('appeal page: a server that takes no appeals', async ({ page }) => {
+  await isolate(page);
+  await page.route('**/api/appeals/102', (r) => json(r, { error: 'off' }, 404));
+  await page.goto('/appeal/102');
+  await expect(page.getByText(/doesn’t take ban appeals/)).toBeVisible({ timeout: 20000 });
+});

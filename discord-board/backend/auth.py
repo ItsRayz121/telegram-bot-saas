@@ -335,8 +335,41 @@ def discord_add():
     return _authorize_redirect(f"{_OAUTH_SCOPES} bot applications.commands", extra)
 
 
+@auth_bp.get("/auth/discord/appeal/<int:guild_id>")
+def discord_appeal_login(guild_id: int):
+    """Sign-in for the ban appeal page: asks Discord only who the person is. It makes no
+    account and no session (appeals.make_token)."""
+    return _authorize_redirect("identify", None, intent=f"appeal-{guild_id}")
+
+
+def _appeal_callback(guild_id: str):
+    import appeals
+    page = f"{Config.FRONTEND_URL.rstrip('/')}/appeal/{guild_id}"
+    state, expected = request.args.get("state"), request.cookies.get(_STATE_COOKIE)
+    code = request.args.get("code")
+    if request.args.get("error"):
+        target = f"{page}?error=cancelled"
+    elif not code or not state or not expected or not secrets.compare_digest(state.encode(), expected.encode()):
+        target = f"{page}?error=invalid_state"
+    else:
+        try:
+            who = discord_api.get_current_user(discord_api.exchange_code(code)["access_token"])
+            # After "#", so the token never reaches a server log or a Referer header.
+            target = f"{page}#t={appeals.make_token(int(who['id']), who.get('username') or '', int(guild_id))}"
+        except Exception:  # noqa: BLE001
+            current_app.logger.exception("Appeal sign-in failed")
+            target = f"{page}?error=oauth_failed"
+    resp = make_response(redirect(target))
+    for name in (_STATE_COOKIE, _INTENT_COOKIE):
+        resp.delete_cookie(name, samesite=Config.SESSION_COOKIE_SAMESITE, secure=Config.SESSION_COOKIE_SECURE)
+    return resp
+
+
 @auth_bp.get("/auth/discord/callback")
 def discord_callback():
+    intent = request.cookies.get(_INTENT_COOKIE) or ""
+    if intent.startswith("appeal-") and intent[7:].isdigit():
+        return _appeal_callback(intent[7:])
     # Guildizer is a section inside telegizer.com → always return to that path.
     return_to = f"{Config.FRONTEND_URL}{Config.GUILDIZER_FRONTEND_PATH}"
     if request.cookies.get(_INTENT_COOKIE) == "signin":

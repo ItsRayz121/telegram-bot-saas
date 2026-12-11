@@ -104,6 +104,9 @@ def _past_burst_limit(owner_id, chat_id) -> bool:
 
 def on_ban(bot_key, chat_id, user_id, name="", reason="", run=None):
     """Call after a permanent ban in a group. Never raises."""
+    from . import appeals
+    # Naming the admin who did it would only invite trouble.
+    appeals.on_ban(bot_key, chat_id, user_id, "" if (reason or "").startswith("Banned by ") else reason)
     if not enabled():
         return None
     try:
@@ -166,7 +169,7 @@ async def enforce_join(app, bot, bot_key, chat_id, user) -> bool:
 
 async def share_from_bot(app, bot_key, chat_id, user_id, name="", reason=""):
     """on_ban for bot handlers: opens its own app context."""
-    if app is None or not enabled():
+    if app is None:
         return
     with app.app_context():
         on_ban(bot_key, chat_id, user_id, name, reason)
@@ -176,7 +179,7 @@ async def on_member_update(app, bot_key, change):
     """A chat_member update: share bans and unbans a person made in the Telegram app
     itself. Changes made by bots are skipped - ours are shared where they happen, and
     another bot's "kick" also arrives as a ban first."""
-    if app is None or not enabled() or not change or not change.old_chat_member:
+    if app is None or not change or not change.old_chat_member:
         return
     actor, user = change.from_user, change.new_chat_member.user
     if not actor or actor.is_bot or actor.id == user.id:

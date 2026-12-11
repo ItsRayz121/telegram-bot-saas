@@ -261,6 +261,11 @@ export const casStatus = (botId, groupId) => api.get(`${groupBase(botId, groupId
 
 export const editLog = (botId, groupId) => api.get(`${groupBase(botId, groupId)}/edit-log`);
 
+export const banAppeals = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/appeals`;
+  return { list: () => api.get(url), decide: (id, body) => api.post(`${url}/${id}`, body) };
+};
+
 export const joinRequests = {
   status: (botId, groupId) => api.get(`${groupBase(botId, groupId)}/join-requests/status`),
   createLink: (botId, groupId) => api.post(`${groupBase(botId, groupId)}/join-requests/link`),

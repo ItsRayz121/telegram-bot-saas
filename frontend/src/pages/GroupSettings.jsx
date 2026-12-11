@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, sharedBans, casStatus, digest as digestApi, insights } from '../services/api';
+import { settings, sharedBans, banAppeals, casStatus, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -67,6 +67,7 @@ import NightModeCard from '../components/NightModeCard';
 import SharedBans from '../components/SharedBans';
 import JoinRequests from '../components/JoinRequests';
 import EditedMessages from '../components/EditedMessages';
+import BanAppeals from '../components/BanAppeals';
 import { FlowSteps } from '../components/FlowEmptyState';
 import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
@@ -959,9 +960,12 @@ function GroupSettingsInner() {
   }, [botId, groupId]);
 
   const sharedBansApi = useMemo(() => sharedBans(botId, groupId), [botId, groupId]);
-  const sharedBansSaved = useMemo(() => {
-    try { return !!JSON.parse(origSettings || '{}').shared_bans?.enabled; } catch { return false; }
-  }, [origSettings]);
+  const appealsApi = useMemo(() => banAppeals(botId, groupId), [botId, groupId]);
+  const savedOn = (key) => {
+    try { return !!JSON.parse(origSettings || '{}')[key]?.enabled; } catch { return false; }
+  };
+  const sharedBansSaved = savedOn('shared_bans');
+  const appealsSaved = savedOn('appeals');
 
   const handleCatChange = (newCat) => goTab(newCat, 0);
 
@@ -2098,6 +2102,12 @@ function GroupSettingsInner() {
                     </TableContainer>
                   )
                 )}
+            </CollapsibleCard>
+            <CollapsibleCard id="tg.moderation.ban_appeals" status={!!settingsData.appeals?.enabled} title="Ban appeals">
+              <BanAppeals api={appealsApi} place="group" value={settingsData.appeals || {}} saved={appealsSaved} questionMax={300}
+                onChange={(patch) => Object.entries(patch).forEach(([k, v]) => updateSetting(`appeals.${k}`, v))}
+                dmHelp="Telegram only lets the bot message people who have used it before. Everyone else needs the link."
+                linkHelp="Share it where banned people can still see it. It opens a private chat with the bot." />
             </CollapsibleCard>
             <CollapsibleCard id="tg.moderation.reports_settings" status={!!rep.enabled} title="Reports settings">
                 <FormControlLabel

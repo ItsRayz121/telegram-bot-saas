@@ -58,6 +58,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `JOIN_REQUESTS_ENABLED` | `0` | **Telegizer.** The bot stops answering join requests; they wait for an admin in Telegram. |
 | `CAS_ENABLED` | `0` | **Telegizer.** Joining members are no longer checked against the CAS spammer list. |
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
+| `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -5006,6 +5007,42 @@ git push origin main
   logging error never stops edit moderation.
 - `backend/tests/test_edit_log.py` on both bot types: only opted-in groups are remembered, hourly cap, cleanup touches
   only its own entries.
+
+## Ban appeals (Telegram + Discord)
+**Date:** 2026-12-11 · **Risk:** medium · **Touches:** bot hot path (bans), data deletion (retention)
+**Commit:** `git log --oneline --grep="ban appeals"`
+
+### What changed
+- New per-group and per-server switch, **off by default**: Moderation > Reports > Ban appeals. Banned people write one
+  message; staff accept (the ban is lifted) or decline it in the dashboard. Official and custom bots on both platforms.
+- With it on, the bot also messages people it bans, with an appeal button. At most 10 a minute per bot. On Discord this
+  happens just before the ban and can delay it by up to 1.5 seconds.
+- **Telegram:** the private chat handles `/start appeal_<chat id>`. **Discord:** public page `/appeal/<server id>` with a
+  Discord sign-in that only reads who the person is (no account, no session).
+- New table `ban_appeals` in both databases. The retention sweep deletes appeals after 365 days (on Telegram, answered
+  ones only). It follows the existing `RETENTION_DRY_RUN` setting.
+- **Bug fix in the same commit:** the Discord approval queue ran kicks, bans and timeouts with the official bot's token,
+  so they failed on servers that use a custom bot. It now uses the server's own bot.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ No more appeals or ban messages. Shared appeal links show "page not found".
+- ⚠️ Bans lifted by an accepted appeal stay lifted. Messages already sent stay. Appeals deleted by retention are gone.
+- ⚠️ Reverting also brings back the approval-queue bug. Prefer the kill switch.
+
+### Kill switch
+- `BAN_APPEALS_ENABLED=0` on **telegram-bot-saas**, and on **Discord Board (web API)** and **Discord Bot (worker)**.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_appeals.py` on both bot types, and `discord-board/backend/tests/test_appeals.py`: a failed unban
+  leaves the appeal open, two admins can't both answer, only staff can answer, a person can only appeal as themselves,
+  and the message failing never stops the ban.
+- Not tested against live Telegram or Discord.
 
 ## Template — copy this for the next change
 

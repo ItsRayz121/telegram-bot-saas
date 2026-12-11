@@ -384,10 +384,21 @@ def update_moderation(guild_id: int):
             msl["ignore_channel_ids"] = list(dict.fromkeys(
                 str(x) for x in msl_in["ignore_channel_ids"] if str(x).isdigit()))[:50]
         extra["message_log"] = msl
+    if isinstance(body.get("appeals"), dict):
+        ap_in = body["appeals"]
+        ap = dict(extra.get("appeals") or {})
+        for key in ("enabled", "dm_on_ban"):
+            if key in ap_in:
+                ap[key] = bool(ap_in[key])
+        if "question" in ap_in:
+            ap["question"] = str(ap_in["question"] or "").strip()[:45]     # a Discord form label's limit
+        if "wait_days" in ap_in:
+            ap["wait_days"] = _as_int(ap_in["wait_days"], 30, 0, 365)
+        extra["appeals"] = ap
     if isinstance(body.get("admin_alerts"), dict):
         aa_in = body["admin_alerts"]
         aa = dict(extra.get("admin_alerts") or {})
-        for key in ("enabled", "on_ban", "on_raid", "on_nuke", "on_report"):
+        for key in ("enabled", "on_ban", "on_raid", "on_nuke", "on_report", "on_appeal"):
             if key in aa_in:
                 aa[key] = bool(aa_in[key])
         if "channel_id" in aa_in:
@@ -1127,6 +1138,8 @@ def moderation_action(guild_id: int):
             discord_api.kick_member(guild_id, user_id, reason, token)
             member_presence.mark(g.db, guild_id, user_id, "kicked")
         elif action == "ban":
+            import appeals
+            appeals.before_ban_rest(g.db, guild, user_id, reason if body.get("reason") else "")
             discord_api.ban_member(guild_id, user_id, reason, token=token)
             member_presence.mark(g.db, guild_id, user_id, "banned")
         elif action == "tempban":

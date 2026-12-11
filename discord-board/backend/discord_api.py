@@ -338,6 +338,34 @@ def timeout_member(guild_id: int, user_id: int, until_iso: str | None,
     resp.raise_for_status()
 
 
+def get_ban(guild_id: int, user_id: int, token: str | None = None) -> dict | None:
+    """The ban entry ({"reason", "user"}), or None when the person isn't banned."""
+    resp = requests.get(f"{API_BASE}/guilds/{guild_id}/bans/{user_id}",
+                        headers=_bot_headers(token), timeout=_TIMEOUT)
+    if resp.status_code == 404:
+        return None
+    resp.raise_for_status()
+    return resp.json()
+
+
+def post_message(channel_id: int, token: str | None, content: str, components: list | None = None) -> dict:
+    """One plain message that pings nobody."""
+    body = {"content": content[:1900], "allowed_mentions": {"parse": []}}
+    if components:
+        body["components"] = components
+    resp = requests.post(f"{API_BASE}/channels/{channel_id}/messages", headers=_bot_headers(token),
+                         json=body, timeout=_TIMEOUT)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def send_dm(user_id: int, token: str | None, content: str, components: list | None = None) -> dict:
+    resp = requests.post(f"{API_BASE}/users/@me/channels", headers=_bot_headers(token),
+                         json={"recipient_id": str(user_id)}, timeout=_TIMEOUT)
+    resp.raise_for_status()
+    return post_message(int(resp.json()["id"]), token, content, components)
+
+
 def unban_member(guild_id: int, user_id: int, reason: str | None = None, token: str | None = None) -> None:
     """Lift a ban. Treats an already-unbanned user (404) as success."""
     resp = requests.delete(

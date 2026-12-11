@@ -1076,6 +1076,31 @@ class SharedBan(Base):
                 "applied_count": len(self.applied_guilds or [])}
 
 
+class BanAppeal(Base):
+    """A banned person's appeal (appeals.py)."""
+
+    __tablename__ = "ban_appeals"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    user_id = Column(BigInteger, nullable=False, index=True)
+    username = Column(String(120))
+    text = Column(Text, nullable=False)
+    ban_reason = Column(String(300))
+    status = Column(String(16), nullable=False, default="open")     # open | accepted | declined
+    reply = Column(String(300))
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    decided_at = Column(DateTime)
+    decided_by = Column(BigInteger)
+
+    def to_dict(self) -> dict:
+        def iso(ts):
+            return ts.isoformat() + "Z" if ts else None
+        return {"id": self.id, "user_id": str(self.user_id), "name": self.username or "", "text": self.text,
+                "ban_reason": self.ban_reason or "", "status": self.status, "reply": self.reply or "",
+                "created_at": iso(self.created_at), "decided_at": iso(self.decided_at)}
+
+
 class PendingVerification(Base):
     """A join-captcha challenge awaiting the member's response (Phase 11).
     Expired rows are swept by the bot loop (kick/keep per config)."""

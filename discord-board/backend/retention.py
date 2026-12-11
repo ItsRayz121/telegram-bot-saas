@@ -78,6 +78,7 @@ SUPPORT_DAYS = _env_int("RETENTION_SUPPORT_DAYS", 90)   # bot DM log (dm_support
 _TABLES = [
     ("admin_audit_logs", "created_at", AUDIT_DAYS),
     ("protection_events", "created_at", DEFAULT_DAYS),
+    ("ban_appeals", "created_at", AUDIT_DAYS),
     ("feature_usage_events", "created_at", DEFAULT_DAYS),
     ("bot_health_events", "created_at", DEFAULT_DAYS),
     ("support_messages", "created_at", SUPPORT_DAYS),

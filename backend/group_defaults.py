@@ -306,6 +306,9 @@ _DEFAULTS: dict = {
     # ── Edited-message log (edit_log.py) ──────────────────────────────────────
     "edit_log": {"enabled": False},
 
+    # ── Ban appeals (appeals.py) ──────────────────────────────────────────────
+    "appeals": {"enabled": False, "dm_on_ban": True, "question": "", "wait_days": 30},
+
     # ── Join requests (join_requests.py) ──────────────────────────────────────
     # Off by default. Only matters in groups that approve new members.
     "join_requests": {

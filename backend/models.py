@@ -3304,6 +3304,31 @@ class JoinRequest(db.Model):
     )
 
 
+class BanAppeal(db.Model):
+    """A banned person's appeal (appeals.py)."""
+    __tablename__ = "ban_appeals"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)           # "official" | "bot:<id>"
+    user_id = db.Column(db.BigInteger, nullable=False)
+    name = db.Column(db.String(255), nullable=True)
+    text = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(16), default="open", nullable=False)  # open | accepted | declined
+    reply = db.Column(db.String(300), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    decided_at = db.Column(db.DateTime, nullable=True)
+    decided_by = db.Column(db.Integer, nullable=True)            # users.id; no FK, it outlives the account
+
+    __table_args__ = (db.Index("idx_ban_appeals_chat_bot_user", "chat_id", "bot_key", "user_id"),)
+
+    def to_dict(self):
+        return {"id": self.id, "user_id": str(self.user_id), "name": self.name or "", "text": self.text,
+                "ban_reason": "", "status": self.status, "reply": self.reply or "",
+                "created_at": self.created_at.isoformat() + "Z",
+                "decided_at": self.decided_at.isoformat() + "Z" if self.decided_at else None}
+
+
 class GroupCloseState(db.Model):
     """Runtime state of a scheduled group close (night_mode.py).
 

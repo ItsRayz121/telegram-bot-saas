@@ -36,6 +36,8 @@ _ALLOWED_SETTING_KEYS = {
     "cas",
     # edited-message log (edit_log.py)
     "edit_log",
+    # ban appeals (appeals.py)
+    "appeals",
     # scheduled group close (night_mode.py)
     "night_mode",
 }

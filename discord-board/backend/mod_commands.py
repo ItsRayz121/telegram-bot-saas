@@ -22,6 +22,7 @@ import assistant
 import governor
 import leveling
 import mod_approvals
+import appeals
 import mod_log
 import moderation_runtime as modrt
 import protection
@@ -112,7 +113,7 @@ def _mod_log_cfg(guild_id: int) -> dict:
     db = SessionLocal()
     try:
         snap = protection.load_snapshot(db, guild_id) or {}
-        return {"mod_log": snap.get("mod_log") or {},
+        return {"mod_log": snap.get("mod_log") or {}, "appeals": snap.get("appeals") or {},
                 "admin_alerts": snap.get("admin_alerts") or {}}
     finally:
         db.close()
@@ -229,6 +230,8 @@ async def _apply_ladder(interaction: discord.Interaction, member: discord.Member
         ok = await governor.safe(member.kick(reason=reason), what="ladder kick")
         return "kicked" if ok else "kick failed"
     if action == "ban":
+        await appeals.before_ban(interaction.client, member, await asyncio.to_thread(_mod_log_cfg, member.guild.id),
+                                 f"reached {esc.get('at', 'too many')} warnings")
         ok = await governor.safe(member.ban(reason=reason, delete_message_days=0), what="ladder ban")
         return "banned" if ok else "ban failed"
     return "no action"
@@ -428,6 +431,8 @@ def attach_mod_commands(client) -> None:  # noqa: C901  (a flat list of commands
         problem = await _check_target(interaction, member)
         if problem:
             return await _deny(interaction, problem)
+        await appeals.before_ban(interaction.client, member,
+                                 await asyncio.to_thread(_mod_log_cfg, member.guild.id), reason)
         ok = await governor.safe(
             member.ban(reason=f"Guildizer ({interaction.user}): {reason}", delete_message_days=delete_days),
             what="ban",

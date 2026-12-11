@@ -93,12 +93,14 @@ def _execute(a: ModApproval, guild: Guild):
     token = team_direct.bot_token_for(g.db, guild)
     reason = "Guildizer: approved by staff - " + (a.reason or a.kind)
     if a.kind == "kick":
-        discord_api.kick_member(guild.id, a.user_id, reason)
+        discord_api.kick_member(guild.id, a.user_id, reason, token)
     elif a.kind == "ban":
-        discord_api.ban_member(guild.id, a.user_id, reason)
+        import appeals
+        appeals.before_ban_rest(g.db, guild, a.user_id, a.reason or "")
+        discord_api.ban_member(guild.id, a.user_id, reason, token=token)
     elif a.kind == "timeout":
         until = (datetime.utcnow() + timedelta(minutes=min(40320, max(1, a.minutes or 30)))).isoformat() + "Z"
-        discord_api.timeout_member(guild.id, a.user_id, until, reason)
+        discord_api.timeout_member(guild.id, a.user_id, until, reason, token)
     elif a.kind == "rank":
         if role_policy.check_roles(g.db, guild.id, [a.role_id]):
             raise PermissionError("role_not_assignable")

@@ -49,6 +49,7 @@ import slow_mode
 import knowledge
 import content_runtime
 import governor
+import appeals
 import message_log
 import mod_log
 import guild_pulse
@@ -1637,6 +1638,7 @@ class CoreMixin:
             elif esc_action == "kick":
                 await governor.safe(member.kick(reason=reason), what="ladder kick")
             elif esc_action == "ban":
+                await appeals.before_ban(self, member, cfg, f"reached {escalation.get('at', 'too many')} warnings")
                 await governor.safe(member.ban(reason=reason, delete_message_days=0), what="ladder ban")
             await self._apply_xp_penalty(guild_id, member.id, str(member), esc_action, key=str(message.id))
             return f"warned+{esc_action}"
@@ -1650,6 +1652,7 @@ class CoreMixin:
             await self._apply_xp_penalty(guild_id, member.id, str(member), "kick", key=str(message.id))
             return "kick"
         if action == "ban":
+            await appeals.before_ban(self, member, cfg, decision["detail"])
             await governor.safe(member.ban(reason=reason, delete_message_days=1), what="ban")
             await self._apply_xp_penalty(guild_id, member.id, str(member), "ban", key=str(message.id))
             return "ban"
