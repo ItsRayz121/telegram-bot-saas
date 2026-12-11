@@ -7225,8 +7225,10 @@ class OfficialBotRunner:
         a.add_handler(CallbackQueryHandler(_eng_cb, pattern=r"^eng"), group=-1)
         from . import appeals
         appeals.register(a, flask_app, "official")     # before the catch-all callback handler
-        from . import giveaways
+        from . import birthdays, giveaways, suggestions
         giveaways.register(a, flask_app)
+        suggestions.register(a, flask_app, "official")
+        birthdays.register(a, flask_app, "official")
 
         a.add_handler(CommandHandler("start", cmd_start))
         a.add_handler(CommandHandler("help", cmd_help))

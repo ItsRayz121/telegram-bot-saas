@@ -36,6 +36,7 @@ _RESERVED = {
     "wallet", "mywallet", "invitelink", "privacy",
     "warn", "warnings", "removewarning", "mute", "unmute", "kick", "ban",
     "unban", "tempban", "purge", "userinfo", "auditlog", "report", "applyrole",
+    "temprole", "suggest", "birthday",
 }
 MAX_CUSTOM_COMMANDS = 50     # Discord allows 100 guild commands in total; leave room
 

@@ -282,6 +282,16 @@ export const giveaways = (botId, groupId) => {
   return { list: () => api.get(url), create: (body) => api.post(url, body), act: (id, action, body) => api.post(`${url}/${id}/${action}`, body) };
 };
 
+export const suggestions = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/suggestions`;
+  return { get: () => api.get(url), save: (body) => api.put(url, body), decide: (id, body) => api.post(`${url}/${id}`, body) };
+};
+
+export const birthdays = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/birthdays`;
+  return { get: () => api.get(url), save: (body) => api.put(url, body) };
+};
+
 export const joinRequests = {
   status: (botId, groupId) => api.get(`${groupBase(botId, groupId)}/join-requests/status`),
   createLink: (botId, groupId) => api.post(`${groupBase(botId, groupId)}/join-requests/link`),

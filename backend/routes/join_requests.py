@@ -3,7 +3,7 @@ saved with the group settings; these routes report the setup and make an approva
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
 
-from .. import appeals, cas, edit_log, giveaways, join_requests, social_alerts
+from .. import appeals, birthdays, cas, edit_log, giveaways, join_requests, social_alerts, suggestions
 from ..group_ref import dual_route, telegram_call
 from ..middleware.rate_limit import rate_limit
 
@@ -123,3 +123,42 @@ def act_on_giveaway(ref, giveaway_id, action):
     else:
         return jsonify({"error": "Unknown action"}), 404
     return jsonify({"ok": True, "warning": warning})
+
+
+@join_requests_bp.errorhandler(suggestions.SuggestionError)
+def _suggestion_refused(exc):
+    return jsonify({"error": exc.message}), exc.status
+
+
+@dual_route(join_requests_bp, "/suggestions", ["GET"])
+@rate_limit(requests_per_minute=60)
+def list_suggestions(ref):
+    return jsonify(suggestions.overview(ref))
+
+
+@dual_route(join_requests_bp, "/suggestions", ["PUT"])
+@rate_limit(requests_per_minute=30)
+def save_suggestions(ref):
+    return jsonify({"settings": suggestions.save_settings(ref, request.get_json(silent=True) or {})})
+
+
+@dual_route(join_requests_bp, "/suggestions/<int:suggestion_id>", ["POST"])
+@rate_limit(requests_per_minute=60)
+def decide_suggestion(ref, suggestion_id):
+    body = request.get_json(silent=True) or {}
+    if body.get("decision") not in ("approve", "decline"):
+        return jsonify({"error": "decision must be approve or decline"}), 400
+    suggestions.decide(ref, suggestion_id, body["decision"] == "approve", str(body.get("reply") or ""))
+    return jsonify({"ok": True})
+
+
+@dual_route(join_requests_bp, "/birthdays", ["GET"])
+@rate_limit(requests_per_minute=60)
+def list_birthdays(ref):
+    return jsonify(birthdays.overview(ref))
+
+
+@dual_route(join_requests_bp, "/birthdays", ["PUT"])
+@rate_limit(requests_per_minute=30)
+def save_birthdays(ref):
+    return jsonify({"settings": birthdays.save_settings(ref, request.get_json(silent=True) or {})})

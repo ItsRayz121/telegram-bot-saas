@@ -17,6 +17,7 @@ from discord import app_commands
 
 import appeals
 import giveaways
+import suggestions
 import bot_core
 import bot_policy
 import campaign_views
@@ -59,7 +60,8 @@ class GuildizerBot(bot_core.CoreMixin, discord.AutoShardedClient):
         self.add_dynamic_items(campaign_views.RaidStartButton)
         self.add_dynamic_items(verification.VerifyButton,
                                bot_policy.TrustBotButton, bot_policy.KickBotButton)
-        self.add_dynamic_items(self_roles.SelfRoleButton, appeals.AppealButton, giveaways.GiveawayButton)
+        self.add_dynamic_items(self_roles.SelfRoleButton, appeals.AppealButton, giveaways.GiveawayButton,
+                               suggestions.VoteButton)
         self.add_dynamic_items(tickets.TicketOpenButton, tickets.TicketClaimButton, tickets.TicketCloseButton)
         self.add_dynamic_items(onboarding.LaunchActivityButton)
         self.resync_commands.start()
@@ -78,6 +80,9 @@ class GuildizerBot(bot_core.CoreMixin, discord.AutoShardedClient):
         self.raid_auto_loop.start()
         self.social_alerts_loop.start()
         self.giveaway_loop.start()
+        self.temp_role_loop.start()
+        self.birthday_loop.start()
+        self.counter_loop.start()
 
     async def on_ready(self) -> None:
         log.info("Guildizer is online as %s (id=%s)", self.user, self.user.id)

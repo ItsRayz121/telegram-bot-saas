@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, sharedBans, banAppeals, socialAlerts, giveaways, casStatus, digest as digestApi, insights } from '../services/api';
+import { settings, sharedBans, banAppeals, socialAlerts, giveaways, suggestions, birthdays, casStatus, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -70,6 +70,8 @@ import EditedMessages from '../components/EditedMessages';
 import BanAppeals from '../components/BanAppeals';
 import SocialAlerts from '../components/SocialAlerts';
 import Giveaways from '../components/Giveaways';
+import Suggestions from '../components/Suggestions';
+import Birthdays from '../components/Birthdays';
 import { FlowSteps } from '../components/FlowEmptyState';
 import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
@@ -782,6 +784,8 @@ function GroupSettingsInner() {
   const webhooksSubTabIdx     = getSubTabIndex(CATEGORIES, 'automation', 'Webhooks');
   const socialAlertsSubTabIdx = getSubTabIndex(CATEGORIES, 'automation', 'Social Alerts');
   const giveawaysSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Giveaways');
+  const suggestionsSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Suggestions');
+  const birthdaysSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Birthdays');
   const escalationSubTabIdx   = getSubTabIndex(CATEGORIES, 'ai', 'Escalation');
   const importExportSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'Import & Export');
   const teamAccessSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'Team Access');
@@ -967,7 +971,9 @@ function GroupSettingsInner() {
   const appealsApi = useMemo(() => banAppeals(botId, groupId), [botId, groupId]);
   const socialAlertsApi = useMemo(() => socialAlerts(botId, groupId), [botId, groupId]);
   const giveawaysApi = useMemo(() => giveaways(botId, groupId), [botId, groupId]);
-  // Where a social alert or giveaway is posted: this group, or one of its topics.
+  const suggestionsApi = useMemo(() => suggestions(botId, groupId), [botId, groupId]);
+  const birthdaysApi = useMemo(() => birthdays(botId, groupId), [botId, groupId]);
+  // Where the bot posts an alert, giveaway, suggestion or birthday: this group, or one of its topics.
   const postTarget = {
     empty: { topic_id: null },
     ready: () => true,
@@ -2784,6 +2790,25 @@ function GroupSettingsInner() {
           <Card>
             <CardContent>
               <Giveaways api={giveawaysApi} place="group" target={postTarget} billingUrl="/billing" />
+            </CardContent>
+          </Card>
+        )}
+
+        {/* COMMUNITY › Suggestions */}
+        {cat === 'community' && subTab === suggestionsSubTabIdx && suggestionsSubTabIdx >= 0 && (
+          <Card>
+            <CardContent>
+              <Suggestions api={suggestionsApi} place="group" target={postTarget} />
+            </CardContent>
+          </Card>
+        )}
+
+        {/* COMMUNITY › Birthdays */}
+        {cat === 'community' && subTab === birthdaysSubTabIdx && birthdaysSubTabIdx >= 0 && (
+          <Card>
+            <CardContent>
+              <Birthdays api={birthdaysApi} place="group" target={postTarget}
+                usage="Members write /birthday and their day, for example /birthday 14 March." />
             </CardContent>
           </Card>
         )}

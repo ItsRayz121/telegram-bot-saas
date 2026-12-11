@@ -82,6 +82,8 @@ _TABLES = [
     # A giveaway runs for 60 days at most, so anything this old is long over.
     ("giveaways", "created_at", AUDIT_DAYS, "status <> 'active'"),
     ("giveaway_entries", "created_at", DEFAULT_DAYS, None),
+    ("suggestion_votes", "created_at", AUDIT_DAYS, "suggestion_id NOT IN (SELECT id FROM suggestions WHERE status = 'open')"),
+    ("suggestions", "created_at", AUDIT_DAYS, "status <> 'open'"),
     # Never drop a row an admin still has to action — escalation_events doubles as
     # the pending-review queue (bot_features/escalation.py reads status='pending').
     ("escalation_events", "created_at", DEFAULT_DAYS, "status <> 'pending'"),

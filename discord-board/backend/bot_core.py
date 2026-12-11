@@ -32,7 +32,11 @@ import automation_runtime
 import bot_policy
 import campaign_runtime
 import raid_auto
+import birthdays
+import counters
 import giveaways
+import suggestions
+import temp_roles
 import social_alerts
 import campaign_views
 import command_cleanup
@@ -2521,6 +2525,35 @@ class CoreMixin:
     async def _before_giveaway_loop(self) -> None:
         await self.wait_until_ready()
 
+    # --- temporary roles, birthdays, live counters -------------------------------------
+    @tasks.loop(minutes=1)
+    async def temp_role_loop(self) -> None:
+        await self._run_quietly("temporary roles", temp_roles.run_due)
+
+    @tasks.loop(minutes=10)
+    async def birthday_loop(self) -> None:
+        await self._run_quietly("birthdays", birthdays.run_due)
+
+    @tasks.loop(minutes=1)
+    async def counter_loop(self) -> None:
+        await self._run_quietly("counters", counters.run_due)
+
+    @staticmethod
+    async def _run_quietly(name, job) -> None:
+        """One pass of a job that covers official and custom-bot servers. An error never ends its loop."""
+        try:
+            n = await asyncio.to_thread(job)
+            if n:
+                log.info("%s: %s", name, n)
+        except Exception as exc:  # noqa: BLE001
+            log.error("%s loop failed: %s", name, exc)
+
+    @temp_role_loop.before_loop
+    @birthday_loop.before_loop
+    @counter_loop.before_loop
+    async def _before_small_loops(self) -> None:
+        await self.wait_until_ready()
+
     # --- social alerts: new videos, articles, posts and streams (social_alerts.py) -----
     @tasks.loop(minutes=1)
     async def social_alerts_loop(self) -> None:
@@ -3457,6 +3490,9 @@ def attach_builtin_commands(client) -> None:
     answer under their own name/avatar — same engine underneath."""
     mod_commands.attach_mod_commands(client)
     role_apps.attach_role_app_commands(client)
+    temp_roles.attach_command(client)
+    suggestions.attach_command(client)
+    birthdays.attach_command(client)
     invite_tracking.attach_invite_command(client)
     stats_runtime.attach_wallet_commands(client)
     privacy_command.attach_privacy_command(client, after_delete=_forget_activity)

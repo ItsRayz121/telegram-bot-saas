@@ -227,5 +227,14 @@ def render_message(template: str, *, member, guild, bot_key: int = 0) -> str:
     )
 
 
+def save_extra(db, guild_id: int, key: str, value: dict) -> dict:
+    """Store one section of GuildSettings.extra and commit."""
+    row = get_or_create(db, guild_id)
+    row.extra = {**(row.extra or {}), key: value}
+    touch(row)
+    db.commit()
+    return value
+
+
 def touch(row: GuildSettings) -> None:
     row.updated_at = datetime.utcnow()

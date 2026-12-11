@@ -3475,8 +3475,10 @@ class BotInstance:
         app.add_handler(CallbackQueryHandler(_eng_cb, pattern=r"^eng"), group=-1)
         from . import appeals
         appeals.register(app, self.app_context, f"bot:{self.bot_id}")   # before the catch-all callback handler
-        from . import giveaways
+        from . import birthdays, giveaways, suggestions
         giveaways.register(app, self.app_context)
+        suggestions.register(app, self.app_context, f"bot:{self.bot_id}")
+        birthdays.register(app, self.app_context, f"bot:{self.bot_id}")
 
         app.add_handler(CommandHandler("start", self.handle_start))
         app.add_handler(CommandHandler("help", self.handle_help))

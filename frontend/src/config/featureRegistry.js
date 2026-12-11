@@ -48,6 +48,8 @@ export const FEATURE_TABS = [
       { label: 'Invite Links', officialOnly: false },
       { label: 'Campaigns',    officialOnly: false },
       { label: 'Giveaways',    officialOnly: false },
+      { label: 'Suggestions',  officialOnly: false },
+      { label: 'Birthdays',    officialOnly: false },
     ],
   },
   {

@@ -307,6 +307,46 @@ def create_text_channel(guild_id: int, name: str, overwrites: list[dict], topic:
     return resp.json()
 
 
+def create_voice_channel(guild_id: int, name: str, overwrites: list[dict], token: str | None = None,
+                         reason: str | None = None) -> dict:
+    """Create a voice channel at the top of the list. Needs Manage Channels."""
+    resp = requests.post(f"{API_BASE}/guilds/{int(guild_id)}/channels", headers=_mod_headers(reason, token),
+                         json={"name": name[:100], "type": 2, "position": 0, "permission_overwrites": overwrites},
+                         timeout=_TIMEOUT)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def rename_channel(channel_id: int, name: str, token: str | None = None) -> None:
+    """Discord allows about two renames per channel every 10 minutes."""
+    resp = requests.patch(f"{API_BASE}/channels/{int(channel_id)}", headers=_bot_headers(token),
+                          json={"name": name[:100]}, timeout=_TIMEOUT)
+    resp.raise_for_status()
+
+
+def delete_channel(channel_id: int, token: str | None = None, reason: str | None = None) -> None:
+    """Already deleted is fine."""
+    resp = requests.delete(f"{API_BASE}/channels/{int(channel_id)}", headers=_mod_headers(reason, token),
+                           timeout=_TIMEOUT)
+    if resp.status_code != 404:
+        resp.raise_for_status()
+
+
+def get_role_member_counts(guild_id: int, token: str | None = None) -> dict:
+    """{role id: members with it}, without @everyone."""
+    resp = requests.get(f"{API_BASE}/guilds/{int(guild_id)}/roles/member-counts", headers=_bot_headers(token),
+                        timeout=_TIMEOUT)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_self_id(token: str | None = None) -> int:
+    """The user id of the bot this token belongs to."""
+    resp = requests.get(f"{API_BASE}/users/@me", headers=_bot_headers(token), timeout=_TIMEOUT)
+    resp.raise_for_status()
+    return int(resp.json()["id"])
+
+
 def kick_member(guild_id: int, user_id: int, reason: str | None = None, token: str | None = None) -> None:
     resp = requests.delete(
         f"{API_BASE}/guilds/{guild_id}/members/{user_id}",

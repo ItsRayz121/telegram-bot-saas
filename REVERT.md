@@ -61,6 +61,10 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
 | `SOCIAL_ALERTS_ENABLED` | `0` | **Guildizer + Telegizer.** Social alerts stop checking and posting. Alerts are kept. |
 | `GIVEAWAYS_ENABLED` | `0` | **Guildizer + Telegizer.** No new entries and no draws. Running giveaways wait. |
+| `SUGGESTIONS_ENABLED` | `0` | **Guildizer + Telegizer.** No new suggestions or votes. Saved ones are kept. |
+| `BIRTHDAYS_ENABLED` | `0` | **Guildizer + Telegizer.** No birthday greetings. Saved dates are kept. |
+| `TEMP_ROLES_ENABLED` | `0` | **Guildizer.** `/temprole` is refused. Roles already given are still taken back on time. |
+| `COUNTERS_ENABLED` | `0` | **Guildizer.** Live counter channels stop updating, and none can be added. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -5125,6 +5129,48 @@ git push origin main
 
 ### Tests
 - `test_giveaways.py` in both backends, and the browser tests in `frontend/e2e/bot-gaps.spec.js`.
+
+## Suggestions, birthdays, temporary roles and live counters
+**Date:** 2026-12-11 · **Risk:** medium · **Touches:** bot commands and buttons, data deletion (retention), Discord roles and channels
+**Commit:** `git log --oneline --grep="suggestions, birthdays, temporary roles"`
+
+### What changed
+- **Telegram and Discord, official and custom bots** (Engagement tab, both off by default, free):
+  - Suggestions: `/suggest`, vote buttons, approve or decline in the dashboard. No links, 5 a day per person.
+  - Birthdays: `/birthday`, one greeting a year in the group's timezone. Day and month only. On Discord also a role for 24 hours.
+- **Discord only**, official and custom bots, free:
+  - Temporary roles: `/temprole @member @role 7d`, for staff with Manage Roles. The bot takes the role back.
+  - Live counters: up to 5 locked voice channels made from the dashboard, renamed at most every 10 minutes.
+- Failures stop after 4 tries and the owner is told once.
+- New tables `suggestions`, `suggestion_votes`, `birthdays` (both databases), `temp_roles`, `server_counters` (Discord).
+  Retention deletes suggestions and finished temporary roles after 365 days (follows `RETENTION_DRY_RUN`). On Discord that
+  includes suggestions nobody answered. `/privacy delete` removes a member's birthday, suggestions and votes.
+
+### Kill switch
+Set to `0` on `telegram-bot-saas` (Telegram) and on **Discord Bot (worker)** and **Discord Board (web API)**:
+`SUGGESTIONS_ENABLED`, `BIRTHDAYS_ENABLED`. Discord only: `TEMP_ROLES_ENABLED`, `COUNTERS_ENABLED`.
+With `TEMP_ROLES_ENABLED=0` no new roles are given, but roles already given are still taken back.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The commands, tabs and background jobs are gone.
+- ⚠️ **Temporary roles that are still running stay on the member for good**, because nothing takes them back any more. Use the
+  kill switch instead, or first list them: `SELECT guild_id, user_id, role_id, ends_at FROM temp_roles WHERE status='active'`.
+- ⚠️ Counter channels stay in the server with their last number. Remove them in the dashboard first, or delete them in Discord.
+- ⚠️ Posted suggestions and greetings stay, but the vote buttons stop working. Saved data stays in the tables.
+
+### How to know it broke
+- Railway logs: `temporary role <id> failed`, `counters failed in`, `birthdays failed in`, `loop failed`.
+- Owners get "A temporary role wasn't removed", "A live counter stopped" or "A birthday message wasn't posted".
+
+### Tests
+- `backend/tests/test_suggestions_birthdays.py`, `discord-board/backend/tests/test_server_extras.py`, and
+  `frontend/e2e/bot-gaps.spec.js`.
 
 ## Template — copy this for the next change
 

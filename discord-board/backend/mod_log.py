@@ -20,6 +20,7 @@ _STYLE = {
     "kick": ("👢", 0xE74C3C),
     "ban": ("🔨", 0xC0392B),
     "tempban": ("⏳", 0xC0392B),
+    "temprole": ("⏱️", 0x3498DB),
     "unban": ("✅", 0x2ECC71),
     "purge": ("🧹", 0x3498DB),
     "removed": ("✅", 0x2ECC71),

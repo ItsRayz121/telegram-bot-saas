@@ -3273,6 +3273,8 @@ def _scheduler_loop(app):
             _run_task_with_timeout(_run_join_requests, timeout=55, label="_run_join_requests", flask_app=app)
             # Draw giveaways that have ended, refresh entry counts (giveaways.py).
             _run_task_with_timeout(_run_giveaways, timeout=55, label="_run_giveaways", flask_app=app)
+            if _job_due(app, "birthdays", 600):
+                _run_task_with_timeout(_run_birthdays, timeout=55, label="_run_birthdays", flask_app=app)
             # New videos, articles, posts and streams people follow (social_alerts.py).
             _run_task_with_timeout(_run_social_alerts, timeout=55, label="_run_social_alerts", flask_app=app)
             # Check subscription expiry warnings every 6 hours
@@ -3681,6 +3683,13 @@ def _run_giveaways():
     stats = giveaways.run_due()
     if any(stats.values()):
         _scheduler_log.info("[SCHEDULER] giveaways: %s", stats)
+
+
+def _run_birthdays():
+    from . import birthdays
+    n = birthdays.run_due()
+    if n:
+        _scheduler_log.info("[SCHEDULER] birthdays: %s greeted", n)
 
 
 def _run_social_alerts():

@@ -27,6 +27,15 @@ class GroupRef:
         value = self.settings.get(key)
         return value if isinstance(value, dict) else {}
 
+    def save_section(self, key, value):
+        """Store one settings section that has its own endpoint (routes/settings.py _SERVER_MANAGED_KEYS). Commits."""
+        from sqlalchemy.orm.attributes import flag_modified
+        from .models import db
+        self.row.settings = {**(self.row.settings or {}), key: value}
+        flag_modified(self.row, "settings")
+        db.session.commit()
+        self.settings = self.row.settings
+
     def log(self, event_type, message, user_id=None, reason=""):
         """Add an entry to the group's activity log. The caller commits."""
         from .models import db, AuditLog, BotEvent

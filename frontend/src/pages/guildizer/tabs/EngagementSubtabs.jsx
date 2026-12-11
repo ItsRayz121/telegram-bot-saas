@@ -1,5 +1,5 @@
 /**
- * Engagement area subtabs (Telegizer-parity IA): Invite Links · Giveaways · Tickets ·
+ * Engagement area subtabs (Telegizer-parity IA): Invite Links · Giveaways · Suggestions · Birthdays · Tickets ·
  * Starboard · Boosts · Events. Raids are a campaign type (Campaigns subtab). (The Campaigns subtab reuses CampaignsTab directly.)
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -13,9 +13,65 @@ import guildizerApi from '../../../services/guildizerApi';
 import ReferralDashboard from '../../../components/guildizer/ReferralDashboard';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import Giveaways from '../../../components/Giveaways';
+import Suggestions from '../../../components/Suggestions';
+import Birthdays from '../../../components/Birthdays';
+import TimezoneSelect from '../../../components/TimezoneSelect';
 import { FlowSteps } from '../../../components/FlowEmptyState';
 
 const TEXT_TYPES = new Set([0, 5]);
+
+/** The text channel a feature posts in, kept as form.channel_id. */
+function PostIn({ channels, form, set }) {
+  const list = channels.filter((c) => TEXT_TYPES.has(c.type));
+  const known = list.some((c) => String(c.id) === String(form.channel_id));
+  return (
+    <TextField select label="Post in" value={known ? form.channel_id : ''} onChange={(e) => set({ channel_id: e.target.value })}
+      error={!!form.channel_id && !known} helperText={form.channel_id && !known ? 'That channel doesn’t exist any more. Choose another.' : ''}>
+      {list.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
+    </TextField>
+  );
+}
+
+export function SuggestionsSubtab({ guildId, channels = [] }) {
+  const api = useMemo(() => {
+    const url = `/api/guilds/${guildId}/suggestions`;
+    return { get: () => guildizerApi.get(url), save: (body) => guildizerApi.put(url, body), decide: (id, body) => guildizerApi.post(`${url}/${id}`, body) };
+  }, [guildId]);
+  return (
+    <Card><CardContent>
+      <Suggestions api={api} place="server" target={{
+        ready: (form) => !!form.channel_id,
+        fields: (form, set) => <PostIn channels={channels} form={form} set={set} />,
+      }} />
+    </CardContent></Card>
+  );
+}
+
+export function BirthdaysSubtab({ guildId, channels = [], roles = [] }) {
+  const api = useMemo(() => {
+    const url = `/api/guilds/${guildId}/birthdays`;
+    return { get: () => guildizerApi.get(url), save: (body) => guildizerApi.put(url, body) };
+  }, [guildId]);
+  return (
+    <Card><CardContent>
+      <Birthdays api={api} place="server" usage="Members use /birthday and choose their day and month." target={{
+        ready: (form) => !!form.channel_id,
+        fields: (form, set) => (
+          <>
+            <PostIn channels={channels} form={form} set={set} />
+            <TextField select label="Role for the day" value={form.role_id} InputLabelProps={{ shrink: true }} SelectProps={{ displayEmpty: true }}
+              helperText="Given for 24 hours. Anyone can set a birthday, so roles with staff permissions are refused."
+              onChange={(e) => set({ role_id: e.target.value })}>
+              <MenuItem value="">No role</MenuItem>
+              {roles.filter((r) => r.name !== '@everyone').map((r) => <MenuItem key={r.id} value={r.id}>@{r.name}</MenuItem>)}
+            </TextField>
+            <TimezoneSelect value={form.timezone} size="medium" onChange={(timezone) => set({ timezone })} />
+          </>
+        ),
+      }} />
+    </CardContent></Card>
+  );
+}
 
 /** Giveaways with an Enter button, in a text channel, for everyone or one role. */
 export function GiveawaysSubtab({ guildId, channels = [], roles = [] }) {
@@ -27,7 +83,6 @@ export function GiveawaysSubtab({ guildId, channels = [], roles = [] }) {
       act: (id, action, body) => guildizerApi.post(`${url}/${id}/${action}`, body),
     };
   }, [guildId]);
-  const textChannels = channels.filter((c) => TEXT_TYPES.has(c.type));
   const nameOf = (list, id) => list.find((x) => String(x.id) === String(id))?.name;
   const target = {
     empty: { channel_id: '', role_id: '' },
@@ -35,9 +90,7 @@ export function GiveawaysSubtab({ guildId, channels = [], roles = [] }) {
     text: (g) => `#${nameOf(channels, g.channel_id) || 'deleted channel'}${g.role_id ? ` · @${nameOf(roles, g.role_id) || 'deleted role'} only` : ''}`,
     fields: (form, set) => (
       <>
-        <TextField select label="Post in" value={form.channel_id} onChange={(e) => set({ channel_id: e.target.value })}>
-          {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
-        </TextField>
+        <PostIn channels={channels} form={form} set={set} />
         <TextField select label="Who can enter" value={form.role_id} InputLabelProps={{ shrink: true }} SelectProps={{ displayEmpty: true }}
           onChange={(e) => set({ role_id: e.target.value })}>
           <MenuItem value="">Everyone</MenuItem>

@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box, Typography, Tabs, Tab, Grid, Avatar, Stack,
   List, ListItem, ListItemText, Chip, CircularProgress, Alert, Button,
-  IconButton, Tooltip,
+  IconButton, Tooltip, Card, CardContent,
 } from '@mui/material';
 import { WarningAmberRounded } from '@mui/icons-material';
 import {
@@ -36,10 +36,11 @@ import {
   WorkflowsSubtab, WebhooksSubtab, ThreadsSubtab, SocialAlertsSubtab,
 } from './tabs/AutomationSubtabs';
 import {
-  InviteLinksSubtab, GiveawaysSubtab, TicketsSubtab, StarboardSubtab, BoostsSubtab,
+  InviteLinksSubtab, GiveawaysSubtab, SuggestionsSubtab, BirthdaysSubtab, TicketsSubtab, StarboardSubtab, BoostsSubtab,
   EventsSubtab,
 } from './tabs/EngagementSubtabs';
 import { KnowledgeBaseSubtab } from './tabs/AiSubtabs';
+import LiveCounters from '../../components/guildizer/LiveCounters';
 import SelfRolesSubtab from './tabs/SelfRolesSubtab';
 import {
   LeaderboardSubtab, AuditLogSubtab, WarningsSubtab, DigestSubtab, AIActivitySubtab,
@@ -60,7 +61,7 @@ const AREAS = [
   { label: 'Moderation', icon: Shield, subs: ['AutoMod', 'Behavior', 'Reports'] },
   { label: 'Members', icon: People, subs: ['Verification', 'Welcome', 'XP & Roles', 'Self-roles', 'Roles'] },
   // Raids are a campaign type and live in Campaigns (as on Telegizer), not in their own subtab.
-  { label: 'Engagement', icon: ForumIcon, subs: ['Invite Links', 'Campaigns', 'Giveaways', 'Tickets', 'Starboard', 'Boosts', 'Events'] },
+  { label: 'Engagement', icon: ForumIcon, subs: ['Invite Links', 'Campaigns', 'Giveaways', 'Suggestions', 'Birthdays', 'Tickets', 'Starboard', 'Boosts', 'Events', 'Counters'] },
   { label: 'AI & Integrations', icon: SmartToy, subs: ['Knowledge Base', 'Escalation'] },
   // Telegizer Automation order is Scheduler · Auto Reply · Polls · Forwarding · Workflows · Webhooks · Social Alerts;
   // the Discord-only "Threads" subtab trails so the shared subtabs keep Telegizer's order/positions.
@@ -499,6 +500,9 @@ function GuildizerServerDetailInner() {
             {key === 'Engagement/Invite Links' && <InviteLinksSubtab guildId={guildId} />}
             {key === 'Engagement/Campaigns' && <GuildizerCampaignsEntry guildId={guildId} />}
             {key === 'Engagement/Giveaways' && <GiveawaysSubtab guildId={guildId} channels={channels} roles={roles} />}
+            {key === 'Engagement/Suggestions' && <SuggestionsSubtab guildId={guildId} channels={channels} />}
+            {key === 'Engagement/Birthdays' && <BirthdaysSubtab guildId={guildId} channels={channels} roles={roles} />}
+            {key === 'Engagement/Counters' && <Card><CardContent><LiveCounters guildId={guildId} roles={roles} /></CardContent></Card>}
             {key === 'Engagement/Tickets' && <TicketsSubtab guildId={guildId} channels={channels} roles={roles} />}
             {key === 'Engagement/Starboard' && <StarboardSubtab guildId={guildId} channels={channels} />}
             {key === 'Engagement/Boosts' && <BoostsSubtab guildId={guildId} channels={channels} roles={roles} />}

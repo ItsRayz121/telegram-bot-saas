@@ -3407,6 +3407,61 @@ class GiveawayEntry(db.Model):
     __table_args__ = (db.UniqueConstraint("giveaway_id", "user_id", name="uq_giveaway_entry"),)
 
 
+class Suggestion(db.Model):
+    """A member's idea with votes (suggestions.py)."""
+    __tablename__ = "suggestions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)           # "official" | "bot:<id>"
+    user_id = db.Column(db.BigInteger, nullable=False)           # Telegram user id
+    name = db.Column(db.String(120), nullable=True)
+    text = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(16), default="open", nullable=False)     # open | approved | declined
+    reply = db.Column(db.String(300), nullable=True)
+    message_id = db.Column(db.BigInteger, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    decided_at = db.Column(db.DateTime, nullable=True)
+
+    __table_args__ = (db.Index("idx_suggestions_chat_bot", "chat_id", "bot_key", "status"),)
+
+    def to_dict(self):
+        return {"id": self.id, "name": self.name or "", "text": self.text, "status": self.status, "reply": self.reply or "",
+                "created_at": self.created_at.isoformat() + "Z",
+                "decided_at": self.decided_at.isoformat() + "Z" if self.decided_at else None}
+
+
+class SuggestionVote(db.Model):
+    __tablename__ = "suggestion_votes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    suggestion_id = db.Column(db.Integer, nullable=False)
+    user_id = db.Column(db.BigInteger, nullable=False)
+    value = db.Column(db.Integer, nullable=False)                # 1 | -1
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("suggestion_id", "user_id", name="uq_suggestion_vote"),)
+
+
+class Birthday(db.Model):
+    """Day and month only, saved by the member (birthdays.py)."""
+    __tablename__ = "birthdays"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    user_id = db.Column(db.BigInteger, nullable=False)           # Telegram user id
+    name = db.Column(db.String(120), nullable=True)
+    day = db.Column(db.Integer, nullable=False)
+    month = db.Column(db.Integer, nullable=False)
+    greeted_year = db.Column(db.Integer, nullable=True)
+    tries = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("chat_id", "bot_key", "user_id", name="uq_birthday_chat_bot_user"),
+                      db.Index("idx_birthdays_month_day", "month", "day"))
+
+
 class GroupCloseState(db.Model):
     """Runtime state of a scheduled group close (night_mode.py).
 

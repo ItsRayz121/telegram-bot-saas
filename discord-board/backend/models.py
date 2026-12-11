@@ -1176,6 +1176,96 @@ class GiveawayEntry(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class Suggestion(Base):
+    """A member's idea from /suggest, posted with vote buttons (suggestions.py)."""
+
+    __tablename__ = "suggestions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    user_id = Column(BigInteger, nullable=False, index=True)
+    name = Column(String(120))
+    text = Column(Text, nullable=False)
+    status = Column(String(16), default="open", nullable=False)     # open | approved | declined
+    reply = Column(String(300))
+    channel_id = Column(BigInteger, nullable=False)
+    message_id = Column(BigInteger)
+    decided_at = Column(DateTime)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "name": self.name or "", "text": self.text, "status": self.status,
+                "reply": self.reply or "", "created_at": self.created_at.isoformat() + "Z"}
+
+
+class SuggestionVote(Base):
+    __tablename__ = "suggestion_votes"
+    __table_args__ = (UniqueConstraint("suggestion_id", "user_id", name="uq_suggestion_vote"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    suggestion_id = Column(Integer, nullable=False)
+    user_id = Column(BigInteger, nullable=False, index=True)
+    value = Column(Integer, nullable=False)                         # 1 | -1
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class Birthday(Base):
+    """Day and month only, saved by the member (birthdays.py)."""
+
+    __tablename__ = "birthdays"
+    __table_args__ = (UniqueConstraint("guild_id", "user_id", name="uq_birthday_guild_user"),
+                      Index("idx_birthdays_month_day", "month", "day"))
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False)
+    user_id = Column(BigInteger, nullable=False, index=True)
+    name = Column(String(120))
+    day = Column(Integer, nullable=False)
+    month = Column(Integer, nullable=False)
+    greeted_year = Column(Integer)
+    tries = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class TempRole(Base):
+    """A role the bot takes back at ends_at (temp_roles.py)."""
+
+    __tablename__ = "temp_roles"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    user_id = Column(BigInteger, nullable=False)
+    name = Column(String(120))
+    role_id = Column(BigInteger, nullable=False)
+    reason = Column(String(300))
+    status = Column(String(16), default="active", nullable=False)   # active | ended | failed
+    ends_at = Column(DateTime, nullable=False, index=True)          # also the time of the next try
+    attempts = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class ServerCounter(Base):
+    """A locked voice channel whose name shows a live number (counters.py)."""
+
+    __tablename__ = "server_counters"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    kind = Column(String(16), nullable=False)                       # members | online | boosts | role
+    role_id = Column(BigInteger)
+    label = Column(String(100), nullable=False)
+    channel_id = Column(BigInteger, nullable=False)
+    value = Column(Integer)
+    checked_at = Column(DateTime, index=True)
+    tries = Column(Integer, default=0, nullable=False)
+    problem = Column(String(300))                                   # set: stopped, with the reason
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "kind": self.kind, "role_id": str(self.role_id) if self.role_id else "",
+                "label": self.label, "value": self.value, "problem": self.problem or ""}
+
+
 class PendingVerification(Base):
     """A join-captcha challenge awaiting the member's response (Phase 11).
     Expired rows are swept by the bot loop (kick/keep per config)."""

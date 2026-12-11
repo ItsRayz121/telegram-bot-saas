@@ -472,3 +472,132 @@ test('giveaways, Discord: start, reroll, cancel', async ({ page }) => {
   await page.goto('/guildizer/servers/101?tab=Engagement&sub=Giveaways');
   await flow();
 });
+
+// ── Suggestions, birthdays and live counters ────────────────────────────────────────────────
+
+const LONG = 'Could we have a separate place for trading screenshots, because the main chat gets hard to follow when everyone posts theirs at once?';
+
+async function stubExtras(page, base, extra) {
+  const sug = { settings: { enabled: false, ...extra.where }, kill_switch: false, suggestions: [
+    { id: 1, name: '@sam', text: LONG, status: 'open', reply: '', up: 12, down: 3, created_at: ago(50) },
+    { id: 2, name: 'Kim with a surprisingly long display name', text: 'Pin the rules', status: 'approved', reply: 'Done last week', up: 4, down: 0, created_at: ago(900) }] };
+  const bday = { settings: { enabled: false, hour: 9, message: '', ...extra.where, ...extra.birthday }, timezone: 'Asia/Karachi', total: 12, kill_switch: false,
+    default_message: '🎂 Happy birthday {names}! Have a great day.',
+    upcoming: [{ id: 1, name: '@sam', date: '11 December', days: 0 }, { id: 2, name: 'Averyveryverylongunbrokenusernamethatkeepsgoingandgoing', date: '29 February', days: 80 }] };
+  const calls = [];
+  const handle = (d) => (r) => {
+    const req = r.request();
+    if (req.method() === 'GET') return json(r, d);
+    const body = req.postDataJSON();
+    calls.push([req.method(), new URL(req.url()).pathname.replace(base, ''), body]);
+    if (req.method() === 'PUT') d.settings = { ...d.settings, ...body };
+    else sug.suggestions[0] = { ...sug.suggestions[0], status: 'approved', reply: body.reply };
+    return json(r, { ok: true });
+  };
+  await page.route(`**${base}/suggestions**`, handle(sug));
+  await page.route(`**${base}/birthdays`, handle(bday));
+  return calls;
+}
+
+async function suggestionsFlow(page, calls, name, pick, sent) {
+  await expect(page.getByRole('heading', { name: 'Suggestions' })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+  await page.getByLabel('Take suggestions').check();
+  await pick();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => calls[0]?.[2]).toMatchObject({ enabled: true, ...sent });
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await page.getByLabel('Reply (optional)').fill('Starts Monday');
+  await page.getByRole('button', { name: 'Approve suggestion' }).click();
+  await expect(page.getByText('No open suggestions.')).toBeVisible();
+  expect(calls[1]).toEqual(['POST', '/suggestions/1', { decision: 'approve', reply: 'Starts Monday' }]);
+  await noSideScroll(page);
+  await shot(page, `suggestions-${name}`);
+}
+
+async function birthdaysFlow(page, calls, name, pick, sent) {
+  await expect(page.getByRole('heading', { name: 'Birthdays' })).toBeVisible({ timeout: 20000 });
+  await page.getByLabel('Congratulate members').check();
+  await pick();
+  await page.getByLabel('Post at').click();
+  await page.getByRole('option', { name: '18:00' }).click();
+  await noSideScroll(page);
+  await shot(page, `birthdays-${name}`);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => calls.at(-1)?.[2]).toMatchObject({ enabled: true, hour: 18, ...sent });
+  await expect(page.getByText('11 December · Today')).toBeVisible();
+}
+
+for (const [kind, url, base] of [
+  ['official', `/groups/${encodeURIComponent(TG)}`, `/api/telegram-groups/${TG}`],
+  ['custom', '/bot/3/group/7', '/api/bots/3/groups/7'],
+]) {
+  test(`suggestions and birthdays, ${kind} Telegram bot`, async ({ page }) => {
+    await setupTelegram(page, {});
+    await page.route('**/forum-topics', (r) => json(r, { topics: [{ thread_id: 12, name: 'News' }] }));
+    const calls = await stubExtras(page, base, { where: { topic_id: null } });
+    const pick = async () => {
+      await page.getByText('Main group chat', { exact: true }).click();
+      await page.getByRole('option', { name: /News/ }).click();
+    };
+    await page.goto(`${url}?tab=community&sub=Suggestions`);
+    await suggestionsFlow(page, calls, kind, pick, { topic_id: 12 });
+    await page.goto(`${url}?tab=community&sub=Birthdays`);
+    await birthdaysFlow(page, calls, kind, pick, { topic_id: 12 });
+  });
+}
+
+test('suggestions and birthdays, Discord', async ({ page }) => {
+  await setup(page);
+  const calls = await stubExtras(page, '/api/guilds/101', { where: { channel_id: '' }, birthday: { role_id: '', timezone: 'UTC' } });
+  const channel = async () => {
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    await page.getByLabel('Post in').click();
+    await page.getByRole('option', { name: '# support' }).click();
+  };
+  await page.goto('/guildizer/servers/101?tab=Engagement&sub=Suggestions');
+  await suggestionsFlow(page, calls, 'discord', channel, { channel_id: '2' });
+  await page.goto('/guildizer/servers/101?tab=Engagement&sub=Birthdays');
+  await birthdaysFlow(page, calls, 'discord', async () => {
+    await channel();
+    await page.getByLabel('Role for the day').click();
+    await page.getByRole('option', { name: '@Verified' }).click();
+  }, { channel_id: '2', role_id: 'r2' });
+});
+
+test('live counters, Discord: add, fix, remove', async ({ page }) => {
+  await setup(page);
+  const rows = [{ id: 1, kind: 'members', role_id: '', label: 'Members', value: 1204, problem: 'The bot needs Manage Channels, View Channels and Connect.' }];
+  const calls = [];
+  await page.route('**/api/guilds/101/counters**', (r) => {
+    const req = r.request();
+    const p = new URL(req.url()).pathname.split('/counters')[1];
+    if (req.method() !== 'GET') calls.push([req.method(), p, req.postDataJSON?.() || null]);
+    if (req.method() === 'POST' && !p) rows.push({ id: 2, value: 12, problem: '', label: 'Verified', kind: 'role', role_id: 'r2' });
+    if (p === '/1/retry') rows[0].problem = '';
+    if (req.method() === 'DELETE') rows.shift();
+    return json(r, { counters: rows, limit: 5, kill_switch: false });
+  });
+  await page.goto('/guildizer/servers/101?tab=Engagement&sub=Counters');
+  await expect(page.getByText('Members: 1,204', { exact: true })).toBeVisible({ timeout: 20000 });
+  await shot(page, 'counters-problem');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText(/It stopped updating/)).toBeHidden();
+  await page.getByRole('button', { name: 'Add counter' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('The channel will look like “Members: 1,204”.')).toBeVisible();
+  await dialog.getByLabel('Count').click();
+  await page.getByRole('option', { name: 'Members with a role' }).click();
+  await expect(dialog.getByRole('button', { name: 'Add counter' })).toBeDisabled();
+  await dialog.getByLabel('Role', { exact: true }).click();
+  await page.getByRole('option', { name: '@Verified' }).click();
+  await shot(page, 'counters-form');
+  await dialog.getByRole('button', { name: 'Add counter' }).click();
+  await expect(page.getByText('Verified: 12')).toBeVisible();
+  expect(calls[1]).toEqual(['POST', '', { kind: 'role', role_id: 'r2', label: '' }]);
+  await page.getByRole('button', { name: 'Remove Members' }).click();
+  await page.getByRole('button', { name: 'Remove counter' }).click();
+  await expect(page.getByText('Members: 1,204', { exact: true })).toBeHidden();
+  await noSideScroll(page);
+});
