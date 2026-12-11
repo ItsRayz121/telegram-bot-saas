@@ -150,7 +150,7 @@ def test_custom_handler_end_to_end(monkeypatch):
 
     async def group(*a, **k):
         return NS(settings={"automod": {"enabled": True}})
-    me = NS(bot_id=1, moderation=Mod(), _get_or_create_group=group)
+    me = NS(bot_id=1, app_context=None, moderation=Mod(), _get_or_create_group=group)
     upd = Update(1, edited_message=_msg("now spam"))
     asyncio.run(BotInstance.handle_edited_message(me, upd, NS(bot=None)))
     monkeypatch.setenv("EDIT_MODERATION_ENABLED", "0")
