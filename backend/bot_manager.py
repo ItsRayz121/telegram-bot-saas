@@ -2589,6 +2589,20 @@ class BotInstance:
         except Exception as exc:
             logger.debug(f"channel_post forward (custom) failed: {exc}")
 
+    async def handle_edited_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """AutoMod for edits (content rules only). Same as official_bot.on_edited_message."""
+        from .bot_features.moderation import edit_moderation_enabled, is_moderatable_edit
+        message = update.edited_message
+        if not is_moderatable_edit(message) or not edit_moderation_enabled():
+            return
+        try:
+            chat = message.chat
+            group = await self._get_or_create_group(chat.id, chat.title, context.bot, chat_type=chat.type)
+            if group and (group.settings or {}).get("automod", {}).get("enabled", True):
+                await self.moderation.check_automod(context.bot, message, group, edited=True)
+        except Exception as e:
+            logger.warning(f"Bot {self.bot_id}: edited-message moderation failed: {e}")
+
     async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not update.message or not update.effective_user:
             return
@@ -3476,6 +3490,11 @@ class BotInstance:
             group=1,
         )
         app.add_handler(MessageHandler(_GROUP_TYPES & ~filters.COMMAND, self.handle_message))
+        # Own handler group, so it also sees edits the command handlers would claim.
+        app.add_handler(
+            MessageHandler(_GROUP_TYPES & filters.UpdateType.EDITED_MESSAGE, self.handle_edited_message),
+            group=5,
+        )
         app.add_handler(MessageHandler(filters.ChatType.PRIVATE & ~filters.COMMAND, self.handle_private_message))
         app.add_handler(MessageHandler(filters.ChatType.CHANNEL & ~filters.COMMAND, self.handle_channel_post))
         app.add_handler(CallbackQueryHandler(self.handle_callback))

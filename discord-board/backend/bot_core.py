@@ -134,6 +134,11 @@ def _system_clean_map() -> dict:
 _SYSTEM_CLEAN = _system_clean_map()
 
 
+def _edit_moderation_enabled() -> bool:
+    """Kill switch: EDIT_MODERATION_ENABLED=0 stops AutoMod from checking edited messages."""
+    return os.getenv("EDIT_MODERATION_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
 # Both lineages need Server Members (join/leave) and Message Content (filter).
 # Custom bots must have both toggled ON in their owner's Developer Portal —
 # the connect wizard verifies this via the application flags before activation.
@@ -688,18 +693,8 @@ class CoreMixin:
             )
             return
 
-        text = message.content or ""
-        for emb in message.embeds:
-            text += " " + (emb.title or "") + " " + (emb.description or "")
-
-        flags = self._media_flags(message)
-        decision = moderation.evaluate(text, cfg)
-        if decision is None:
-            decision = moderation.evaluate_automod(text, cfg)
-        if decision is None:
-            decision = moderation.evaluate_media(flags, cfg)
-        if decision is None:
-            decision = moderation.evaluate_content(text, flags, cfg)
+        text = self._moderated_text(message)
+        decision = self._content_decision(message, text, cfg)
         if decision is None:
             # Per-user flood guard (stateful) — runs even when the message itself
             # is clean, since flooding is about rate, not content.
@@ -730,34 +725,9 @@ class CoreMixin:
                     sd["action"] = "delete"  # silent removal
             decision = sd
         if decision is None:
-            # Smart Moderation Layer 2 (rule-based) — trusted admins bypass it.
-            sm = (cfg.get("automod") or {}).get("smart_mod") or {}
-            if str(message.author.id) not in [str(t) for t in (sm.get("trusted_user_ids") or [])]:
-                decision = moderation.evaluate_smart_patterns(text, cfg)
+            decision = self._smart_pattern_decision(message, text, cfg)
         if decision:
-            action_taken = await self._execute_action(message, decision, cfg)
-            await asyncio.to_thread(
-                self._log, message.guild.id, decision["category"], action_taken,
-                message.author.id, str(message.author), message.channel.id, decision["detail"],
-            )
-            await mod_log.post(
-                message.guild, cfg, action=action_taken, category=decision["category"],
-                target_name=str(message.author), target_id=message.author.id,
-                reason=decision["detail"], channel_name=f"#{message.channel}",
-            )
-            if action_taken == "ban":
-                await admin_alerts.post(
-                    message.guild, cfg, "ban",
-                    f"Auto-banned **{message.author}** — {decision['detail']}",
-                )
-            await asyncio.to_thread(
-                automation_runtime.dispatch_event, message.guild.id, "moderation_action",
-                {"action": action_taken, "category": decision["category"],
-                 "user_id": str(message.author.id), "username": str(message.author),
-                 "detail": decision["detail"]},
-            )
-            if raid_guard.note_violation(message.guild.id, message.author.id, cfg):
-                await self._raid_activated(message.guild, cfg)
+            await self._apply_decision(message, decision, cfg)
         else:
             if raid_guard.note_message(message.guild.id, message.author.id, text, cfg):
                 await self._raid_activated(message.guild, cfg)
@@ -781,6 +751,100 @@ class CoreMixin:
                     member=message.author, channel=message.channel,
                     text=message.content or "",
                 )
+
+    @staticmethod
+    def _moderated_text(message: discord.Message) -> str:
+        """Message text plus embed titles/descriptions: what the content rules read."""
+        text = message.content or ""
+        for emb in message.embeds:
+            text += " " + (emb.title or "") + " " + (emb.description or "")
+        return text
+
+    def _content_decision(self, message: discord.Message, text: str, cfg: dict) -> dict | None:
+        """Rules that look only at what a message contains (no rates, no history)."""
+        flags = self._media_flags(message)
+        return (moderation.evaluate(text, cfg)
+                or moderation.evaluate_automod(text, cfg)
+                or moderation.evaluate_media(flags, cfg)
+                or moderation.evaluate_content(text, flags, cfg))
+
+    @staticmethod
+    def _smart_pattern_decision(message: discord.Message, text: str, cfg: dict) -> dict | None:
+        """Smart Moderation Layer 2 (rule-based); trusted members bypass it."""
+        sm = (cfg.get("automod") or {}).get("smart_mod") or {}
+        if moderation.is_trusted_user(message.author.id, sm.get("trusted_user_ids")):
+            return None
+        return moderation.evaluate_smart_patterns(text, cfg)
+
+    async def _apply_decision(self, message: discord.Message, decision: dict, cfg: dict) -> None:
+        """Act on a rule hit, then log, alert and feed the raid detector."""
+        action_taken = await self._execute_action(message, decision, cfg)
+        await asyncio.to_thread(
+            self._log, message.guild.id, decision["category"], action_taken,
+            message.author.id, str(message.author), message.channel.id, decision["detail"],
+        )
+        await mod_log.post(
+            message.guild, cfg, action=action_taken, category=decision["category"],
+            target_name=str(message.author), target_id=message.author.id,
+            reason=decision["detail"], channel_name=f"#{message.channel}",
+        )
+        if action_taken == "ban":
+            await admin_alerts.post(
+                message.guild, cfg, "ban",
+                f"Auto-banned **{message.author}** — {decision['detail']}",
+            )
+        await asyncio.to_thread(
+            automation_runtime.dispatch_event, message.guild.id, "moderation_action",
+            {"action": action_taken, "category": decision["category"],
+             "user_id": str(message.author.id), "username": str(message.author),
+             "detail": decision["detail"]},
+        )
+        if raid_guard.note_violation(message.guild.id, message.author.id, cfg):
+            await self._raid_activated(message.guild, cfg)
+
+    # --- edited messages: the same content rules, nothing else -------------------
+    async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent) -> None:
+        """A clean message can be edited into a scam link, so edits go through the
+        content rules too. Raw event: it also fires for messages older than the cache.
+        XP, auto-replies, mirrors, workflows and rate counters do not run on edits."""
+        try:
+            await self._moderate_edit(payload)
+        except Exception:  # noqa: BLE001 - an edit must never break the event loop
+            log.exception("edit moderation failed for guild %s", payload.guild_id)
+
+    async def _moderate_edit(self, payload: discord.RawMessageUpdateEvent) -> None:
+        data = payload.data
+        if (payload.guild_id is None or not _edit_moderation_enabled()
+                or not data.get("edited_timestamp")      # link previews, pins: not a user edit
+                or data.get("webhook_id") or (data.get("author") or {}).get("bot", False)
+                or not data.get("author") or not serves(self, payload.guild_id)):
+            return
+        before = payload.cached_message
+        if before is not None and before.content == (data.get("content") or ""):
+            return
+        guild = self.get_guild(payload.guild_id)
+        channel = guild.get_channel_or_thread(payload.channel_id) if guild else None
+        if channel is None:
+            return
+        cfg = await asyncio.to_thread(self._load_moderation, guild.id)
+        if not cfg:
+            return
+        message = discord.Message(state=self._connection, channel=channel, data=data)
+        if not isinstance(message.author, discord.Member):
+            return                      # left the server, or roles unknown: never guess staff
+        perms = message.author.guild_permissions
+        if perms.administrator or perms.manage_guild or perms.manage_messages:
+            return
+        if not moderation.claim_message_event(guild.id, channel.id, message.id, message.edited_at):
+            return
+        text = self._moderated_text(message)
+        decision = (self._content_decision(message, text, cfg)
+                    or self._smart_pattern_decision(message, text, cfg))
+        if decision:
+            decision = {**decision, "detail": f"{decision['detail']} (edited message)"}
+            await self._apply_decision(message, decision, cfg)
+            return
+        await self._smart_mod_check(message, cfg)
 
     async def _handle_dm(self, message: discord.Message) -> None:
         """Official bot: account-aware card, fixed answers, AI only in a support chat

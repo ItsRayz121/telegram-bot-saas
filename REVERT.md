@@ -53,6 +53,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `MENTION_LINKIFY_ENABLED` | `0` | **Guildizer.** `#channel`, `@Role` and `/command` names in welcome/leave messages, scheduled posts and campaign cards are posted as plain text again instead of clickable mentions. |
 | `DM_WELCOME_ENABLED` | `0` | **Guildizer.** The bot stops sending its welcome card (app / add-to-server / support buttons) in DMs; DM replies work as before. |
 | `TICKET_AUTO_CLOSE_ENABLED` | `0` | **Guildizer.** Tickets stop closing on their own after the quiet period an admin set; members and staff can still close them with the button. |
+| `EDIT_MODERATION_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (Discord Bot worker), set per service.** AutoMod stops checking edited messages. New messages are still checked. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4813,6 +4814,34 @@ git push origin main
   `users`, `bots`, `groups`, `telegram_groups` and `custom_bots` tables locked throughout, it still started in 92 s.
 - Cap, single alert, resume, stop date, editing, kill switch: `backend/tests/test_scheduled_retry_cap.py`,
   `test_startup_guard.py`, `test_group_signals_job.py`.
+
+## AutoMod checks edited messages (Telegram and Discord, official and custom bots)
+**Date:** 2026-12-11 · **Risk:** medium · **Touches:** bot hot path
+**Commit:** `git log --oneline --grep="check edited messages"`
+
+### What changed
+- When a member edits a message, the group's existing AutoMod rules now run on the new text. Before, "hi" could be
+  edited into a scam link and no bot noticed.
+- Only content rules run. Flood, slow mode, raid counters, XP, auto-replies and forwarding ignore edits.
+- Admins, trusted members, bots, webhooks, link previews and moving live locations are skipped.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Edits are ignored again.
+- ⚠️ Messages already deleted and warnings, mutes or bans already given because of an edit stay. Undo those by hand.
+
+### Kill switch
+- `EDIT_MODERATION_ENABLED=0` on **telegram-bot-saas** (Telegram bots) and on **Discord Bot (worker)** (Discord bots).
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_edited_message_moderation.py`, `discord-board/backend/tests/test_edited_message_moderation.py`:
+  real library objects, staff and bots skipped, a repeated delivery acts once, kill switch, both bot types.
+- Not tested against a live Telegram group or Discord server.
 
 ## Template — copy this for the next change
 

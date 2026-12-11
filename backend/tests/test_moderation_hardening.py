@@ -174,7 +174,7 @@ def test_check_automod_runs_the_rules_once_for_a_redelivered_update(monkeypatch)
     ms = ModerationSystem(NS())
     calls = []
 
-    async def impl(bot, message, group):
+    async def impl(bot, message, group, edited=False):
         calls.append(message.message_id)
         return True
     monkeypatch.setattr(ms, "_check_automod_impl", impl)

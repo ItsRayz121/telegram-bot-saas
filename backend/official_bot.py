@@ -2685,6 +2685,26 @@ def _ensure_member_row(flask_app, group_id, user):
         _log.debug("join member row failed: %s", exc)
 
 
+async def on_edited_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """AutoMod for edits: a clean message can be edited into a scam link. Only the
+    content rules run; XP, auto-replies, forwarding and counters are for new messages."""
+    from .bot_features.moderation import edit_moderation_enabled, is_moderatable_edit
+    message = update.edited_message
+    flask_app = context.bot_data.get("flask_app")
+    if not flask_app or not is_moderatable_edit(message) or not edit_moderation_enabled():
+        return
+    group_id = str(message.chat_id)
+    try:
+        with flask_app.app_context():
+            from .models import TelegramGroup
+            tg = TelegramGroup.query.filter_by(telegram_group_id=group_id, is_disabled=False).first()
+            am_cfg = dict(((tg.settings or {}).get("automod") or {})) if tg else {}
+        if am_cfg.get("enabled"):
+            await _automod_check(context.bot, message, am_cfg, group_id, flask_app, edited=True)
+    except Exception as exc:
+        _log.warning("edited-message moderation failed for %s: %s", group_id, exc)
+
+
 async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
     message = update.message
@@ -4247,11 +4267,14 @@ async def _automod_execute(bot, message, group_id: str, flask_app, rule: str, ac
         pass
 
 
-async def _automod_check(bot, message, am_cfg: dict, group_id: str, flask_app) -> bool:
+async def _automod_check(bot, message, am_cfg: dict, group_id: str, flask_app, edited: bool = False) -> bool:
     """Apply all configured automod rules. Returns True if message was blocked.
 
     A retried / re-delivered update (same chat + message id) is not moderated or
-    notified about a second time; it reports what the first delivery decided."""
+    notified about a second time; it reports what the first delivery decided.
+
+    edited=True: content rules only. Flood and slow-mode counters measure new
+    messages, so an edit must not count towards them."""
     from .bot_features.moderation import (
         claim_message_event, finish_message_event, duplicate_event_result)
     first, key = claim_message_event(getattr(message, "chat_id", None), message)
@@ -4259,13 +4282,13 @@ async def _automod_check(bot, message, am_cfg: dict, group_id: str, flask_app) -
         return duplicate_event_result(key)
     result = False
     try:
-        result = await _automod_check_impl(bot, message, am_cfg, group_id, flask_app)
+        result = await _automod_check_impl(bot, message, am_cfg, group_id, flask_app, edited)
         return result
     finally:
         finish_message_event(key, result)
 
 
-async def _automod_check_impl(bot, message, am_cfg: dict, group_id: str, flask_app) -> bool:
+async def _automod_check_impl(bot, message, am_cfg: dict, group_id: str, flask_app, edited: bool = False) -> bool:
     # Never moderate linked-channel auto-forwards (the comment-section anchor),
     # anonymous admins, or admin-allowlisted bots/channels. Without this the
     # channel post that opens a comment thread gets deleted as a "forwarded"
@@ -4344,7 +4367,7 @@ async def _automod_check_impl(bot, message, am_cfg: dict, group_id: str, flask_a
 
     # ── 2. Spam detection ────────────────────────────────────────────────────
     spam_cfg = am_cfg.get("spam", {})
-    if spam_cfg.get("enabled"):
+    if spam_cfg.get("enabled") and not edited:
         skey = f"{chat_id}:{user_id}"
         now = datetime.utcnow()
         window = spam_cfg.get("time_window_seconds", 10)
@@ -4520,7 +4543,7 @@ async def _automod_check_impl(bot, message, am_cfg: dict, group_id: str, flask_a
     # Mirrors the custom-bot lineage (bot_features.moderation.check_slow_mode).
     slow_cfg = am_cfg.get("slow_mode", {})
     from . import platform_config as _pc
-    if slow_cfg.get("enabled") and _pc.is_feature_enabled("bot_slow_mode_enabled", default=False):
+    if slow_cfg.get("enabled") and not edited and _pc.is_feature_enabled("bot_slow_mode_enabled", default=False):
         gap = max(5, int(slow_cfg.get("seconds_between_messages", 60) or 60))
         skey = f"{chat_id}:{user_id}"
         now = datetime.utcnow()
@@ -7230,6 +7253,16 @@ class OfficialBotRunner:
                 (filters.ChatType.GROUP | filters.ChatType.SUPERGROUP) & filters.ALL,
                 on_message,
             )
+        )
+        # Edited group messages: own handler group, so it also sees edits that the
+        # command handlers above would otherwise claim.
+        a.add_handler(
+            MessageHandler(
+                filters.UpdateType.EDITED_MESSAGE
+                & (filters.ChatType.GROUP | filters.ChatType.SUPERGROUP),
+                on_edited_message,
+            ),
+            group=5,
         )
         # Channel post analytics capture
         a.add_handler(

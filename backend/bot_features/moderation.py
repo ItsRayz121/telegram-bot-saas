@@ -302,6 +302,20 @@ _EVENT_MAX = 5000
 _event_log = {}   # key -> (monotonic ts, result | None while in flight)
 
 
+def edit_moderation_enabled():
+    """Kill switch: EDIT_MODERATION_ENABLED=0 stops AutoMod from checking edited messages."""
+    import os
+    return os.environ.get("EDIT_MODERATION_ENABLED", "1").strip().lower() not in ("0", "off", "false", "no")
+
+
+def is_moderatable_edit(message):
+    """Edits worth checking. A moving live location also arrives as an edit every few
+    seconds; it was judged when it was first sent."""
+    if message is None or getattr(message, "from_user", None) is None:
+        return False
+    return getattr(message, "location", None) is None
+
+
 def claim_message_event(chat_id, message):
     """Return (is_first, key). Only the first delivery proceeds."""
     import time
@@ -544,20 +558,23 @@ class ModerationSystem:
         except Exception as e:
             logger.debug(f"Auto-delete msg {message_id} in chat {chat_id}: {e}")
 
-    async def check_automod(self, bot, message, group):
+    async def check_automod(self, bot, message, group, edited=False):
         """Entry point. Wraps the rules in duplicate-event protection: a retried or
-        re-delivered update is not moderated (or notified about) a second time."""
+        re-delivered update is not moderated (or notified about) a second time.
+
+        edited=True: only the content rules run. Flood, slow-mode and raid counters
+        measure new messages, so an edit must not count towards them."""
         first, key = claim_message_event(getattr(getattr(message, "chat", None), "id", None), message)
         if not first:
             return duplicate_event_result(key)
         result = False
         try:
-            result = await self._check_automod_impl(bot, message, group)
+            result = await self._check_automod_impl(bot, message, group, edited)
             return result
         finally:
             finish_message_event(key, result)
 
-    async def _check_automod_impl(self, bot, message, group):
+    async def _check_automod_impl(self, bot, message, group, edited=False):
         settings = group.settings.get("automod", {})
         if not settings.get("enabled", True):
             return False
@@ -596,7 +613,9 @@ class ModerationSystem:
         # the lockdown response runs at join time in handle_new_member.
         try:
             from . import raid_guard
-            if raid_guard.note_message(chat_id, user_id, text, group.settings):
+            if edited:
+                pass
+            elif raid_guard.note_message(chat_id, user_id, text, group.settings):
                 await self._announce_raid(bot, chat_id, group)
             # scope='all' → mute every non-admin who posts during an active raid
             # (admins/trusted already returned above), making the group read-only.
@@ -630,6 +649,8 @@ class ModerationSystem:
             # content-specific action rather than a silent slow-mode delete.
             self.check_slow_mode,
         ]
+        if edited:
+            text_checks = [c for c in text_checks if c not in (self.check_spam, self.check_slow_mode)]
 
         for check in text_checks:
             try:
