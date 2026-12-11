@@ -39,6 +39,7 @@ _INVITE_BITS = (
     | (1 << 14)  # Embed Links
     | (1 << 15)  # Attach Files
     | (1 << 16)  # Read Message History
+    | (1 << 20)  # Connect (Discord needs it to rename a live-counter channel)
     | (1 << 27)  # Manage Nicknames
     | (1 << 28)  # Manage Roles
     | (1 << 29)  # Manage Webhooks

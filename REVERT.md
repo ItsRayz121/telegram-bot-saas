@@ -65,6 +65,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `BIRTHDAYS_ENABLED` | `0` | **Guildizer + Telegizer.** No birthday greetings. Saved dates are kept. |
 | `TEMP_ROLES_ENABLED` | `0` | **Guildizer.** `/temprole` is refused. Roles already given are still taken back on time. |
 | `COUNTERS_ENABLED` | `0` | **Guildizer.** Live counter channels stop updating, and none can be added. |
+| `AUTOMOD_COMMAND_LINKS` | `0` | **Telegizer.** Commands that carry a link skip AutoMod again. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -5171,6 +5172,38 @@ git push origin main
 ### Tests
 - `backend/tests/test_suggestions_birthdays.py`, `discord-board/backend/tests/test_server_extras.py`, and
   `frontend/e2e/bot-gaps.spec.js`.
+
+## Custom commands on custom bots, and links behind a slash (Telegram)
+**Date:** 2026-12-11 · **Risk:** medium · **Touches:** bot hot path (group commands), data deletion (retention)
+**Commit:** `git log --oneline --grep="custom commands run on custom bots"`
+
+### What changed
+- **Custom commands now run on custom bots.** Commands saved in the dashboard for a custom bot's group never answered,
+  because the only code that ran them was in a handler that doesn't receive commands. The official bot was not affected.
+- **AutoMod now looks at commands that carry a link**, on both bot types. `/anything https://scam` used to skip AutoMod.
+  Only the group's content rules run. Commands without a link are not checked, and admins are exempt as before.
+- Retention deletes answered join requests after 180 days (follows `RETENTION_DRY_RUN`).
+- The Discord invite also asks for Connect, which live counters need. Existing servers are not changed.
+
+### Kill switch
+`AUTOMOD_COMMAND_LINKS=0` on `telegram-bot-saas` stops the link check. A custom command can be switched off in the dashboard.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Commands with links are ignored by AutoMod again, and custom bots stop answering custom commands.
+- ⚠️ Messages already deleted and warnings already given are not undone. Deleted join-request rows are gone.
+
+### How to know it broke
+- Owners report that `/ask` or `/report` with a link is deleted although their link rule should allow it.
+- Railway logs: `command link check failed`.
+
+### Tests
+- `backend/tests/test_command_messages.py`.
 
 ## Template — copy this for the next change
 

@@ -2709,6 +2709,25 @@ async def on_edited_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _log.warning("edited-message moderation failed for %s: %s", group_id, exc)
 
 
+async def on_command_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """AutoMod for a command that carries a link (moderation.command_has_link). Content rules only."""
+    from .bot_features.moderation import command_has_link
+    message = update.message
+    flask_app = context.bot_data.get("flask_app")
+    if not flask_app or not command_has_link(message):
+        return
+    group_id = str(message.chat_id)
+    try:
+        with flask_app.app_context():
+            from .models import TelegramGroup
+            tg = TelegramGroup.query.filter_by(telegram_group_id=group_id, is_disabled=False).first()
+            am_cfg = dict(((tg.settings or {}).get("automod") or {})) if tg else {}
+        if am_cfg.get("enabled"):
+            await _automod_check(context.bot, message, am_cfg, group_id, flask_app, edited=True)
+    except Exception as exc:
+        _log.warning("command link check failed for %s: %s", group_id, exc)
+
+
 async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
     message = update.message
@@ -7307,6 +7326,15 @@ class OfficialBotRunner:
                 on_edited_message,
             ),
             group=5,
+        )
+        # Own handler group: commands with a handler above are checked too.
+        a.add_handler(
+            MessageHandler(
+                filters.COMMAND & filters.UpdateType.MESSAGE
+                & (filters.ChatType.GROUP | filters.ChatType.SUPERGROUP),
+                on_command_links,
+            ),
+            group=6,
         )
         # Channel post analytics capture
         a.add_handler(

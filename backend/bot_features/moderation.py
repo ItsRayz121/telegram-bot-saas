@@ -316,6 +316,17 @@ def is_moderatable_edit(message):
     return getattr(message, "location", None) is None
 
 
+def command_has_link(message):
+    """Commands skip AutoMod, so "/x https://scam" used to get through. One with a link is checked
+    against the group's content rules; a plain command still isn't. Kill switch: AUTOMOD_COMMAND_LINKS=0."""
+    if os.environ.get("AUTOMOD_COMMAND_LINKS", "1").strip().lower() in ("0", "false", "off", "no"):
+        return False
+    if message is None or getattr(message, "from_user", None) is None:
+        return False
+    entities = list(getattr(message, "entities", None) or []) + list(getattr(message, "caption_entities", None) or [])
+    return any(e.type in ("url", "text_link") for e in entities)
+
+
 def claim_message_event(chat_id, message):
     """Return (is_first, key). Only the first delivery proceeds."""
     import time

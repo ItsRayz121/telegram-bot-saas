@@ -6,6 +6,8 @@ import re
 from telegram import (
     Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
 )
+from telegram.constants import ParseMode
+from telegram.error import BadRequest
 from telegram.ext import (
     Application, CommandHandler, MessageHandler, CallbackQueryHandler,
     ChatJoinRequestHandler, ChatMemberHandler, filters, ContextTypes,
@@ -2627,6 +2629,53 @@ class BotInstance:
         except Exception as e:
             logger.warning(f"Bot {self.bot_id}: edited-message moderation failed: {e}")
 
+    async def handle_custom_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """The group's own commands (BotGroupCommand). Registered last, so it only gets commands
+        that no built-in handler took; handle_message never sees a command."""
+        message, chat = update.message, update.effective_chat
+        if not message or not chat:
+            return
+        name, _, at = (message.text or message.caption or "").split()[0].lstrip("/").partition("@")
+        if at and at.lower() != (context.bot.username or "").lower():
+            return                                  # meant for another bot
+        group = await self._get_or_create_group(chat.id, chat.title, context.bot, chat_type=chat.type)
+        if not group:
+            return
+        name = name.lower()
+        with self.app_context.app_context():
+            from .models import BotGroupCommand
+            obj = BotGroupCommand.query.filter_by(group_id=group.id, command=name, enabled=True).first()
+            if not obj:
+                return
+            text, kind, buttons = obj.response_text, obj.response_type, obj.buttons
+        from . import command_cleanup
+        if await command_cleanup._gated(update):    # switched off or limited in the command table
+            return
+        if not _is_command_allowed(group.settings, f"/{name}", getattr(message, "message_thread_id", None)):
+            await _send_routing_rejection(update, group.settings, f"/{name}")
+            return
+        rows = [[InlineKeyboardButton(b["text"], url=b["url"]) for b in row if b.get("url")] for row in buttons or []]
+        rows = [r for r in rows if r]
+        markup = InlineKeyboardMarkup(rows) if rows else None
+        try:
+            await message.reply_text(text, parse_mode=ParseMode.MARKDOWN if kind == "markdown" else None, reply_markup=markup)
+        except BadRequest:                          # broken markdown: the plain text is better than silence
+            await message.reply_text(text, reply_markup=markup)
+
+    async def handle_command_links(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """AutoMod for a command that carries a link. Same as official_bot.on_command_links."""
+        from .bot_features.moderation import command_has_link
+        message = update.message
+        if not command_has_link(message):
+            return
+        try:
+            chat = message.chat
+            group = await self._get_or_create_group(chat.id, chat.title, context.bot, chat_type=chat.type)
+            if group and (group.settings or {}).get("automod", {}).get("enabled", True):
+                await self.moderation.check_automod(context.bot, message, group, edited=True)
+        except Exception as e:
+            logger.warning(f"Bot {self.bot_id}: command link check failed: {e}")
+
     async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not update.message or not update.effective_user:
             return
@@ -2663,62 +2712,6 @@ class BotInstance:
                     from sqlalchemy.orm.attributes import flag_modified
                     flag_modified(group, "settings")
                     db.session.commit()
-
-        # Custom command dispatch
-        msg_text = (update.message.text or "").strip()
-        if msg_text.startswith("/"):
-            cmd_raw = msg_text.split()[0].lstrip("/").split("@")[0].lower()
-            cmd_data = None
-            try:
-                with self.app_context.app_context():
-                    from .models import BotGroupCommand
-                    obj = BotGroupCommand.query.filter_by(
-                        group_id=group.id,
-                        command=cmd_raw,
-                        enabled=True,
-                    ).first()
-                    if obj:
-                        cmd_data = {
-                            "text": obj.response_text,
-                            "type": obj.response_type,
-                            "buttons": obj.buttons,
-                        }
-            except Exception:
-                pass
-
-            if cmd_data:
-                if not _is_command_allowed(group.settings, f"/{cmd_raw}", thread_id):
-                    await _send_routing_rejection(update, group.settings, f"/{cmd_raw}")
-                    return
-                keyboard = None
-                if cmd_data["buttons"]:
-                    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-                    rows = [
-                        [InlineKeyboardButton(b["text"], url=b["url"])
-                         for b in row if b.get("url")]
-                        for row in cmd_data["buttons"]
-                    ]
-                    rows = [r for r in rows if r]
-                    if rows:
-                        keyboard = InlineKeyboardMarkup(rows)
-                try:
-                    from telegram.constants import ParseMode
-                    await update.message.reply_text(
-                        cmd_data["text"],
-                        parse_mode=ParseMode.MARKDOWN if cmd_data["type"] == "markdown" else None,
-                        reply_markup=keyboard,
-                    )
-                except Exception as e:
-                    logger.debug(f"Custom command reply failed: {e}")
-
-        # Delete command messages if auto_clean.delete_commands is on
-        if msg_text.startswith("/"):
-            auto_clean = group.settings.get("auto_clean", {})
-            if auto_clean.get("enabled") and auto_clean.get("delete_commands"):
-                try:
-                    await context.bot.delete_message(chat_id=chat_id, message_id=update.message.message_id)
-                except Exception:
-                    pass
 
         if await self.verification.handle_first_message(context.bot, update.message, group, group.settings):
             return
@@ -3534,6 +3527,12 @@ class BotInstance:
             group=1,
         )
         app.add_handler(MessageHandler(_GROUP_TYPES & ~filters.COMMAND, self.handle_message))
+        app.add_handler(MessageHandler(_GROUP_TYPES & filters.COMMAND & filters.UpdateType.MESSAGE, self.handle_custom_command))
+        # Own handler group: built-in commands are checked too.
+        app.add_handler(
+            MessageHandler(_GROUP_TYPES & filters.COMMAND & filters.UpdateType.MESSAGE, self.handle_command_links),
+            group=6,
+        )
         # Own handler group, so it also sees edits the command handlers would claim.
         app.add_handler(
             MessageHandler(_GROUP_TYPES & filters.UpdateType.EDITED_MESSAGE, self.handle_edited_message),

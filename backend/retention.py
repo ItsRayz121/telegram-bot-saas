@@ -79,6 +79,7 @@ _TABLES = [
     ("forward_logs", "created_at", DEFAULT_DAYS, None),
     ("bot_health_events", "created_at", DEFAULT_DAYS, None),
     ("ban_appeals", "created_at", AUDIT_DAYS, "status <> 'open'"),
+    ("join_requests", "created_at", DEFAULT_DAYS, "status <> 'open'"),
     # A giveaway runs for 60 days at most, so anything this old is long over.
     ("giveaways", "created_at", AUDIT_DAYS, "status <> 'active'"),
     ("giveaway_entries", "created_at", DEFAULT_DAYS, None),
