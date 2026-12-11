@@ -35,7 +35,7 @@ const CONTACT_CHANNELS = [
   {
     icon: <Business />,
     title: 'Enterprise & Partnerships',
-    desc: 'Custom plans, white-label, API access, partnerships',
+    desc: 'Custom plans, white-label, partnerships',
     subject: 'Enterprise & Partnership',
     color: '#4fb3a5',
     responseTime: '< 48 hours',

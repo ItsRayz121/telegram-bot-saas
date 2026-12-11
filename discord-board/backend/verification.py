@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 import discord
 
 import governor
+import guild_sync
 import protection
 from database import SessionLocal
 from models import PendingVerification
@@ -212,8 +213,8 @@ async def ensure_setup(guild: discord.Guild, cfg: dict) -> dict | None:
 
     # hide the rest of the server from Unverified (cap the work; governor-safe)
     for ch in guild.channels[:75]:
-        if ch.id == channel.id:
-            continue
+        if ch.id == channel.id or guild_sync.is_hidden(ch, guild.me):
+            continue                # a channel the bot can't view can't be edited either
         existing = ch.overwrites_for(role)
         if existing.view_channel is False:
             continue

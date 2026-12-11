@@ -3,7 +3,7 @@ import { Alert, Box, Button, Stack, CircularProgress } from '@mui/material';
 import guildizerApi from '../../../services/guildizerApi';
 
 const ERR = {
-  not_in_server: 'That channel is not in this server any more.',
+  not_in_server: 'The bot can’t find that channel. It was deleted, or it is private and the bot needs View Channel on it.',
   not_a_text_channel: 'Pick a text channel.',
   discord_unavailable: "Couldn't reach Discord to check it.",
 };

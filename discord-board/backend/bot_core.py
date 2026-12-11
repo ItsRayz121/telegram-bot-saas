@@ -1941,12 +1941,14 @@ class CoreMixin:
             what="lockdown timeout",
         ) else "none"
 
-    # --- anti-nuke guard (destructive admin actions, audit-log attributed) ------
-    async def on_guild_channel_delete(self, channel) -> None:
-        guild = getattr(channel, "guild", None)
-        if guild is None or not serves(self, guild.id):
+    # --- anti-nuke guard (destructive admin actions, from the live audit log) ----
+    async def on_audit_log_entry_create(self, entry: discord.AuditLogEntry) -> None:
+        if not serves(self, entry.guild.id):
             return
-        await anti_nuke.handle(self, guild, "channel_delete", channel.id)
+        try:
+            await anti_nuke.handle_entry(self, entry)
+        except Exception:  # noqa: BLE001 - the guard must never break the event loop
+            log.exception("anti-nuke handling failed for guild %s", entry.guild.id)
 
     async def on_raw_thread_delete(self, payload: discord.RawThreadDeleteEvent) -> None:
         if payload.guild_id is None or not serves(self, payload.guild_id):
@@ -1954,23 +1956,15 @@ class CoreMixin:
         # an admin hand-deleted a ticket thread — drop its open-ticket record
         await asyncio.to_thread(tickets.forget_thread, payload.guild_id, payload.thread_id)
 
-    async def on_guild_role_delete(self, role: discord.Role) -> None:
-        if not serves(self, role.guild.id):
-            return
-        await anti_nuke.handle(self, role.guild, "role_delete", role.id)
-
     async def on_member_ban(self, guild: discord.Guild, user) -> None:
         if not serves(self, guild.id):
             return
         if not getattr(user, "bot", False):
             await asyncio.to_thread(member_presence.record_banned, guild.id, user.id)
-        await anti_nuke.handle(self, guild, "ban", user.id)
 
     async def on_member_remove(self, member: discord.Member) -> None:
         if not serves(self, member.guild.id):
             return
-        # a removal may be a kick — anti_nuke checks the audit log to find out
-        await anti_nuke.handle(self, member.guild, "kick", member.id)
         if not member.bot:
             await asyncio.to_thread(member_presence.record_left, member.guild.id, member.id)
             await asyncio.to_thread(stats_runtime.bump_daily, member.guild.id, leaves=1)

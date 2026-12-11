@@ -4843,6 +4843,41 @@ git push origin main
   real library objects, staff and bots skipped, a repeated delivery acts once, kill switch, both bot types.
 - Not tested against a live Telegram group or Discord server.
 
+## Anti-nuke on the live audit log, hidden Discord channels, website claims (Discord + website)
+**Date:** 2026-12-11 · **Risk:** medium · **Touches:** bot hot path, server restore, published plan list
+**Commit:** `git log --oneline --grep="anti-nuke on the live audit log"`
+
+### What changed
+- **Anti-nuke** listens to Discord's live audit-log feed instead of fetching the log after each event. It can also
+  count webhooks, channels and roles being created, and admin permissions being handed out. Those four limits are 0
+  (off) for servers that already use the guard; turning the guard on in the dashboard fills in recommended values.
+- It removes every role it can, even if one is above the bot, and says plainly when it could not contain someone.
+- **View Audit Log** is now part of the limited invite, and the dashboard warns when it is missing.
+- **Hidden channels:** since 2026-11-16 Discord sends `___hidden___` placeholders for channels a bot can't view. Sync,
+  backups, restore and verification setup now skip them. Restoring an older backup skips placeholders saved in it.
+- **Website:** "API access" removed from Enterprise (no customer API exists); anti-nuke shown as Free, as it always was
+  in the code; the permissions FAQ now says the button asks for Administrator.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old guard, sync, backups and website text.
+- ⚠️ Roles already removed or people banned by the guard stay that way: give roles back by hand.
+- ⚠️ After a revert, new backups can contain `___hidden___` again, and restoring one can rename a real channel to that.
+
+### Kill switch
+- No env var. Per server: Dashboard > Moderation > Anti-nuke guard, switch off, or set the response to "Alert admins only".
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_anti_nuke.py` and `test_hidden_channels.py` use discord.py objects built from raw
+  payloads: each limit, owner/bot/allow-list exemptions, harmless role edits, role above the bot, placeholder in an
+  old backup, administrator bots still back up everything.
+- Not tested against a live Discord server.
+
 ## Template — copy this for the next change
 
 ```markdown

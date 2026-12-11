@@ -133,6 +133,10 @@ EXTRA_DEFAULTS = {
         "enabled": False, "window_seconds": 300,
         "max_bans": 5, "max_kicks": 5,
         "max_channel_deletes": 3, "max_role_deletes": 3,
+        # Added later, so 0 (off) unless the owner sets them: a server that already
+        # uses the guard must not start stripping admins for something new.
+        "max_webhook_creates": 0, "max_channel_creates": 0,
+        "max_role_creates": 0, "max_admin_grants": 0,
         "action": "strip_roles",   # strip_roles | ban | alert_only
         "whitelist_user_ids": [], "alert_channel_id": None,
     },

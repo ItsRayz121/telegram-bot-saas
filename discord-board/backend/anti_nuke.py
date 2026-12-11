@@ -1,12 +1,17 @@
 """Anti-nuke guard: stop a compromised admin (or rogue bot) from wrecking the
 server. Both lineages.
 
-Watches destructive admin actions — bans, kicks, channel deletions, role
-deletions — attributes each to its executor via the audit log, and counts them
-in per-executor sliding windows. When one executor crosses a threshold inside
-the window, the guard responds (strip elevated roles / ban / alert only) and
-alerts admins. The guild owner, this bot itself, and whitelisted user ids are
-exempt.
+Listens to the live audit-log feed (on_audit_log_entry_create), which names who
+did what without an extra API call, and counts destructive actions per executor in
+sliding windows: bans, kicks and prunes, channel/role deletions, webhook, channel
+and role creation, and handing out admin-level permissions. When one executor
+crosses a threshold inside the window, the guard responds (strip elevated roles /
+ban / alert only) and alerts admins. The guild owner, this bot itself, and
+whitelisted user ids are exempt.
+
+Needs View Audit Log: without it Discord sends no entries and nothing is counted,
+so the permission is part of the invite and is reported when missing
+(channel_access.GUILD_NEEDS).
 
 Detection state is per-process (same trade-off as raid_guard): a restart
 resets the windows, which only means a nuke must re-cross the threshold.
@@ -27,32 +32,77 @@ from database import SessionLocal
 
 log = logging.getLogger("guildizer.antinuke")
 
-# kind -> (audit log action, threshold key)
+# kind -> threshold key in the anti_nuke settings section (0 = not watched)
 KINDS = {
-    "ban": (discord.AuditLogAction.ban, "max_bans"),
-    "kick": (discord.AuditLogAction.kick, "max_kicks"),
-    "channel_delete": (discord.AuditLogAction.channel_delete, "max_channel_deletes"),
-    "role_delete": (discord.AuditLogAction.role_delete, "max_role_deletes"),
+    "ban": "max_bans",
+    "kick": "max_kicks",
+    "channel_delete": "max_channel_deletes",
+    "role_delete": "max_role_deletes",
+    "webhook_create": "max_webhook_creates",
+    "channel_create": "max_channel_creates",
+    "role_create": "max_role_creates",
+    "admin_grant": "max_admin_grants",
 }
 
-_AUDIT_MAX_AGE_SECONDS = 120   # only attribute to a fresh audit entry
+_A = discord.AuditLogAction
+_DIRECT = {
+    _A.ban: "ban", _A.kick: "kick",
+    _A.channel_delete: "channel_delete", _A.role_delete: "role_delete",
+    _A.webhook_create: "webhook_create", _A.channel_create: "channel_create",
+    _A.role_create: "role_create",
+}
+
 _TRIP_COOLDOWN_SECONDS = 600   # one response per executor per 10 minutes
 
 _events: dict[tuple[int, int, str], deque] = {}   # (gid, uid, kind) -> deque[monotonic ts]
 _tripped: dict[tuple[int, int], float] = {}        # (gid, uid) -> monotonic ts
 
 
-def note(guild_id: int, executor_id: int, kind: str, cfg: dict) -> bool:
-    """Record one destructive action. Returns True only on the call that
-    crosses the executor's threshold (so the caller responds exactly once)."""
+_ELEVATED_PERMS = (
+    "administrator", "manage_guild", "manage_roles", "manage_channels",
+    "manage_webhooks", "ban_members", "kick_members", "moderate_members",
+)
+
+
+def _elevated(perms) -> bool:
+    return any(getattr(perms, p, False) for p in _ELEVATED_PERMS)
+
+
+def classify(entry) -> list[tuple[str, int]]:
+    """What an audit-log entry counts as: [(kind, how many)]. Empty = not watched."""
+    action = entry.action
+    out = []
+    if action in _DIRECT:
+        out.append((_DIRECT[action], 1))
+    elif action is _A.member_prune:
+        out.append(("kick", max(1, int(getattr(entry.extra, "members_removed", 1) or 1))))
+    if action in (_A.role_create, _A.role_update):
+        # only permissions that were not there before: renaming an admin role is fine
+        new = getattr(entry.after, "permissions", None)
+        old = getattr(entry.before, "permissions", None) or discord.Permissions.none()
+        if new is not None and _elevated(discord.Permissions(new.value & ~old.value)):
+            out.append(("admin_grant", 1))
+    elif action is _A.member_role_update:
+        added = getattr(entry.after, "roles", None) or []
+        if any(_elevated(r.permissions) for r in added if isinstance(r, discord.Role)):
+            out.append(("admin_grant", 1))
+    return out
+
+
+def note(guild_id: int, executor_id: int, kind: str, cfg: dict, count: int = 1) -> bool:
+    """Record a destructive action (count > 1 for a prune). Returns True only on the
+    call that crosses the executor's threshold (so the caller responds exactly once)."""
+    configured = int(cfg.get(KINDS[kind]) or 0)
+    if configured <= 0:
+        return False
     now = time.monotonic()
-    trip_at = _tripped.get((guild_id, executor_id), 0.0)
-    if now - trip_at < _TRIP_COOLDOWN_SECONDS:
+    trip_at = _tripped.get((guild_id, executor_id))
+    if trip_at is not None and now - trip_at < _TRIP_COOLDOWN_SECONDS:
         return False
     window = max(10, int(cfg.get("window_seconds") or 300))
-    limit = max(2, int(cfg.get(KINDS[kind][1]) or 0) or 999)
+    limit = configured if kind == "admin_grant" else max(2, configured)
     dq = _events.setdefault((guild_id, executor_id, kind), deque())
-    dq.append(now)
+    dq.extend([now] * min(count, 1000))
     while dq and dq[0] < now - window:
         dq.popleft()
     if len(dq) >= limit:
@@ -68,24 +118,6 @@ def _exempt(client, guild: discord.Guild, executor_id: int, cfg: dict) -> bool:
     if executor_id == guild.owner_id:
         return True
     return str(executor_id) in [str(u) for u in (cfg.get("whitelist_user_ids") or [])]
-
-
-async def find_executor(guild: discord.Guild, kind: str, target_id: int) -> int | None:
-    """The user id behind a fresh destructive action, from the audit log.
-    None when the entry is stale/missing or we lack View Audit Log."""
-    action = KINDS[kind][0]
-    try:
-        async for entry in guild.audit_logs(limit=8, action=action):
-            age = (discord.utils.utcnow() - entry.created_at).total_seconds()
-            if age > _AUDIT_MAX_AGE_SECONDS:
-                break   # entries come newest-first; everything after is older
-            if entry.target is not None and entry.target.id == target_id and entry.user:
-                return entry.user.id
-    except discord.Forbidden:
-        log.warning("No View Audit Log permission in guild %s", guild.id)
-    except discord.HTTPException as exc:
-        log.warning("Audit log fetch failed for guild %s: %s", guild.id, exc)
-    return None
 
 
 def _log_event(guild_id: int, action: str, user_id: int, username, detail: str) -> None:
@@ -113,14 +145,11 @@ def _log_event(guild_id: int, action: str, user_id: int, username, detail: str) 
         SessionLocal.remove()
 
 
-_ELEVATED_PERMS = (
-    "administrator", "manage_guild", "manage_roles", "manage_channels",
-    "manage_webhooks", "ban_members", "kick_members", "moderate_members",
-)
-
 _KIND_LABEL = {
     "ban": "mass bans", "kick": "mass kicks",
     "channel_delete": "mass channel deletions", "role_delete": "mass role deletions",
+    "webhook_create": "mass webhook creation", "channel_create": "mass channel creation",
+    "role_create": "mass role creation", "admin_grant": "handing out admin permissions",
 }
 
 
@@ -129,9 +158,12 @@ async def respond(client, guild: discord.Guild, executor_id: int,
     """Threshold crossed: contain the executor per the configured action and
     alert admins."""
     member = guild.get_member(executor_id)
+    if member is None:               # not cached (large server, just restarted)
+        fetched = await governor.safe(guild.fetch_member(executor_id), what="anti-nuke member lookup")
+        member = fetched or None
     name = str(member) if member else str(executor_id)
     action = cfg.get("action") or "strip_roles"
-    taken = "alerted"
+    taken = "alerted" if action == "alert_only" else "failed"
 
     if action == "ban":
         if await governor.safe(
@@ -142,14 +174,16 @@ async def respond(client, guild: discord.Guild, executor_id: int,
         ):
             taken = "banned"
     elif action == "strip_roles" and member is not None:
-        elevated = [r for r in member.roles
-                    if not r.is_default()
-                    and any(getattr(r.permissions, p, False) for p in _ELEVATED_PERMS)]
-        if elevated and await governor.safe(
-            member.remove_roles(*elevated, reason=f"Guildizer anti-nuke: {_KIND_LABEL[kind]}"),
+        # Discord refuses roles above the bot's own and bot-managed ones; asking for
+        # them would abort the whole removal, so take every role we can.
+        top = guild.me.top_role if guild.me else None
+        elevated = [r for r in member.roles if not r.is_default() and _elevated(r.permissions)]
+        ours = [r for r in elevated if not r.managed and (top is None or r < top)]
+        if ours and await governor.safe(
+            member.remove_roles(*ours, reason=f"Guildizer anti-nuke: {_KIND_LABEL[kind]}"),
             what="anti-nuke role strip",
         ):
-            taken = "stripped_roles"
+            taken = "stripped_roles" if len(ours) == len(elevated) else "partly_stripped"
 
     detail = f"{_KIND_LABEL[kind]} threshold crossed; response: {taken}"
     await asyncio.to_thread(_log_event, guild.id, taken, executor_id,
@@ -166,6 +200,10 @@ async def respond(client, guild: discord.Guild, executor_id: int,
     verb = {
         "banned": "I **banned** them",
         "stripped_roles": "I **removed their elevated roles**",
+        "partly_stripped": ("I removed some of their elevated roles, but at least one is above mine "
+                            "or belongs to a bot — **remove it yourself now**"),
+        "failed": ("I **could not** contain them (their role is above mine, or it belongs to a bot) — "
+                   "**remove their access yourself now**"),
         "alerted": "No automatic action is configured — review them now",
     }[taken]
     await governor.safe(channel.send(
@@ -175,18 +213,22 @@ async def respond(client, guild: discord.Guild, executor_id: int,
     ), what="anti-nuke alert")
 
 
-async def handle(client, guild: discord.Guild, kind: str, target_id: int) -> None:
-    """One destructive event happened: attribute it, count it, respond on trip.
+async def handle_entry(client, entry) -> None:
+    """One live audit-log entry: classify it, count it, respond on trip.
     Caller has already checked serves()."""
+    found = classify(entry)
+    executor_id = entry.user_id
+    if not found or executor_id is None:
+        return
+    guild = entry.guild
     cfg_full = await asyncio.to_thread(_load_cfg, guild.id)
     cfg = (cfg_full or {}).get("anti_nuke") or {}
-    if not cfg.get("enabled"):
+    if not cfg.get("enabled") or _exempt(client, guild, executor_id, cfg):
         return
-    executor_id = await find_executor(guild, kind, target_id)
-    if executor_id is None or _exempt(client, guild, executor_id, cfg):
-        return
-    if note(guild.id, executor_id, kind, cfg):
-        await respond(client, guild, executor_id, kind, cfg, full_cfg=cfg_full)
+    for kind, count in found:
+        if note(guild.id, executor_id, kind, cfg, count):
+            await respond(client, guild, executor_id, kind, cfg, full_cfg=cfg_full)
+            return
 
 
 def _load_cfg(guild_id: int) -> dict | None:

@@ -43,6 +43,7 @@ GUILD_NEEDS = (
     (1 << 1, "Kick Members", "kicks"),
     (1 << 4, "Manage Channels", "slow mode, lockdown, creating a private log channel"),
     (1 << 5, "Manage Server", "invite tracking, Discord AutoMod rules"),
+    (1 << 7, "View Audit Log", "anti-nuke guard"),
 )
 
 _TEXT_TYPES = (0, 5)  # text, announcement

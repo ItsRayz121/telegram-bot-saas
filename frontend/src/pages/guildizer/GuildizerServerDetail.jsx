@@ -627,6 +627,10 @@ function Overview({ guild }) {
     <Grid container spacing={1.5}>
       <Grid item xs={12}>
         <GuildizerCollapsibleCard id="settings.overview.channels" title="Channels">
+            <Typography variant="caption" color="text.secondary" display="block" mb={1}>
+              Private channel missing? Discord hides channels the bot can’t view. Give the bot View Channel
+              there, then press the refresh button at the top of this page.
+            </Typography>
             {channels.length === 0 && <Typography variant="body2" color="text.secondary">No channels synced yet.</Typography>}
             <List dense disablePadding>
               {channels.map((c) => (

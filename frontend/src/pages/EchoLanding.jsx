@@ -123,7 +123,7 @@ const PLANS = [
   },
   {
     name: 'Enterprise', price: '$49', daily: '$1.63/day', period: '/month', color: 'secondary',
-    features: ['All Pro features', 'API access', 'Maximum limits', 'Custom integrations', 'Dedicated support'],
+    features: ['All Pro features', 'Maximum limits', 'Custom integrations', 'Dedicated support'],
     cta: 'Get Enterprise', ctaVariant: 'outlined', tier: 'enterprise',
   },
 ];

@@ -24,7 +24,7 @@ const ERR = {
   missing_permission: 'Missing Manage Channels permission here',
   channel_not_found: 'Channel no longer exists',
   rate_limited: 'Discord rate limit — try again',
-  not_in_server: 'Not a channel of this server',
+  not_in_server: 'Deleted, or private to the bot',
   discord_error: 'Discord rejected the change',
 };
 

@@ -23,7 +23,7 @@ import { track } from '../services/analytics';
 const TIER_FEATURES = {
   free: ['Shared @telegizer_bot', 'Unlimited groups', 'Basic moderation', 'Welcome messages', 'XP system'],
   pro: ['3 bots', 'Unlimited groups', 'Advanced AutoMod', 'Scheduled messages', 'Analytics dashboard', 'Priority support'],
-  enterprise: ['50 bots', 'Unlimited groups', 'All Pro features', 'API access', 'SLA guarantee', 'Dedicated support'],
+  enterprise: ['50 bots', 'Unlimited groups', 'All Pro features', 'SLA guarantee', 'Dedicated support'],
 };
 
 const TIER_PRICES = { free: '$0', pro: '$9/mo', enterprise: '$49/mo' };
@@ -647,7 +647,7 @@ export default function Billing() {
                   <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.8)', mb: 2 }}>
                     {tier === 'free'
                       ? 'Pro plan: 5 bots, unlimited groups, scheduling & analytics. Just $9/month.'
-                      : 'API access, SLA guarantee, and dedicated account management.'}
+                      : '50 bots, SLA guarantee, and dedicated account management.'}
                   </Typography>
                   <Button
                     variant="contained"

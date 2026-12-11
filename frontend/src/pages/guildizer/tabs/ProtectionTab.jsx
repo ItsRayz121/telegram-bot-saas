@@ -195,6 +195,10 @@ const SCRIPTS = [
   { value: 'arabic', label: 'Arabic' },
   { value: 'japanese', label: 'Japanese' },
 ];
+// Limits added after launch. They start at 0 (off) on the server side, so a server that
+// already runs the guard keeps its behaviour until its owner opts in. Only fills zeros.
+const NEW_NUKE_LIMITS = { max_webhook_creates: 5, max_channel_creates: 15, max_role_creates: 15, max_admin_grants: 3 };
+const recommendedNewLimits = (an) => (Object.keys(NEW_NUKE_LIMITS).some((k) => an?.[k]) ? {} : NEW_NUKE_LIMITS);
 const CAT_COLOR = { nsfw: 'error', csam: 'error', raid: 'warning', manual_lockdown: 'warning', lockdown_join: 'warning', invite: 'info', link: 'info', anti_nuke: 'error' };
 const ESCALATION_TYPES = [
   { key: 'ai_kb', label: '🤖 AI knowledge base — escalate when /ask confidence is low' },
@@ -747,12 +751,19 @@ export default function ProtectionTab({
           {/* 4 ── Anti-nuke guard (Discord-native extra) ───────────────────── */}
           <GuildizerCollapsibleCard id="gz.moderation.anti_nuke_guard" status={!!cfg.anti_nuke?.enabled} title="Anti-nuke guard" sx={{ mb: 2 }}>
               <Typography variant="body2" color="text.secondary" mb={2}>
-                Contains a compromised admin account. Counts destructive actions per admin from the
-                audit log; crossing a threshold inside the window triggers the response below. Needs
-                the View Audit Log permission. 0 disables a threshold.
+                Contains a compromised admin account. Counts risky actions per admin from the
+                audit log; reaching a limit inside the window triggers the response below. Set a
+                limit to 0 to ignore that action.
               </Typography>
+              {(botAccess?.missing_guild || []).some((m) => m.name === 'View Audit Log') && (
+                <Alert severity="warning" sx={{ mb: 2 }} action={<Button size="small" color="inherit" onClick={refreshAccess}>Check again</Button>}>
+                  The guard can’t see anything yet: the bot is missing <b>View Audit Log</b>. In Discord, open
+                  Server Settings → Roles → your bot’s role and switch it on.
+                </Alert>
+              )}
               <FormControlLabel
-                control={<Switch checked={!!cfg.anti_nuke?.enabled} onChange={(e) => setAn({ enabled: e.target.checked })} />}
+                control={<Switch checked={!!cfg.anti_nuke?.enabled} onChange={(e) => setAn(e.target.checked
+                  ? { enabled: true, ...recommendedNewLimits(cfg.anti_nuke) } : { enabled: false })} />}
                 label="Contain a compromised admin account"
               />
               <TextField type="number" size="small" margin="dense" fullWidth label="Window (seconds)"
@@ -760,7 +771,9 @@ export default function ProtectionTab({
                 onChange={(e) => setAn({ window_seconds: Number(e.target.value) })} />
               <Grid container spacing={1}>
                 {[['max_bans', 'Max bans'], ['max_kicks', 'Max kicks'],
-                  ['max_channel_deletes', 'Max channel deletes'], ['max_role_deletes', 'Max role deletes']]
+                  ['max_channel_deletes', 'Max channel deletes'], ['max_role_deletes', 'Max role deletes'],
+                  ['max_webhook_creates', 'Max webhooks created'], ['max_channel_creates', 'Max channels created'],
+                  ['max_role_creates', 'Max roles created'], ['max_admin_grants', 'Max admin permissions given']]
                   .map(([key, label]) => (
                     <Grid item xs={6} key={key}>
                       <TextField type="number" size="small" margin="dense" fullWidth label={label}
@@ -769,6 +782,11 @@ export default function ProtectionTab({
                     </Grid>
                   ))}
               </Grid>
+              {cfg.anti_nuke?.enabled && Object.keys(recommendedNewLimits(cfg.anti_nuke)).length > 0 && (
+                <Button size="small" sx={{ mt: 1 }} onClick={() => setAn(recommendedNewLimits(cfg.anti_nuke))}>
+                  Use recommended limits for webhooks, channels, roles and admin permissions
+                </Button>
+              )}
               <FormControl fullWidth size="small" sx={{ mt: 2 }}>
                 <InputLabel>Response when triggered</InputLabel>
                 <Select label="Response when triggered"

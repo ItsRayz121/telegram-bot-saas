@@ -32,6 +32,20 @@ def _step(db):
         yield
 
 
+# Since 2026-11-16 Discord sends bots a placeholder for every channel they can't view:
+# this name, no topic, and a single "@everyone may not view" overwrite. Over REST those
+# channels are left out completely. Neither may be stored, or restored, as real data.
+HIDDEN_NAME = "___hidden___"
+
+
+def is_hidden(channel, me) -> bool:
+    """Is this gateway channel only a placeholder? The placeholder denies View Channel, so
+    the bot's computed permission says it (discord.py 2.4 doesn't expose Discord's flag)."""
+    if me is None:
+        return getattr(channel, "name", None) == HIDDEN_NAME
+    return not channel.permissions_for(me).view_channel
+
+
 def upsert_guild(db, dguild) -> Guild:
     """Create/update the Guild row from a discord.Guild and mark the bot present."""
     guild = db.get(Guild, dguild.id)
@@ -53,9 +67,13 @@ def upsert_guild(db, dguild) -> Guild:
 
 
 def sync_channels(db, dguild) -> None:
-    """Replace the guild's channels with its current gateway channel set."""
+    """Replace the guild's channels with the ones the bot can see. Hidden ones are
+    skipped, which matches what the REST sync below gets from Discord."""
     current_ids = set()
+    me = getattr(dguild, "me", None)
     for ch in dguild.channels:
+        if is_hidden(ch, me):
+            continue
         current_ids.add(ch.id)
         row = db.get(Channel, ch.id)
         if row is None:

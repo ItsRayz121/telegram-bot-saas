@@ -300,7 +300,7 @@ def update_moderation(guild_id: int):
             an["enabled"] = bool(an_in["enabled"])
         if "window_seconds" in an_in:
             an["window_seconds"] = _as_int(an_in["window_seconds"], 300, 30, 3600)
-        for key in ("max_bans", "max_kicks", "max_channel_deletes", "max_role_deletes"):
+        for key in (k for k in protection.EXTRA_DEFAULTS["anti_nuke"] if k.startswith("max_")):
             if key in an_in:
                 an[key] = _as_int(an_in[key], 0, 0, 100)
         if an_in.get("action") in ("strip_roles", "ban", "alert_only"):

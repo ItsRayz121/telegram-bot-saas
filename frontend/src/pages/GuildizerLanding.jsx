@@ -69,8 +69,8 @@ const FEATURES = [
   {
     icon: <Lock fontSize="large" />,
     title: 'Anti-Nuke Guard',
-    desc: 'Detect mass-ban, mass-channel-delete, and rogue-admin behavior — then lock it down before the damage spreads.',
-    badge: 'Pro', badgeColor: 'primary', plan: 'Pro', planColor: 'primary',
+    desc: 'Catches mass bans, mass deletions, webhook floods and admin permissions being handed out, then removes the attacker’s roles.',
+    plan: 'Free',
   },
   {
     icon: <People fontSize="large" />,
@@ -119,17 +119,17 @@ const FEATURES = [
 const PLANS = [
   {
     name: 'Free', price: '$0', daily: null, period: 'forever', color: 'default',
-    features: ['1 bot', '3 servers per bot', 'Basic moderation', 'Welcome messages', 'Leveling & XP'],
+    features: ['1 bot', '3 servers per bot', 'Basic moderation', 'Anti-Nuke Guard', 'Welcome messages', 'Leveling & XP'],
     cta: 'Start Free', ctaVariant: 'outlined', tier: null,
   },
   {
     name: 'Pro', price: '$9', daily: '$0.30/day', period: '/month', color: 'primary', popular: true,
-    features: ['3 bots', 'Unlimited servers', 'Advanced AutoMod', 'Anti-Nuke Guard', 'Tickets', 'Analytics', 'Priority support'],
+    features: ['3 bots', 'Unlimited servers', 'Advanced AutoMod', 'Tickets', 'Analytics', 'Priority support'],
     cta: 'Get Pro', ctaVariant: 'contained', tier: 'pro',
   },
   {
     name: 'Enterprise', price: '$49', daily: '$1.63/day', period: '/month', color: 'secondary',
-    features: ['50 bots', 'All Pro features', 'API access', 'Webhook integrations', 'SLA guarantee', 'Dedicated support'],
+    features: ['50 bots', 'All Pro features', 'Webhook integrations', 'SLA guarantee', 'Dedicated support'],
     cta: 'Get Enterprise', ctaVariant: 'outlined', tier: 'enterprise',
   },
 ];
@@ -145,11 +145,11 @@ const STEPS = [
 const FAQS = [
   {
     q: 'What permissions does Guildizer need?',
-    a: 'Manage Roles, Manage Channels, Kick/Ban Members, Manage Messages, and Read/Send Messages. You grant exactly these during the "Add to Discord" authorization — Guildizer never asks for more than it uses.',
+    a: 'The standard button asks for Administrator, so moderation, logs and anti-nuke work in every channel without setup. You can untick it on Discord’s screen: Guildizer then uses the specific permissions listed there (such as Manage Roles, Kick/Ban Members, Manage Messages and View Audit Log), and the dashboard tells you if one it needs is missing.',
   },
   {
-    q: 'Is my server safe with Anti-Nuke on?',
-    a: 'Yes — that\'s the point. Anti-Nuke watches for destructive admin actions (mass bans, mass channel deletes, sudden permission changes) and can automatically revoke the actor\'s roles and halt the spree. You set the thresholds.',
+    q: 'What does Anti-Nuke protect against?',
+    a: 'It watches for destructive admin actions (mass bans, deletions, webhook floods, admin permissions being handed out) and removes the person’s elevated roles. You set the limits. It can’t act on the server owner or on anyone whose role is above Guildizer’s, so keep its role near the top.',
   },
   {
     q: 'Does one plan cover both Telegram and Discord?',
@@ -157,7 +157,7 @@ const FAQS = [
   },
   {
     q: 'What happens if I cancel or my plan expires?',
-    a: 'Your bot keeps running, but paid features (Anti-Nuke, tickets, analytics, etc.) become read-only. You keep all free features indefinitely and everything comes back the moment you renew.',
+    a: 'Your bot keeps running, but paid features (tickets, analytics, etc.) become read-only. You keep all free features indefinitely and everything comes back the moment you renew.',
   },
   {
     q: 'What coins and payment methods are supported?',

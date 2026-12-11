@@ -11,6 +11,8 @@ calls). Restore is deliberately NON-destructive — the anti-nuke recovery story
     deleted channels are recreated under their (possibly recreated) category
     with their stored role overwrites. Member overwrites are never captured.
   • nothing is ever deleted, and role/channel positions are left alone.
+  • channels the bot can't view are left out of snapshots and never touched by a
+    restore: Discord only sends a "___hidden___" placeholder for them (guild_sync).
 
 Every Discord call goes through governor.safe, so missing permissions degrade
 to partial restores instead of crashes; per-row status/error reports back to
@@ -26,6 +28,7 @@ import discord
 
 import governor
 from database import SessionLocal
+from guild_sync import HIDDEN_NAME, is_hidden
 from models import GuildBackup
 
 log = logging.getLogger("guildizer.backups")
@@ -93,8 +96,12 @@ def snapshot_guild(guild: discord.Guild) -> dict:
             "hoist": r.hoist, "mentionable": r.mentionable,
         })
     channels = []
+    hidden = 0
     for c in guild.channels:
         if c.type.value not in _RECREATABLE:
+            continue
+        if is_hidden(c, guild.me):
+            hidden += 1
             continue
         overwrites = []
         for target, ow in c.overwrites.items():
@@ -115,7 +122,16 @@ def snapshot_guild(guild: discord.Guild) -> dict:
         "everyone_permissions": str(guild.default_role.permissions.value),
         "roles": roles,
         "channels": channels,
+        "hidden_channels": hidden,
     }
+
+
+def hidden_note(count: int) -> str | None:
+    """Shown next to the backup in the dashboard."""
+    if not count:
+        return None
+    return (f"{count} private channel{'s' if count != 1 else ''} left out: "
+            "the bot can't view " + ("them" if count != 1 else "it"))
 
 
 # ── restore ────────────────────────────────────────────────────────────────────
@@ -183,7 +199,8 @@ async def _apply_overwrites(channel, spec: dict, roles: dict[str, discord.Role],
 
 async def _restore_channels(guild: discord.Guild, data: dict,
                             roles: dict[str, discord.Role]) -> None:
-    specs = data.get("channels") or []
+    # Snapshots taken before the placeholder was recognised may contain it: skip those.
+    specs = [c for c in data.get("channels") or [] if c.get("name") != HIDDEN_NAME]
     # categories first so recreated children can be parented correctly
     specs = sorted(specs, key=lambda s: 0 if s["type"] == 4 else 1)
     recreated: dict[str, discord.abc.GuildChannel] = {}
@@ -198,6 +215,8 @@ async def _restore_channels(guild: discord.Guild, data: dict,
     for spec in specs:
         channel = guild.get_channel(int(spec["id"])) if str(spec.get("id", "")).isdigit() else None
         if channel is not None:
+            if is_hidden(channel, guild.me):
+                continue        # all we have is a placeholder, so there is nothing to compare
             kwargs = {}
             if channel.name != spec["name"]:
                 kwargs["name"] = spec["name"]
@@ -265,7 +284,7 @@ async def process_pending(bot) -> None:
                 data = snapshot_guild(guild)
                 await asyncio.to_thread(update_row, bid, {
                     "data": data, "status": "done", "needs_snapshot": False,
-                    "error": None,
+                    "error": hidden_note(data["hidden_channels"]),
                     "roles_count": len(data["roles"]),
                     "channels_count": len(data["channels"]),
                 })
@@ -282,7 +301,8 @@ async def process_pending(bot) -> None:
                 await _restore_channels(guild, data, roles)
                 await asyncio.to_thread(update_row, bid, {
                     "needs_restore": False, "status": "restored",
-                    "restored_at": datetime.utcnow(), "error": None,
+                    "restored_at": datetime.utcnow(),
+                    "error": hidden_note(sum(1 for c in guild.channels if is_hidden(c, guild.me))),
                 })
         except Exception:  # noqa: BLE001
             log.exception("backup %s (%s) failed for guild %s", bid, action, gid)

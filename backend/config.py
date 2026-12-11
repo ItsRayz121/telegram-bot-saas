@@ -277,7 +277,6 @@ class Config:
                 "Unlimited groups",
                 "Everything in Pro",
                 "White-label custom bots",
-                "Full REST API access",
                 "Bulk group operations",
                 "Advanced member CRM",
                 "Raid coordinator",

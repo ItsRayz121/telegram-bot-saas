@@ -32,6 +32,7 @@ _INVITE_BITS = (
     | (1 << 4)   # Manage Channels
     | (1 << 5)   # Manage Guild
     | (1 << 6)   # Add Reactions
+    | (1 << 7)   # View Audit Log (anti-nuke)
     | (1 << 10)  # View Channels
     | (1 << 11)  # Send Messages
     | (1 << 13)  # Manage Messages

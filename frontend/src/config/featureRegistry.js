@@ -111,7 +111,6 @@ export const PLAN_GATES = {
   enterprise: {
     white_label:       'White Label',
     custom_branding:   'Custom Branding',
-    api_access:        'API Access',
     priority_support:  'Priority Support',
   },
 };
