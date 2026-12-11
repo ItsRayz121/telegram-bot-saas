@@ -36,6 +36,7 @@ from datetime import datetime, timedelta
 
 import requests
 from flask import has_request_context, request
+from sqlalchemy import func
 
 import crypto
 import discord_api
@@ -149,6 +150,14 @@ def linked_for_discord(db, discord_id: int) -> int | None:
     return int(user.telegizer_user_id)
 
 
+def newest_stamp(db, tg_id: int) -> datetime:
+    """A link time later than every other account's. Two links inside one clock tick
+    would otherwise tie, and the wrong account would be shown by default."""
+    last = db.query(func.max(User.telegizer_linked_at)).filter(User.telegizer_user_id == tg_id).scalar()
+    now = datetime.utcnow()
+    return max(now, last + timedelta(microseconds=1)) if last else now
+
+
 def link(db, discord_id: int, tg_id: int) -> None:
     """Attach this Discord account to the Telegizer account. With several accounts
     allowed the earlier ones stay linked; otherwise re-linking moves it."""
@@ -159,7 +168,7 @@ def link(db, discord_id: int, tg_id: int) -> None:
     if user is not None:
         user.telegizer_user_id = tg_id
         user.telegizer_link_epoch = int(user.session_epoch or 0)
-        user.telegizer_linked_at = datetime.utcnow()
+        user.telegizer_linked_at = newest_stamp(db, tg_id)
 
 
 def unlink(db, discord_id: int) -> None:

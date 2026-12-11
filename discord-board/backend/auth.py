@@ -682,7 +682,7 @@ def telegizer_primary():
         user = next((u for u in account_link.linked_users(db, tg_id) if u.id == int(raw)), None)
         if user is None:
             return jsonify(error="not_linked"), 404
-        user.telegizer_linked_at = datetime.utcnow()
+        user.telegizer_linked_at = account_link.newest_stamp(db, user.telegizer_user_id)
         db.commit()
     finally:
         db.close()
