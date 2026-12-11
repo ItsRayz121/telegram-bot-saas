@@ -300,6 +300,17 @@ _DEFAULTS: dict = {
     # other groups that switched it on, and the other way round.
     "shared_bans": {"enabled": False},
 
+    # ── Join requests (join_requests.py) ──────────────────────────────────────
+    # Off by default. Only matters in groups that approve new members.
+    "join_requests": {
+        "enabled": False,
+        "method": "button",          # button | math | none (let everyone in who passes the checks)
+        "timeout_minutes": 5,
+        "on_fail": "decline",        # decline | leave (an admin decides)
+        "require_username": False,
+        "message": "",               # empty = the built-in text
+    },
+
     # ── Bot policy (Phase 1: bot-spam protection) ─────────────────────────────
     # Telegram NEVER delivers another bot's messages to us, so bot-posted spam
     # can't be caught at the message layer — it must be controlled at JOIN time.

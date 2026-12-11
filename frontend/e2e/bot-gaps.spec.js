@@ -127,3 +127,31 @@ test('telegram shared bans: switching on is saved with the page', async ({ page 
   await page.getByRole('button', { name: /^Save/ }).first().click();
   await expect.poll(() => state.saved?.shared_bans?.enabled).toBe(true);
 });
+
+// ── Join-request screening (Telegram) ────────────────────────────────────────────────────
+
+for (const [name, url, base] of [['official', `/groups/${TG}`, `/api/telegram-groups/${TG}`], ['custom', '/bot/3/group/7', '/api/bots/3/groups/7']]) {
+  test(`join requests (${name} bot): warnings, settings, approval link`, async ({ page }) => {
+    const state = await setupTelegram(page, { verification: {}, join_requests: { enabled: false } });
+    await page.route(`**${base}/join-requests/status`, (r) => json(r, { kill_switch: false, approval_on: false, can_invite: false, approved: 41, declined: 12, waiting: 2, open: 0 }));
+    await page.route(`**${base}/join-requests/link`, (r) => json(r, { link: 'https://t.me/+AbCdEfGhIjKlMnOp' }, 201));
+    await page.goto(`${url}?tab=members&sub=Verification`);
+    const header = page.getByRole('button', { name: /^Join requests/ });
+    await header.click({ timeout: 20000 });
+    await page.getByLabel('Screen join requests').check();
+    await expect(page.getByText(/Invite users via link/)).toBeVisible();
+    await expect(page.getByText(/lets people join without asking/)).toBeVisible();
+    await expect(page.getByText('Last 7 days: 41 let in, 12 declined, 2 left for an admin.')).toBeVisible();
+    await page.getByLabel('Question').click();
+    await page.getByRole('option', { name: 'Solve a small sum' }).click();
+    await page.getByRole('button', { name: 'Preview message' }).click();
+    await expect(page.getByText('7 + 5 = ?')).toBeVisible();
+    await page.getByRole('button', { name: 'Create approval link' }).click();
+    await expect(page.getByText('https://t.me/+AbCdEfGhIjKlMnOp')).toBeVisible();
+    await noSideScroll(page);
+    await header.scrollIntoViewIfNeeded();
+    await shot(page.locator('[id="card-tg.members.join_requests"]'), `join-requests-${name}`);
+    await page.getByRole('button', { name: /^Save/ }).first().click();
+    await expect.poll(() => state.saved?.join_requests).toMatchObject({ enabled: true, method: 'math' });
+  });
+}

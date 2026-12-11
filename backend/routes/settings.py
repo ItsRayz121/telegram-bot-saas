@@ -30,6 +30,8 @@ _ALLOWED_SETTING_KEYS = {
     "assistant", "command_routing", "warning_escalation",
     # bans shared between the owner's groups (shared_bans.py)
     "shared_bans",
+    # screening of join requests (join_requests.py)
+    "join_requests",
     # scheduled group close (night_mode.py)
     "night_mode",
 }

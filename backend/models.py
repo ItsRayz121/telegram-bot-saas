@@ -3280,6 +3280,30 @@ class SharedBan(db.Model):
                 "applied_count": len(self.applied_chats or [])}
 
 
+class JoinRequest(db.Model):
+    """Someone asking to join a group the bot screens (join_requests.py). One row per
+    person and group, reused when they ask again."""
+    __tablename__ = "join_requests"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)           # "official" | "bot:<id>"
+    user_id = db.Column(db.BigInteger, nullable=False)
+    name = db.Column(db.String(255), nullable=True)
+    status = db.Column(db.String(20), default="open", nullable=False)  # open | approved | declined | left_for_admin
+    answer = db.Column(db.String(20), nullable=True)
+    tries = db.Column(db.Integer, default=0, nullable=False)     # wrong answers
+    attempts = db.Column(db.Integer, default=0, nullable=False)  # failed tries to decline on timeout
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    decided_at = db.Column(db.DateTime, nullable=True)
+
+    __table_args__ = (
+        db.UniqueConstraint("chat_id", "bot_key", "user_id", name="uq_join_request_chat_bot_user"),
+        db.Index("idx_join_requests_status_expires", "status", "expires_at"),
+    )
+
+
 class GroupCloseState(db.Model):
     """Runtime state of a scheduled group close (night_mode.py).
 

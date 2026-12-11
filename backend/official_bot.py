@@ -30,7 +30,7 @@ from telegram.constants import ChatType, ParseMode
 from telegram.error import Forbidden, BadRequest
 from telegram.ext import (
     Application, CommandHandler, MessageHandler,
-    CallbackQueryHandler, ChatMemberHandler, ContextTypes, filters,
+    CallbackQueryHandler, ChatJoinRequestHandler, ChatMemberHandler, ContextTypes, filters,
 )
 try:
     from telegram.ext import MessageReactionHandler as _MsgReactionHandler
@@ -3505,6 +3505,18 @@ async def on_bot_guard_action(update: Update, context: ContextTypes.DEFAULT_TYPE
         _log.debug("bot-guard verdict edit failed: %s", exc)
 
 
+# ─── Join requests ────────────────────────────────────────────────────────────
+
+async def on_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    from .join_requests import on_request
+    await on_request(context.bot_data.get("flask_app"), context.bot, "official", update.chat_join_request)
+
+
+async def on_join_request_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    from .join_requests import on_answer
+    await on_answer(context.bot_data.get("flask_app"), context.bot, update.callback_query)
+
+
 # ─── New member join handler ──────────────────────────────────────────────────
 
 async def on_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -3662,7 +3674,8 @@ async def on_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
         group_id, v_cfg.get("enabled", False), v_cfg.get("method", "button"),
     )
 
-    if v_cfg.get("enabled", False):
+    from .join_requests import passed_screening
+    if v_cfg.get("enabled", False) and not passed_screening(flask_app, "official", group_id, user.id):
         await _start_verification(context.bot, chat, user, v_cfg, flask_app, group_id)
     elif group_ctx.settings.get("welcome", {}).get("enabled", True):
         try:
@@ -7242,7 +7255,9 @@ class OfficialBotRunner:
         a.add_handler(CallbackQueryHandler(on_bot_guard_action, pattern=r"^botguard:"))
         a.add_handler(CallbackQueryHandler(on_group_invite_action, pattern=r"^gti:"))
         a.add_handler(CallbackQueryHandler(on_web_login_action, pattern=r"^tglogin:"))
+        a.add_handler(CallbackQueryHandler(on_join_request_answer, pattern=r"^jr:"))
         a.add_handler(CallbackQueryHandler(callback_handler))
+        a.add_handler(ChatJoinRequestHandler(on_join_request))
         # Bot's own membership changes (added/removed from groups)
         a.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
         # Any member's status changes — used for new-member join events

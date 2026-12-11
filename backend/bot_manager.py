@@ -8,7 +8,7 @@ from telegram import (
 )
 from telegram.ext import (
     Application, CommandHandler, MessageHandler, CallbackQueryHandler,
-    ChatMemberHandler, filters, ContextTypes,
+    ChatJoinRequestHandler, ChatMemberHandler, filters, ContextTypes,
 )
 try:
     from telegram.ext import MessageReactionHandler as _MessageReactionHandler
@@ -2329,7 +2329,9 @@ class BotInstance:
             except Exception as exc:
                 logger.debug(f"raid lockdown on join failed: {exc}")
 
-            if settings.get("verification", {}).get("enabled", False):
+            from .join_requests import passed_screening
+            if (settings.get("verification", {}).get("enabled", False)
+                    and not passed_screening(self.app_context, f"bot:{self.bot_id}", chat_id, new_user.id)):
                 await self.verification.verify_new_member(
                     context.bot, update, new_user, group, settings
                 )
@@ -3069,6 +3071,14 @@ class BotInstance:
                 except Exception as exc:
                     logger.warning(f"Referral XP failed (group {group.id}): {exc}")
 
+    async def handle_join_request(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        from .join_requests import on_request
+        await on_request(self.app_context, context.bot, f"bot:{self.bot_id}", update.chat_join_request)
+
+    async def handle_join_request_answer(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        from .join_requests import on_answer
+        await on_answer(self.app_context, context.bot, update.callback_query)
+
     async def handle_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query
         if not query:
@@ -3491,6 +3501,8 @@ class BotInstance:
             app.add_handler(_MessageReactionHandler(self.handle_reaction))
         app.add_handler(ChatMemberHandler(self.handle_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
         app.add_handler(ChatMemberHandler(self.handle_chat_member, ChatMemberHandler.CHAT_MEMBER))
+        app.add_handler(ChatJoinRequestHandler(self.handle_join_request))
+        app.add_handler(CallbackQueryHandler(self.handle_join_request_answer, pattern=r"^jr:"))
         # Restrict all group-level handlers to actual groups/supergroups only.
         # Private chats are handled exclusively by handle_private_message.
         _GROUP_TYPES = filters.ChatType.GROUP | filters.ChatType.SUPERGROUP

@@ -55,6 +55,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `TICKET_AUTO_CLOSE_ENABLED` | `0` | **Guildizer.** Tickets stop closing on their own after the quiet period an admin set; members and staff can still close them with the button. |
 | `EDIT_MODERATION_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (Discord Bot worker), set per service.** AutoMod stops checking edited messages. New messages are still checked. |
 | `SHARED_BANS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Bans stay in their own group; joins aren't checked against the shared list. People already banned stay banned. |
+| `JOIN_REQUESTS_ENABLED` | `0` | **Telegizer.** The bot stops answering join requests; they wait for an admin in Telegram. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4913,6 +4914,36 @@ git push origin main
 - `backend/tests/test_shared_bans.py`, `discord-board/backend/tests/test_shared_bans.py`: other owners' groups are never
   touched, opt-in respected, mass-ban limit, staff exemption, unban only where the list banned, shared managers refused.
 - Not tested against live Telegram or Discord.
+
+## Join-request screening (Telegram)
+**Date:** 2026-12-11 · **Risk:** medium · **Touches:** bot hot path (joins)
+**Commit:** `git log --oneline --grep="join-request screening"`
+
+### What changed
+- New switch per group, **off by default**: Members > Verification > Join requests. In groups that approve new members,
+  the bot asks each person a button or a small sum in private and approves or declines them. Official and custom bots.
+- People on the shared ban list are declined. During a raid lockdown, or when the bot can't message someone, the request
+  waits for an admin. Someone who passed isn't asked to verify again after joining.
+- A check every scheduler pass closes unanswered requests. Declining is tried at most 3 times per request.
+- New table `join_requests`.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Requests wait for an admin again.
+- ⚠️ People already let in stay in; people declined have to ask again. The table stays; harmless.
+
+### Kill switch
+- `JOIN_REQUESTS_ENABLED=0` on **telegram-bot-saas**. Requests wait for an admin in Telegram.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_join_requests.py` on both bot types: someone else can't answer, a second press does nothing,
+  retry cap, raid lockdown, DM failure, kill switch.
+- Not tested against live Telegram.
 
 ## Template — copy this for the next change
 

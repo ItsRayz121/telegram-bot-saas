@@ -241,6 +241,7 @@ const _PROTECTION_TYPES = [
   'bot_restricted', 'bot_banned', 'bot_join_trusted', 'bot_join_unhandled',
   'bot_join', 'bot_approved', 'raid_mode_activated', 'raid_lockdown_join',
   'shared_ban', 'shared_ban_paused',
+  'join_request_approved', 'join_request_declined', 'join_request_waiting',
 ];
 
 const _nightBase = (botId, groupId) => (botId === 'official'
@@ -254,6 +255,11 @@ export const groupBase = (botId, groupId) => (botId === 'official'
 export const sharedBans = (botId, groupId) => {
   const url = `${groupBase(botId, groupId)}/shared-bans`;
   return { list: (params) => api.get(url, { params }), add: (body) => api.post(url, body), remove: (id) => api.delete(`${url}/${id}`) };
+};
+
+export const joinRequests = {
+  status: (botId, groupId) => api.get(`${groupBase(botId, groupId)}/join-requests/status`),
+  createLink: (botId, groupId) => api.post(`${groupBase(botId, groupId)}/join-requests/link`),
 };
 
 export const settings = {

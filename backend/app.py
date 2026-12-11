@@ -310,8 +310,10 @@ def create_app():
     app.register_blueprint(settings_bp)
     from .routes.night_mode import night_mode_bp
     from .routes.shared_bans import shared_bans_bp
+    from .routes.join_requests import join_requests_bp
     app.register_blueprint(night_mode_bp)
     app.register_blueprint(shared_bans_bp)
+    app.register_blueprint(join_requests_bp)
     app.register_blueprint(billing_bp)
     app.register_blueprint(analytics_bp)
     app.register_blueprint(admin_bp)
@@ -3267,6 +3269,8 @@ def _scheduler_loop(app):
             _run_task_with_timeout(_run_official_scheduled_polls, timeout=30, label="_run_official_scheduled_polls", flask_app=app)
             # Scheduled group close (night mode): open/close + timed notice deletes.
             _run_task_with_timeout(_run_night_mode, timeout=55, label="_run_night_mode", flask_app=app)
+            # Join requests nobody answered in time (join_requests.py).
+            _run_task_with_timeout(_run_join_requests, timeout=55, label="_run_join_requests", flask_app=app)
             # Check subscription expiry warnings every 6 hours
             if now_ts - _last_expiry_check[0] > 6 * 3600:
                 _last_expiry_check[0] = now_ts
@@ -3658,6 +3662,14 @@ def _run_night_mode():
     summary = night_mode.run_tick()
     if any(summary.values()):
         _scheduler_log.info("[SCHEDULER] night mode: %s", summary)
+
+
+def _run_join_requests():
+    """Close join requests whose time ran out (join_requests.py)."""
+    from . import join_requests
+    summary = join_requests.sweep()
+    if any(summary.values()):
+        _scheduler_log.info("[SCHEDULER] join requests: %s", summary)
 
 
 def _run_official_scheduled_polls():

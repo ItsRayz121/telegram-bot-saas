@@ -65,6 +65,7 @@ import WarningEscalationCard from '../components/WarningEscalationCard';
 import RankCardStyle from '../components/RankCardStyle';
 import NightModeCard from '../components/NightModeCard';
 import SharedBans from '../components/SharedBans';
+import JoinRequests from '../components/JoinRequests';
 import { FlowSteps } from '../components/FlowEmptyState';
 import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
@@ -127,6 +128,9 @@ const PROTECTION_EVENT_META = {
   raid_lockdown_join:  { icon: '🔒', label: 'Member locked down (raid)' },
   shared_ban:          { icon: '🚫', label: 'Banned by your shared ban list' },
   shared_ban_paused:   { icon: '⚠️', label: 'Ban sharing paused' },
+  join_request_approved: { icon: '✅', label: 'Join request approved' },
+  join_request_declined: { icon: '⛔', label: 'Join request declined' },
+  join_request_waiting:  { icon: '⏳', label: 'Join request needs an admin' },
 };
 
 // Which recorded AutoMod rule (official bot) or reason label (custom bots) belongs
@@ -2225,6 +2229,13 @@ function GroupSettingsInner() {
                   </Typography>
                 </Alert>
               )}
+          </CollapsibleCard>
+
+          <CollapsibleCard id="tg.members.join_requests" status={!!settingsData.join_requests?.enabled} title="Join requests"
+            help="For groups that approve new members. The bot asks each person a quick question in a private chat and lets them in when they pass, so spam accounts never get inside. People who pass aren't asked to verify again.">
+            <JoinRequests botId={botId} groupId={groupId} value={settingsData.join_requests || {}}
+              onChange={(key, val) => updateSetting(`join_requests.${key}`, val)} groupName={groupDisplayName} />
+            <FeatureAlerts items={protectionAlerts('join_request')} fmt={fmtTs} onSeeAll={seeAuditLog} />
           </CollapsibleCard>
 
           <CmdTableCard
