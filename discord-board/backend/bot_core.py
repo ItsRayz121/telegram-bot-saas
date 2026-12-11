@@ -71,6 +71,7 @@ import raid_guard
 import rank_card
 import self_roles
 import settings as settings_mod
+import shared_bans
 import social_replies
 import starboard
 import member_presence
@@ -1762,6 +1763,11 @@ class CoreMixin:
         if member.bot:
             await bot_policy.handle_bot_join(self, member)
             return
+        try:
+            if await shared_bans.enforce_join(member):
+                return
+        except Exception:  # noqa: BLE001 - a failed check must not block the welcome
+            log.exception("shared ban check failed for guild %s", member.guild.id)
         await asyncio.to_thread(member_presence.record_joined, member.guild.id, member.id)
         mod = await asyncio.to_thread(self._load_moderation, member.guild.id)
         if mod:
@@ -1961,6 +1967,18 @@ class CoreMixin:
             return
         if not getattr(user, "bot", False):
             await asyncio.to_thread(member_presence.record_banned, guild.id, user.id)
+        try:
+            await shared_bans.on_ban(guild, user)
+        except Exception:  # noqa: BLE001 - sharing must never break the event loop
+            log.exception("sharing a ban failed for guild %s", guild.id)
+
+    async def on_member_unban(self, guild: discord.Guild, user) -> None:
+        if not serves(self, guild.id):
+            return
+        try:
+            await shared_bans.on_unban(guild, user)
+        except Exception:  # noqa: BLE001
+            log.exception("lifting a shared ban failed for guild %s", guild.id)
 
     async def on_member_remove(self, member: discord.Member) -> None:
         if not serves(self, member.guild.id):

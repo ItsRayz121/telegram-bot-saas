@@ -309,7 +309,9 @@ def create_app():
     app.register_blueprint(bots_bp)
     app.register_blueprint(settings_bp)
     from .routes.night_mode import night_mode_bp
+    from .routes.shared_bans import shared_bans_bp
     app.register_blueprint(night_mode_bp)
+    app.register_blueprint(shared_bans_bp)
     app.register_blueprint(billing_bp)
     app.register_blueprint(analytics_bp)
     app.register_blueprint(admin_bp)

@@ -3539,6 +3539,9 @@ async def on_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = chat_member.new_chat_member.user
     group_id = str(chat.id)
 
+    from .shared_bans import on_member_update
+    await on_member_update(flask_app, "official", chat_member)
+
     if is_banned and flask_app:
         try:
             from .automation.engine import fire_trigger as _fire_trigger_ban
@@ -3577,6 +3580,10 @@ async def on_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _handle_bot_join(context, chat, user, added_by_name, group_id, bp_settings, added_by_id)
         except Exception as exc:
             _log.warning("[OfficialBot] bot-join handling failed for %s: %s", group_id, exc)
+        return
+
+    from .shared_bans import enforce_join
+    if await enforce_join(flask_app, context.bot, "official", group_id, user):
         return
 
     # Every join is a "new member" (verified or not, even if locked down below).
@@ -4216,6 +4223,9 @@ async def _automod_execute(bot, message, group_id: str, flask_app, rule: str, ac
     elif action == "ban":
         try:
             await bot.ban_chat_member(chat_id=chat_id, user_id=user_id)
+            from .shared_bans import share_from_bot
+            await share_from_bot(flask_app, "official", group_id, user_id,
+                                 ("@" + username) if username else first_name, f"AutoMod: {rule_label}")
         except Exception as exc:
             _log.warning("[OfficialBot] AutoMod ban failed: %s", exc)
     elif action == "kick":
@@ -4847,6 +4857,10 @@ async def _check_warn_escalation(bot, chat_id: int, group_id: str,
             await bot.ban_chat_member(chat_id=chat_id, user_id=target_id)
             if action == "kick":
                 await bot.unban_chat_member(chat_id=chat_id, user_id=target_id)
+            else:
+                from .shared_bans import share_from_bot
+                await share_from_bot(flask_app, "official", group_id, target_id, target_name,
+                                     f"Reached {count} warnings")
         else:
             return
         icon = {"mute": "🔇", "kick": "👢"}.get(action, "🚫")
@@ -5229,6 +5243,8 @@ async def cmd_ban(update: Update, context: ContextTypes.DEFAULT_TYPE):
         asyncio.get_running_loop().call_later(
             15, lambda: asyncio.ensure_future(_safe_delete(context.bot, chat_id, ban_msg.message_id))
         )
+        from .shared_bans import share_from_bot
+        await share_from_bot(flask_app, "official", group_id, target_id, target_name, reason)
         if flask_app:
             await _apply_xp_penalty(flask_app, group_id, target_id, "ban")
     except Exception as exc:

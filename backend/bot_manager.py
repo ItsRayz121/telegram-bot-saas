@@ -207,6 +207,15 @@ async def _auto_delete(bot, chat_id, message_id, delay):
         logger.debug(f"Auto-delete msg {message_id} in chat {chat_id}: {e}")
 
 
+# Telegram leaves chat_member and reactions out unless a bot asks for them, so without
+# this list the invite tracking, reaction XP and shared-ban handlers never fired.
+# Keep it in step with the official bot's list in official_bot.py.
+ALLOWED_UPDATES = [
+    "message", "edited_message", "channel_post", "edited_channel_post", "callback_query",
+    "my_chat_member", "chat_member", "chat_join_request", "message_reaction",
+]
+
+
 class BotInstance:
 
     def __init__(self, bot_id, token, app_context):
@@ -1315,6 +1324,9 @@ class BotInstance:
                 penalty = group.settings.get("levels", {}).get("xp_penalty_ban", -50)
                 if penalty < 0:
                     DatabaseManager.apply_xp_penalty(group.id, target.id, penalty)
+            from .shared_bans import share_from_bot
+            await share_from_bot(self.app_context, f"bot:{self.bot_id}", update.effective_chat.id, target.id,
+                                 ("@" + target.username) if target.username else target.first_name, reason)
         except Exception as e:
             await update.message.reply_text(f"❌ Failed to ban: {e}")
 
@@ -2283,6 +2295,10 @@ class BotInstance:
                     logger.warning(f"bot-join handling failed (group {group.id}): {exc}")
                 continue
 
+            from .shared_bans import enforce_join
+            if await enforce_join(self.app_context, context.bot, f"bot:{self.bot_id}", chat_id, new_user):
+                continue
+
             with self.app_context.app_context():
                 from .database import DatabaseManager
                 member = DatabaseManager.get_or_create_member(
@@ -3007,6 +3023,8 @@ class BotInstance:
         result = update.chat_member
         if not result:
             return
+        from .shared_bans import on_member_update
+        await on_member_update(self.app_context, f"bot:{self.bot_id}", result)
 
         old_status = result.old_chat_member.status
         new_status = result.new_chat_member.status
@@ -3575,6 +3593,7 @@ class BotInstance:
                 await app.bot.set_webhook(
                     url=webhook_url,
                     secret_token=webhook_secret,
+                    allowed_updates=ALLOWED_UPDATES,
                     drop_pending_updates=True,
                 )
                 logger.info(f"Bot {self.bot_id}: webhook registered at {webhook_url}")
@@ -3608,7 +3627,7 @@ class BotInstance:
             except Exception as _whe:
                 logger.warning(f"Bot {self.bot_id}: delete_webhook failed (ok if none set): {_whe}")
 
-            await app.updater.start_polling(drop_pending_updates=True)
+            await app.updater.start_polling(drop_pending_updates=True, allowed_updates=ALLOWED_UPDATES)
 
             try:
                 while not self._stop_event.is_set():

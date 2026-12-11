@@ -529,6 +529,8 @@ class ModerationSystem:
                 await bot.ban_chat_member(chat_id=chat_id, user_id=user_id)
                 if action == "kick":
                     await bot.unban_chat_member(chat_id=chat_id, user_id=user_id)
+                else:
+                    await self._share_ban(group_id, chat_id, user_id, display, f"Reached {count} warnings")
             else:
                 return
             icon = {"mute": "🔇", "kick": "👢"}.get(action, "🚫")
@@ -549,6 +551,16 @@ class ModerationSystem:
                 )
         except Exception as e:
             logger.error(f"Warning escalation '{action}' failed for {user_id} in chat {chat_id}: {e}")
+
+    async def _share_ban(self, group_id, chat_id, user_id, name, reason):
+        """Pass a permanent ban on to the owner's shared ban list, if this group is in it."""
+        from ..models import db, Group
+        from ..shared_bans import share_from_bot
+        with self.app.app_context():
+            g = db.session.get(Group, group_id)
+            key = f"bot:{g.bot_id}" if g else None
+        if key:
+            await share_from_bot(self.app, key, chat_id, user_id, name, reason)
 
     async def _delayed_delete(self, bot, chat_id, message_id, delay_seconds):
         import asyncio
@@ -1410,6 +1422,8 @@ class ModerationSystem:
             elif action == "ban":
                 try:
                     await bot.ban_chat_member(chat_id=chat_id, user_id=user_id)
+                    await self._share_ban(group.id, chat_id, user_id,
+                                          ("@" + username) if username else first_name, f"AutoMod: {reason}")
                     msg = await bot.send_message(
                         chat_id=chat_id,
                         text=f"🚫 {('@' + username) if username else (first_name or str(user_id))} banned: {reason}",

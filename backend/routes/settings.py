@@ -28,6 +28,8 @@ _ALLOWED_SETTING_KEYS = {
     # shared blocks edited by the unified frontend — were rejecting the
     # whole save on the official board (custom board has no allow-list)
     "assistant", "command_routing", "warning_escalation",
+    # bans shared between the owner's groups (shared_bans.py)
+    "shared_bans",
     # scheduled group close (night_mode.py)
     "night_mode",
 }
@@ -439,6 +441,8 @@ def update_group_settings(bot_id, group_id):
         if not data:
             return jsonify({"error": "No data provided"}), 400
         data = {k: v for k, v in data.items() if k not in _SERVER_MANAGED_KEYS}
+        from ..shared_bans import keep_owner_only
+        keep_owner_only(data, user.id, bot.user_id)
         from ..group_access import plan_user
         gated_err = _check_gated_settings(plan_user(user, bot.user_id), data)
         if gated_err:
@@ -1036,6 +1040,11 @@ def moderate_custom_member(bot_id, group_id, user_id):
             clear_removed(member)
         _audit(action)
         db.session.commit()
+        from .. import shared_bans
+        if action == "ban":
+            shared_bans.on_ban(f"bot:{bot.id}", group.telegram_group_id, user_id, target_name, reason)
+        elif action == "unban":
+            shared_bans.on_unban(f"bot:{bot.id}", group.telegram_group_id, user_id)
         return jsonify({"ok": True, "action": action})
     except Exception as e:
         logger.error(f"moderate_custom_member error: {e}", exc_info=True)

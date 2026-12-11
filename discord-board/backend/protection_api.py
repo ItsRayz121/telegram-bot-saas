@@ -312,6 +312,11 @@ def update_moderation(guild_id: int):
             ch = an_in["alert_channel_id"]
             an["alert_channel_id"] = str(ch) if ch and str(ch).isdigit() else None
         extra["anti_nuke"] = an
+    if isinstance(body.get("shared_bans"), dict) and "enabled" in body["shared_bans"]:
+        # It reaches the owner's other servers, so a manager's save leaves it as it was.
+        gd = g.db.get(Guild, guild_id)
+        if gd is not None and gd.owner_id == g.user_id:
+            extra["shared_bans"] = {"enabled": bool(body["shared_bans"]["enabled"])}
     if isinstance(body.get("kb_replies"), dict):
         kb_in = body["kb_replies"]
         kb = dict(extra.get("kb_replies") or {})

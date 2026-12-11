@@ -3254,6 +3254,32 @@ class GroupMedia(db.Model):
                 "created_at": self.created_at.isoformat() if self.created_at else None}
 
 
+class SharedBan(db.Model):
+    """One person on an owner's shared ban list (shared_bans.py). Kept after an
+    unban (lifted_at set) so the list has a history."""
+    __tablename__ = "shared_bans"
+
+    id = db.Column(db.Integer, primary_key=True)
+    owner_user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    telegram_user_id = db.Column(db.String(64), nullable=False, index=True)
+    display_name = db.Column(db.String(255), nullable=True)
+    reason = db.Column(db.String(500), nullable=True)
+    source_chat_id = db.Column(db.String(255), nullable=True)   # NULL = added from the dashboard
+    applied_chats = db.Column(db.JSON, nullable=True)           # chats where the list banned them
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    lifted_at = db.Column(db.DateTime, nullable=True)
+
+    __table_args__ = (
+        db.UniqueConstraint("owner_user_id", "telegram_user_id", name="uq_shared_ban_owner_user"),
+    )
+
+    def to_dict(self, titles=None):
+        return {"id": self.id, "user_id": self.telegram_user_id, "name": self.display_name or "",
+                "reason": self.reason or "", "created_at": self.created_at.isoformat(),
+                "source": (titles or {}).get(self.source_chat_id or "", ""),
+                "applied_count": len(self.applied_chats or [])}
+
+
 class GroupCloseState(db.Model):
     """Runtime state of a scheduled group close (night_mode.py).
 

@@ -117,6 +117,8 @@ def update_official_settings(group_id):
         data, unknown = clean_settings_payload(data, tg.settings or {})
         if unknown:
             return jsonify({"error": f"Unknown settings keys: {sorted(unknown)}"}), 400
+        from ..shared_bans import keep_owner_only
+        keep_owner_only(data, user.id, tg.owner_user_id)
         from ..group_access import plan_user
         gated_err = _check_gated_settings(plan_user(user, tg.owner_user_id), data)
         if gated_err:

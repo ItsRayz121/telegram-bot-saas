@@ -11,6 +11,7 @@ import FeatureAlerts from '../../../components/FeatureAlerts';
 import HelpTip from '../../../components/HelpTip';
 import { FlowSteps } from '../../../components/FlowEmptyState';
 import guildizerApi from '../../../services/guildizerApi';
+import SharedBans from '../../../components/SharedBans';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import BlockedWordPresets from '../../../components/BlockedWordPresets';
 import { DISCORD_PACKS } from '../../../data/blockedWordPacks';
@@ -174,7 +175,7 @@ const CAT_LABEL = {
   attachment: 'Attachment', sticker: 'Sticker', voice_message: 'Voice message',
   warning: 'Warning', moderation: 'Moderation', report: 'Report',
   smart_mod: 'Smart mod', image_ai: 'Image AI', bot_policy: 'Bot policy',
-  anti_nuke: 'Anti-nuke',
+  anti_nuke: 'Anti-nuke', shared_ban: 'Shared ban',
 };
 // Event categories shown as "Recent alerts" inside each feature's own card.
 const FEATURE_CATS = {
@@ -183,6 +184,7 @@ const FEATURE_CATS = {
   'gz.moderation.bot_protection': ['bot_policy'],
   'gz.moderation.raid_mode': ['raid', 'lockdown_join', 'join_gate', 'manual_lockdown'],
   'gz.moderation.anti_nuke_guard': ['anti_nuke'],
+  'gz.moderation.shared_bans': ['shared_ban'],
   'gz.moderation.smart_moderation': ['smart_mod', 'image_ai'],
   'gz.moderation.extended_rules_media_content': ['attachment', 'sticker', 'voice_message'],
   'gz.moderation.language_filter': ['language'],
@@ -320,6 +322,17 @@ export default function ProtectionTab({
   const setMl = setSection('mod_log');
   const setAa = setSection('admin_alerts');
   const setSr = setSection('social_replies');
+
+  const sharedBansApi = useMemo(() => {
+    const url = `/api/guilds/${guildId}/shared-bans`;
+    return {
+      list: (params) => guildizerApi.get(url, { params }), add: (body) => guildizerApi.post(url, body),
+      remove: (id) => guildizerApi.delete(`${url}/${id}`),
+    };
+  }, [guildId]);
+  const sharedBansSaved = useMemo(() => {
+    try { return !!JSON.parse(orig)[0].shared_bans?.enabled; } catch { return false; }
+  }, [orig]);
 
   // Trusted-bot add/remove is saved by its own endpoint; keep page state AND the
   // unsaved-changes baseline in step so the Save bar neither flags nor reverts it.
@@ -693,6 +706,14 @@ export default function ProtectionTab({
               <Divider sx={{ my: 2 }} />
               <TrustedBots guildId={guildId} onListChange={syncTrustedBots} />
             <FeatureAlerts items={alertsFor('gz.moderation.bot_protection')} fmt={fmtEventTs} onSeeAll={seeActivity} />
+          </GuildizerCollapsibleCard>
+
+          <GuildizerCollapsibleCard id="gz.moderation.shared_bans" status={!!cfg.shared_bans?.enabled} title="Shared ban list" sx={{ mb: 2 }}
+            help="Someone banned for good in one of your servers is banned in all your servers that share the list, and can't join them later. Temporary bans and kicks stay in their own server. Staff of a server are never banned from it this way.">
+              <SharedBans api={sharedBansApi} place="server" enabled={!!cfg.shared_bans?.enabled} saved={sharedBansSaved}
+                onToggle={(on) => setSection('shared_bans')({ enabled: on })}
+                idHelp="Discord user ID. Turn on Developer Mode, right-click the person, Copy User ID." />
+            <FeatureAlerts items={alertsFor('gz.moderation.shared_bans')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
           {/* 3 ── Raid Mode + Emergency lockdown ───────────────────────────── */}

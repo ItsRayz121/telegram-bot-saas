@@ -140,6 +140,9 @@ EXTRA_DEFAULTS = {
         "action": "strip_roles",   # strip_roles | ban | alert_only
         "whitelist_user_ids": [], "alert_channel_id": None,
     },
+    # Shared ban list across the owner's servers (shared_bans.py). Not exported: it
+    # reaches into other servers, so only the owner can switch it on.
+    "shared_bans": {"enabled": False},
     "kb_replies": {
         "enabled": False, "mention_only": True, "low_confidence_fallback": False,
         "min_words": 3, "reply_length": "medium",   # short | medium | long

@@ -54,6 +54,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `DM_WELCOME_ENABLED` | `0` | **Guildizer.** The bot stops sending its welcome card (app / add-to-server / support buttons) in DMs; DM replies work as before. |
 | `TICKET_AUTO_CLOSE_ENABLED` | `0` | **Guildizer.** Tickets stop closing on their own after the quiet period an admin set; members and staff can still close them with the button. |
 | `EDIT_MODERATION_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (Discord Bot worker), set per service.** AutoMod stops checking edited messages. New messages are still checked. |
+| `SHARED_BANS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Bans stay in their own group; joins aren't checked against the shared list. People already banned stay banned. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -4877,6 +4878,41 @@ git push origin main
   payloads: each limit, owner/bot/allow-list exemptions, harmless role edits, role above the bot, placeholder in an
   old backup, administrator bots still back up everything.
 - Not tested against a live Discord server.
+
+## Shared ban list across an owner's groups and servers (Telegram + Discord)
+**Date:** 2026-12-11 · **Risk:** medium · **Touches:** bot hot path (joins, bans)
+**Commit:** `git log --oneline --grep="shared ban list"`
+
+### What changed
+- New switch per group/server, **off by default**: Moderation > Shared ban list. A permanent ban in one group bans the
+  person in all the same owner's groups that switched it on, and bans them on join later. An unban lifts it everywhere.
+- Works for bans from commands, the dashboard, AutoMod, warning escalation, and Telegram's / Discord's own menus.
+  Temporary bans, kicks and failed verifications are not shared. Only the owner can switch it or see the list.
+- More than 20 bans from one group in 10 minutes stop being shared (logged), so a hijacked admin can't empty the rest.
+- Discord: someone who holds a moderator-type role in a server is never banned there by the list.
+- **Custom Telegram bots now ask Telegram for member and reaction updates.** They never did, so invite tracking and
+  reaction XP did not work on custom bots. Members of those groups can start earning reaction XP after this deploy.
+- New table `shared_bans` in both databases.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Bans stay in their own group again. Custom bots stop receiving member and reaction updates at their next start.
+- ⚠️ People already banned by the list **stay banned** in every group. Unban them from the list first (dashboard), or by hand.
+- ⚠️ The `shared_bans` tables stay; harmless.
+
+### Kill switch
+- `SHARED_BANS_ENABLED=0` on **telegram-bot-saas** (Telegram) and on **Discord Bot (worker)** plus **Discord Board (web API)**
+  (Discord). Nothing new is shared and joins aren't checked. Existing bans stay.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_shared_bans.py`, `discord-board/backend/tests/test_shared_bans.py`: other owners' groups are never
+  touched, opt-in respected, mass-ban limit, staff exemption, unban only where the list banned, shared managers refused.
+- Not tested against live Telegram or Discord.
 
 ## Template — copy this for the next change
 

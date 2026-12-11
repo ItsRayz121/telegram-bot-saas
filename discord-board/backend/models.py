@@ -1052,6 +1052,30 @@ class ScheduledModAction(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class SharedBan(Base):
+    """One person on an owner's shared ban list (shared_bans.py). Kept after an
+    unban (lifted_at set) so the list has a history."""
+
+    __tablename__ = "shared_bans"
+    __table_args__ = (UniqueConstraint("owner_id", "user_id", name="uq_shared_ban_owner_user"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    owner_id = Column(BigInteger, nullable=False, index=True)      # Discord owner of the servers
+    user_id = Column(BigInteger, nullable=False, index=True)
+    username = Column(String(120))
+    reason = Column(String(300))
+    source_guild_id = Column(BigInteger, nullable=True)            # NULL = added from the dashboard
+    applied_guilds = Column(JSON, default=list)                    # servers where the list banned them
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    lifted_at = Column(DateTime, nullable=True)
+
+    def to_dict(self, names=None) -> dict:
+        return {"id": self.id, "user_id": str(self.user_id), "name": self.username or "",
+                "reason": self.reason or "", "created_at": self.created_at.isoformat() + "Z",
+                "source": (names or {}).get(self.source_guild_id) or "",
+                "applied_count": len(self.applied_guilds or [])}
+
+
 class PendingVerification(Base):
     """A join-captcha challenge awaiting the member's response (Phase 11).
     Expired rows are swept by the bot loop (kick/keep per config)."""

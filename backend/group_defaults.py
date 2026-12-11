@@ -295,6 +295,11 @@ _DEFAULTS: dict = {
         },
     },
 
+    # ── Shared ban list (shared_bans.py) ──────────────────────────────────────
+    # Off by default. When on, a permanent ban here also applies in the owner's
+    # other groups that switched it on, and the other way round.
+    "shared_bans": {"enabled": False},
+
     # ── Bot policy (Phase 1: bot-spam protection) ─────────────────────────────
     # Telegram NEVER delivers another bot's messages to us, so bot-posted spam
     # can't be caught at the message layer — it must be controlled at JOIN time.

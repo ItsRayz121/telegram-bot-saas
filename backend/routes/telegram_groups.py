@@ -823,6 +823,11 @@ def moderate_official_member(group_id, user_id):
         message=f"{target_name} {action} by {moderator_name}: {reason}", metadata_=meta,
     ))
     db.session.commit()
+    from .. import shared_bans
+    if action == "ban":
+        shared_bans.on_ban("official", group_id, user_id, target_name, reason)
+    elif action == "unban":
+        shared_bans.on_unban("official", group_id, user_id)
     return jsonify({"ok": True, "action": action}), 200
 
 
@@ -893,6 +898,7 @@ def get_mod_log(group_id):
 PROTECTION_EVENT_TYPES = (
     "bot_restricted", "bot_banned", "bot_join_trusted", "bot_join_unhandled",
     "bot_join", "bot_approved", "raid_mode_activated", "raid_lockdown_join",
+    "shared_ban", "shared_ban_paused",
 )
 
 

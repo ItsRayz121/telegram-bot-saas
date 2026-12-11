@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Box, AppBar, Toolbar, Typography, IconButton, Tabs, Tab,
   Card, CardContent, Button, TextField, Switch, FormControlLabel,
@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, digest as digestApi, insights } from '../services/api';
+import { settings, sharedBans, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -64,6 +64,7 @@ import DurationPicker from '../components/DurationPicker';
 import WarningEscalationCard from '../components/WarningEscalationCard';
 import RankCardStyle from '../components/RankCardStyle';
 import NightModeCard from '../components/NightModeCard';
+import SharedBans from '../components/SharedBans';
 import { FlowSteps } from '../components/FlowEmptyState';
 import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
@@ -124,6 +125,8 @@ const PROTECTION_EVENT_META = {
   bot_join:            { icon: '🤖', label: 'Bot joined' },
   raid_mode_activated: { icon: '🚨', label: 'Raid mode activated' },
   raid_lockdown_join:  { icon: '🔒', label: 'Member locked down (raid)' },
+  shared_ban:          { icon: '🚫', label: 'Banned by your shared ban list' },
+  shared_ban_paused:   { icon: '⚠️', label: 'Ban sharing paused' },
 };
 
 // Which recorded AutoMod rule (official bot) or reason label (custom bots) belongs
@@ -939,6 +942,11 @@ function GroupSettingsInner() {
     }
   };
 
+  const sharedBansApi = useMemo(() => sharedBans(botId, groupId), [botId, groupId]);
+  const sharedBansSaved = useMemo(() => {
+    try { return !!JSON.parse(origSettings || '{}').shared_bans?.enabled; } catch { return false; }
+  }, [origSettings]);
+
   const handleCatChange = (newCat) => goTab(newCat, 0);
 
   if (loading || !settingsData) {
@@ -1329,6 +1337,14 @@ function GroupSettingsInner() {
                   onChange={(next) => updateSetting('bot_policy.trusted_bot_usernames', next)}
                 />
               <FeatureAlerts items={protectionAlerts('bot_')} fmt={fmtTs} onSeeAll={seeProtection} />
+            </CollapsibleCard>
+
+            <CollapsibleCard id="tg.moderation.shared_bans" status={!!settingsData.shared_bans?.enabled} title="Shared ban list"
+              help="Someone banned for good in one of your groups is banned in all your groups that share the list, and can't join them later. Temporary bans and kicks stay in their own group.">
+              <SharedBans api={sharedBansApi} place="group" enabled={!!settingsData.shared_bans?.enabled}
+                saved={sharedBansSaved} onToggle={(on) => updateSetting('shared_bans.enabled', on)}
+                idHelp="Numeric Telegram ID. /whois shows it." />
+              <FeatureAlerts items={protectionAlerts('shared_ban')} fmt={fmtTs} onSeeAll={seeProtection} />
             </CollapsibleCard>
 
             {/* Raid Mode — behaviour-based coordinated-spam lockdown (Phase 3) */}

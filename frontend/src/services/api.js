@@ -240,11 +240,21 @@ const _modTypeMap = (t) => ({
 const _PROTECTION_TYPES = [
   'bot_restricted', 'bot_banned', 'bot_join_trusted', 'bot_join_unhandled',
   'bot_join', 'bot_approved', 'raid_mode_activated', 'raid_lockdown_join',
+  'shared_ban', 'shared_ban_paused',
 ];
 
 const _nightBase = (botId, groupId) => (botId === 'official'
   ? `/api/telegram-groups/${groupId}/night-mode`
   : `/api/bots/${botId}/groups/${groupId}/night-mode`);
+
+// One group's API base, for features that work the same on the official bot and custom bots.
+export const groupBase = (botId, groupId) => (botId === 'official'
+  ? `/api/telegram-groups/${groupId}` : `/api/bots/${botId}/groups/${groupId}`);
+
+export const sharedBans = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/shared-bans`;
+  return { list: (params) => api.get(url, { params }), add: (body) => api.post(url, body), remove: (id) => api.delete(`${url}/${id}`) };
+};
 
 export const settings = {
   // Protection log: official reads BotEvent (/protection-log); custom reads its
