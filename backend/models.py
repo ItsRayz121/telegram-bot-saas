@@ -3360,6 +3360,53 @@ class SocialAlert(db.Model):
                 "last_posted_at": self.last_posted_at.isoformat() + "Z" if self.last_posted_at else None}
 
 
+class Giveaway(db.Model):
+    """A giveaway with an Enter button and a timer (giveaways.py)."""
+    __tablename__ = "giveaways"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)           # "official" | "bot:<id>"
+    owner_user_id = db.Column(db.Integer, nullable=True, index=True)   # the group's owner; no FK
+    created_by = db.Column(db.Integer, nullable=True)
+    prize = db.Column(db.String(200), nullable=False)
+    details = db.Column(db.String(500), nullable=True)
+    winner_count = db.Column(db.Integer, default=1, nullable=False)
+    min_level = db.Column(db.Integer, default=0, nullable=False)
+    topic_id = db.Column(db.BigInteger, nullable=True)
+    message_id = db.Column(db.BigInteger, nullable=True)
+    status = db.Column(db.String(16), default="active", nullable=False)   # active | ended | cancelled
+    ends_at = db.Column(db.DateTime, nullable=False, index=True)
+    ended_at = db.Column(db.DateTime, nullable=True)
+    winners = db.Column(db.JSON, nullable=True)                  # [{id, name}]
+    passed = db.Column(db.JSON, nullable=True)                   # ids swapped out by a reroll
+    shown_entries = db.Column(db.Integer, default=0, nullable=False)      # count on the group's message
+    announce_at = db.Column(db.DateTime, nullable=True)          # when to try posting the result
+    announce_tries = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.Index("idx_giveaways_chat_bot", "chat_id", "bot_key"),)
+
+    def to_dict(self):
+        def iso(t):
+            return t.isoformat() + "Z" if t else None
+        return {"id": self.id, "prize": self.prize, "details": self.details or "", "winner_count": self.winner_count,
+                "min_level": self.min_level, "topic_id": self.topic_id, "status": self.status,
+                "ends_at": iso(self.ends_at), "ended_at": iso(self.ended_at), "winners": self.winners or []}
+
+
+class GiveawayEntry(db.Model):
+    __tablename__ = "giveaway_entries"
+
+    id = db.Column(db.Integer, primary_key=True)
+    giveaway_id = db.Column(db.Integer, nullable=False)
+    user_id = db.Column(db.BigInteger, nullable=False)           # Telegram user id
+    name = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("giveaway_id", "user_id", name="uq_giveaway_entry"),)
+
+
 class GroupCloseState(db.Model):
     """Runtime state of a scheduled group close (night_mode.py).
 

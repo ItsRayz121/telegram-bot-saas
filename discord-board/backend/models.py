@@ -1131,6 +1131,51 @@ class SocialAlert(Base):
                 "last_posted_at": self.last_posted_at.isoformat() + "Z" if self.last_posted_at else None}
 
 
+class Giveaway(Base):
+    """A giveaway with an Enter button and a timer (giveaways.py)."""
+
+    __tablename__ = "giveaways"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    created_by = Column(BigInteger)
+    prize = Column(String(200), nullable=False)
+    details = Column(String(500))
+    winner_count = Column(Integer, default=1, nullable=False)
+    min_level = Column(Integer, default=0, nullable=False)
+    role_id = Column(BigInteger)                           # only members with this role can enter
+    channel_id = Column(BigInteger, nullable=False)
+    message_id = Column(BigInteger)
+    status = Column(String(16), default="active", nullable=False)   # active | ended | cancelled
+    ends_at = Column(DateTime, nullable=False, index=True)
+    ended_at = Column(DateTime)
+    winners = Column(JSON)                                 # [{id, name}]
+    passed = Column(JSON)                                  # ids swapped out by a reroll
+    shown_entries = Column(Integer, default=0, nullable=False)      # count on the server's message
+    announce_at = Column(DateTime)                         # when to try posting the result
+    announce_tries = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self) -> dict:
+        def iso(ts):
+            return ts.isoformat() + "Z" if ts else None
+        return {"id": self.id, "prize": self.prize, "details": self.details or "", "winner_count": self.winner_count,
+                "min_level": self.min_level, "role_id": str(self.role_id) if self.role_id else "",
+                "channel_id": str(self.channel_id), "status": self.status,
+                "ends_at": iso(self.ends_at), "ended_at": iso(self.ended_at), "winners": self.winners or []}
+
+
+class GiveawayEntry(Base):
+    __tablename__ = "giveaway_entries"
+    __table_args__ = (UniqueConstraint("giveaway_id", "user_id", name="uq_giveaway_entry"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    giveaway_id = Column(Integer, nullable=False)
+    user_id = Column(BigInteger, nullable=False, index=True)
+    name = Column(String(120))
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class PendingVerification(Base):
     """A join-captcha challenge awaiting the member's response (Phase 11).
     Expired rows are swept by the bot loop (kick/keep per config)."""

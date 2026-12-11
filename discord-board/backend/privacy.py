@@ -23,6 +23,7 @@ from models import (
     Campaign,
     CampaignSubmission,
     FeatureUsageEvent,
+    GiveawayEntry,
     Member,
     MemberWarning,
     ModReport,
@@ -93,7 +94,7 @@ def delete_user_data(user_id: int) -> dict:
         counts = {}
         for name, model in (("notes", Note), ("reminders", Reminder), ("tasks", Task),
                             ("x_handle", SocialIdentity), ("xp_history", XpEvent),
-                            ("xp_monthly", XpMonthly), ("servers", Member)):
+                            ("xp_monthly", XpMonthly), ("giveaway_entries", GiveawayEntry), ("servers", Member)):
             counts[name] = db.query(model).filter(model.user_id == user_id).delete(
                 synchronize_session=False)
         # The official bot's DM support log and queued DMs are keyed by Discord id.

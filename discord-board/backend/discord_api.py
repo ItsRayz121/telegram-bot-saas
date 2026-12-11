@@ -349,15 +349,31 @@ def get_ban(guild_id: int, user_id: int, token: str | None = None) -> dict | Non
 
 
 def post_message(channel_id: int, token: str | None, content: str, components: list | None = None,
-                 ping_role: int | None = None) -> dict:
-    """One plain message that pings nobody, except ping_role when given."""
-    body = {"content": content[:1900], "allowed_mentions": {"parse": [], **({"roles": [str(ping_role)]} if ping_role else {})}}
+                 ping_role: int | None = None, ping_users: list | None = None, embeds: list | None = None,
+                 reply_to: int | None = None) -> dict:
+    """One message that pings nobody, except ping_role and ping_users when given."""
+    allowed = {"parse": []}
+    if ping_role:
+        allowed["roles"] = [str(ping_role)]
+    if ping_users:
+        allowed["users"] = [str(u) for u in ping_users]
+    body = {"content": content[:1900], "allowed_mentions": allowed}
+    if embeds:
+        body["embeds"] = embeds
+    if reply_to:
+        body["message_reference"] = {"message_id": str(reply_to), "fail_if_not_exists": False}
     if components:
         body["components"] = components
     resp = requests.post(f"{API_BASE}/channels/{channel_id}/messages", headers=_bot_headers(token),
                          json=body, timeout=_TIMEOUT)
     resp.raise_for_status()
     return resp.json()
+
+
+def edit_message(channel_id: int, message_id: int, token: str | None, body: dict) -> None:
+    resp = requests.patch(f"{API_BASE}/channels/{channel_id}/messages/{message_id}", headers=_bot_headers(token),
+                          json={"allowed_mentions": {"parse": []}, **body}, timeout=_TIMEOUT)
+    resp.raise_for_status()
 
 
 def send_dm(user_id: int, token: str | None, content: str, components: list | None = None) -> dict:

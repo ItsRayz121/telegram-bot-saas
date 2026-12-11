@@ -32,6 +32,7 @@ import automation_runtime
 import bot_policy
 import campaign_runtime
 import raid_auto
+import giveaways
 import social_alerts
 import campaign_views
 import command_cleanup
@@ -2504,6 +2505,20 @@ class CoreMixin:
 
     @raid_auto_loop.before_loop
     async def _before_raid_auto_loop(self) -> None:
+        await self.wait_until_ready()
+
+    # --- giveaways: draw, announce, refresh entry counts (giveaways.py) ----------------
+    @tasks.loop(seconds=30)
+    async def giveaway_loop(self) -> None:
+        try:
+            stats = await asyncio.to_thread(giveaways.run_due)
+            if stats["drawn"] or stats["announced"]:
+                log.info("giveaways: %s", stats)
+        except Exception as exc:  # noqa: BLE001
+            log.error("giveaway loop failed: %s", exc)
+
+    @giveaway_loop.before_loop
+    async def _before_giveaway_loop(self) -> None:
         await self.wait_until_ready()
 
     # --- social alerts: new videos, articles, posts and streams (social_alerts.py) -----

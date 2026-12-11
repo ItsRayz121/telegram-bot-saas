@@ -106,6 +106,8 @@ const COMPARISON = [
   { label: 'Custom commands',         free: true,        pro: true,              ent: true },
   { label: 'White-label bot',         free: false,       pro: false,             ent: true },
   { label: 'Bulk group operations',   free: false,       pro: false,             ent: true },
+  { label: 'Social alerts per group', free: '1 active',  pro: '10 active',       ent: '25 active' },
+  { label: 'Giveaways per group',     free: '1 running', pro: '10 running',      ent: '25 running' },
   { label: 'Raid coordinator',        free: true,        pro: true,              ent: true },
   { label: 'Marketplace access',      free: false,       pro: false,             ent: true },
   { label: 'SLA guarantee',           free: false,       pro: false,             ent: true },

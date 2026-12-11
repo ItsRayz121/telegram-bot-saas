@@ -17,7 +17,7 @@ def _alert_error(exc):
     return jsonify(error=exc.code, message=exc.message), exc.status
 
 
-def _route(path, methods):
+def guild_route(bp, path, methods):
     """Signed-in managers of the server only; the view gets the Guild and the JSON body."""
     def deco(fn):
         @login_required
@@ -27,35 +27,35 @@ def _route(path, methods):
                 return err
             body = request.get_json(silent=True)
             return fn(g.db.get(Guild, guild_id), body if isinstance(body, dict) else {}, **kw)
-        social_alerts_bp.add_url_rule(BASE + path, fn.__name__, view, methods=methods)
+        bp.add_url_rule(path, fn.__name__, view, methods=methods)
         return fn
     return deco
 
 
-@_route("", ["GET"])
+@guild_route(social_alerts_bp, BASE, ["GET"])
 def list_alerts(guild, body):
     return jsonify(social_alerts.overview(g.db, guild))
 
 
-@_route("", ["POST"])
+@guild_route(social_alerts_bp, BASE, ["POST"])
 def create_alert(guild, body):
     return jsonify(alert=social_alerts.create(g.db, guild, g.user_id, body).to_dict()), 201
 
 
-@_route("/<int:alert_id>", ["PUT"])
+@guild_route(social_alerts_bp, BASE + "/<int:alert_id>", ["PUT"])
 def update_alert(guild, body, alert_id):
     row = social_alerts.get(g.db, guild.id, alert_id)
     return jsonify(alert=social_alerts.update(g.db, guild, row, body).to_dict())
 
 
-@_route("/<int:alert_id>", ["DELETE"])
+@guild_route(social_alerts_bp, BASE + "/<int:alert_id>", ["DELETE"])
 def delete_alert(guild, body, alert_id):
     g.db.delete(social_alerts.get(g.db, guild.id, alert_id))
     g.db.commit()
     return jsonify(ok=True)
 
 
-@_route("/<int:alert_id>/test", ["POST"])
+@guild_route(social_alerts_bp, BASE + "/<int:alert_id>/test", ["POST"])
 def test_alert(guild, body, alert_id):
     social_alerts.send_test(g.db, guild, social_alerts.get(g.db, guild.id, alert_id))
     return jsonify(ok=True)

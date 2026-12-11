@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, sharedBans, banAppeals, socialAlerts, casStatus, digest as digestApi, insights } from '../services/api';
+import { settings, sharedBans, banAppeals, socialAlerts, giveaways, casStatus, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -69,6 +69,7 @@ import JoinRequests from '../components/JoinRequests';
 import EditedMessages from '../components/EditedMessages';
 import BanAppeals from '../components/BanAppeals';
 import SocialAlerts from '../components/SocialAlerts';
+import Giveaways from '../components/Giveaways';
 import { FlowSteps } from '../components/FlowEmptyState';
 import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
@@ -780,6 +781,7 @@ function GroupSettingsInner() {
   const workflowsSubTabIdx    = getSubTabIndex(CATEGORIES, 'automation', 'Workflows');
   const webhooksSubTabIdx     = getSubTabIndex(CATEGORIES, 'automation', 'Webhooks');
   const socialAlertsSubTabIdx = getSubTabIndex(CATEGORIES, 'automation', 'Social Alerts');
+  const giveawaysSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Giveaways');
   const escalationSubTabIdx   = getSubTabIndex(CATEGORIES, 'ai', 'Escalation');
   const importExportSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'Import & Export');
   const teamAccessSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'Team Access');
@@ -964,8 +966,9 @@ function GroupSettingsInner() {
   const sharedBansApi = useMemo(() => sharedBans(botId, groupId), [botId, groupId]);
   const appealsApi = useMemo(() => banAppeals(botId, groupId), [botId, groupId]);
   const socialAlertsApi = useMemo(() => socialAlerts(botId, groupId), [botId, groupId]);
-  // Where a social alert is posted: this group, or one of its topics.
-  const alertTarget = {
+  const giveawaysApi = useMemo(() => giveaways(botId, groupId), [botId, groupId]);
+  // Where a social alert or giveaway is posted: this group, or one of its topics.
+  const postTarget = {
     empty: { topic_id: null },
     ready: () => true,
     text: (a) => (a.topic_id ? `Topic ${a.topic_id}` : ''),
@@ -2729,7 +2732,7 @@ function GroupSettingsInner() {
         {cat === 'automation' && subTab === socialAlertsSubTabIdx && socialAlertsSubTabIdx >= 0 && (
           <Card>
             <CardContent>
-              <SocialAlerts api={socialAlertsApi} place="group" target={alertTarget} billingUrl="/billing"
+              <SocialAlerts api={socialAlertsApi} place="group" target={postTarget} billingUrl="/billing"
                 campaignsUrl={`${window.location.pathname}?tab=community&sub=Campaigns`} />
             </CardContent>
           </Card>
@@ -2774,6 +2777,15 @@ function GroupSettingsInner() {
         {/* COMMUNITY › Campaigns */}
         {cat === 'community' && subTab === 1 && (
           <CampaignsEntry botId={botId} groupId={groupId} isOfficial={isOfficial} />
+        )}
+
+        {/* COMMUNITY › Giveaways */}
+        {cat === 'community' && subTab === giveawaysSubTabIdx && giveawaysSubTabIdx >= 0 && (
+          <Card>
+            <CardContent>
+              <Giveaways api={giveawaysApi} place="group" target={postTarget} billingUrl="/billing" />
+            </CardContent>
+          </Card>
         )}
 
         {/* ══════════════════════════════════════════════════════════

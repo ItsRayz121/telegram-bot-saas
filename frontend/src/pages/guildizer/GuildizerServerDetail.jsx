@@ -36,7 +36,7 @@ import {
   WorkflowsSubtab, WebhooksSubtab, ThreadsSubtab, SocialAlertsSubtab,
 } from './tabs/AutomationSubtabs';
 import {
-  InviteLinksSubtab, TicketsSubtab, StarboardSubtab, BoostsSubtab,
+  InviteLinksSubtab, GiveawaysSubtab, TicketsSubtab, StarboardSubtab, BoostsSubtab,
   EventsSubtab,
 } from './tabs/EngagementSubtabs';
 import { KnowledgeBaseSubtab } from './tabs/AiSubtabs';
@@ -60,7 +60,7 @@ const AREAS = [
   { label: 'Moderation', icon: Shield, subs: ['AutoMod', 'Behavior', 'Reports'] },
   { label: 'Members', icon: People, subs: ['Verification', 'Welcome', 'XP & Roles', 'Self-roles', 'Roles'] },
   // Raids are a campaign type and live in Campaigns (as on Telegizer), not in their own subtab.
-  { label: 'Engagement', icon: ForumIcon, subs: ['Invite Links', 'Campaigns', 'Tickets', 'Starboard', 'Boosts', 'Events'] },
+  { label: 'Engagement', icon: ForumIcon, subs: ['Invite Links', 'Campaigns', 'Giveaways', 'Tickets', 'Starboard', 'Boosts', 'Events'] },
   { label: 'AI & Integrations', icon: SmartToy, subs: ['Knowledge Base', 'Escalation'] },
   // Telegizer Automation order is Scheduler · Auto Reply · Polls · Forwarding · Workflows · Webhooks · Social Alerts;
   // the Discord-only "Threads" subtab trails so the shared subtabs keep Telegizer's order/positions.
@@ -498,6 +498,7 @@ function GuildizerServerDetailInner() {
             {/* ENGAGEMENT */}
             {key === 'Engagement/Invite Links' && <InviteLinksSubtab guildId={guildId} />}
             {key === 'Engagement/Campaigns' && <GuildizerCampaignsEntry guildId={guildId} />}
+            {key === 'Engagement/Giveaways' && <GiveawaysSubtab guildId={guildId} channels={channels} roles={roles} />}
             {key === 'Engagement/Tickets' && <TicketsSubtab guildId={guildId} channels={channels} roles={roles} />}
             {key === 'Engagement/Starboard' && <StarboardSubtab guildId={guildId} channels={channels} />}
             {key === 'Engagement/Boosts' && <BoostsSubtab guildId={guildId} channels={channels} roles={roles} />}

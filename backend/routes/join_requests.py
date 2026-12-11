@@ -3,7 +3,7 @@ saved with the group settings; these routes report the setup and make an approva
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
 
-from .. import appeals, cas, edit_log, join_requests, social_alerts
+from .. import appeals, cas, edit_log, giveaways, join_requests, social_alerts
 from ..group_ref import dual_route, telegram_call
 from ..middleware.rate_limit import rate_limit
 
@@ -57,7 +57,8 @@ def decide_appeal(ref, appeal_id):
 
 
 @join_requests_bp.errorhandler(social_alerts.AlertError)
-def _alert_error(exc):
+@join_requests_bp.errorhandler(giveaways.GiveawayError)
+def _refused(exc):
     return jsonify({"error": exc.message, "code": exc.code}), exc.status
 
 
@@ -93,3 +94,32 @@ def delete_social_alert(ref, alert_id):
 def test_social_alert(ref, alert_id):
     social_alerts.send_test(ref, social_alerts.get(ref, alert_id))
     return jsonify({"ok": True})
+
+
+@dual_route(join_requests_bp, "/giveaways", ["GET"])
+@rate_limit(requests_per_minute=60)
+def list_giveaways(ref):
+    return jsonify(giveaways.overview(ref))
+
+
+@dual_route(join_requests_bp, "/giveaways", ["POST"])
+@rate_limit(requests_per_minute=10)
+def create_giveaway(ref):
+    g = giveaways.create(ref, int(get_jwt_identity()), request.get_json(silent=True) or {})
+    return jsonify({"giveaway": g.to_dict()}), 201
+
+
+@dual_route(join_requests_bp, "/giveaways/<int:giveaway_id>/<action>", ["POST"])
+@rate_limit(requests_per_minute=30)
+def act_on_giveaway(ref, giveaway_id, action):
+    g = giveaways.get(ref, giveaway_id)
+    warning = None
+    if action == "end":
+        giveaways.end_now(ref, g)
+    elif action == "cancel":
+        giveaways.cancel(ref, g)
+    elif action == "reroll":
+        warning = giveaways.reroll(ref, g, (request.get_json(silent=True) or {}).get("user_id"))
+    else:
+        return jsonify({"error": "Unknown action"}), 404
+    return jsonify({"ok": True, "warning": warning})

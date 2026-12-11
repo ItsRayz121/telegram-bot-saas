@@ -1,20 +1,57 @@
 /**
- * Engagement area subtabs (Telegizer-parity IA): Invite Links · Tickets ·
+ * Engagement area subtabs (Telegizer-parity IA): Invite Links · Giveaways · Tickets ·
  * Starboard · Boosts · Events. Raids are a campaign type (Campaigns subtab). (The Campaigns subtab reuses CampaignsTab directly.)
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Box, Grid, Typography, TextField, MenuItem, Button, Chip,
   CircularProgress, Alert, List, ListItem, ListItemText, Stack,
-  FormControlLabel, Switch, IconButton, Tooltip,
+  FormControlLabel, Switch, IconButton, Tooltip, Card, CardContent,
 } from '@mui/material';
 import { RocketLaunch, Send, DeleteOutline, Add } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import ReferralDashboard from '../../../components/guildizer/ReferralDashboard';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
+import Giveaways from '../../../components/Giveaways';
 import { FlowSteps } from '../../../components/FlowEmptyState';
 
 const TEXT_TYPES = new Set([0, 5]);
+
+/** Giveaways with an Enter button, in a text channel, for everyone or one role. */
+export function GiveawaysSubtab({ guildId, channels = [], roles = [] }) {
+  const api = useMemo(() => {
+    const url = `/api/guilds/${guildId}/giveaways`;
+    return {
+      list: () => guildizerApi.get(url),
+      create: (body) => guildizerApi.post(url, body),
+      act: (id, action, body) => guildizerApi.post(`${url}/${id}/${action}`, body),
+    };
+  }, [guildId]);
+  const textChannels = channels.filter((c) => TEXT_TYPES.has(c.type));
+  const nameOf = (list, id) => list.find((x) => String(x.id) === String(id))?.name;
+  const target = {
+    empty: { channel_id: '', role_id: '' },
+    ready: (form) => !!form.channel_id,
+    text: (g) => `#${nameOf(channels, g.channel_id) || 'deleted channel'}${g.role_id ? ` · @${nameOf(roles, g.role_id) || 'deleted role'} only` : ''}`,
+    fields: (form, set) => (
+      <>
+        <TextField select label="Post in" value={form.channel_id} onChange={(e) => set({ channel_id: e.target.value })}>
+          {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
+        </TextField>
+        <TextField select label="Who can enter" value={form.role_id} InputLabelProps={{ shrink: true }} SelectProps={{ displayEmpty: true }}
+          onChange={(e) => set({ role_id: e.target.value })}>
+          <MenuItem value="">Everyone</MenuItem>
+          {roles.filter((r) => r.name !== '@everyone').map((r) => <MenuItem key={r.id} value={r.id}>Only @{r.name}</MenuItem>)}
+        </TextField>
+      </>
+    ),
+  };
+  return (
+    <Card><CardContent>
+      <Giveaways api={api} place="server" target={target} billingUrl={`/guildizer/servers/${guildId}?tab=Settings&sub=Billing`} />
+    </CardContent></Card>
+  );
+}
 
 // ── Invite Links: referral tracking + reward settings ─────────────────────────
 export function InviteLinksSubtab({ guildId }) {

@@ -390,3 +390,85 @@ test('social alerts, Discord: add, plan limit, test, delete', async ({ page }) =
   await page.goto('/guildizer/servers/101?tab=Automation&sub=Social%20Alerts');
   await flow();
 });
+
+// ── Giveaways: the same screen on Telegram (official + custom bot) and Discord ──────────────
+
+async function giveawaysFlow(page, base, { name, fill, sent }) {
+  const done = { id: 1, prize: 'A very long prize name that keeps going: 3 months of Discord Nitro plus a t-shirt', winner_count: 2, min_level: 0, channel_id: '1',
+    role_id: '', status: 'ended', entries: 48, ends_at: ago(90), ended_at: ago(89), winners: [{ id: '11', name: '@sam' }, { id: '12', name: 'Kim with a surprisingly long display name' }] };
+  const rows = [done];
+  const calls = [];
+  await page.route(`**${base}/giveaways**`, (r) => {
+    const path = new URL(r.request().url()).pathname.split('/giveaways')[1];
+    if (r.request().method() === 'GET') return json(r, { giveaways: rows, limit: 1, kill_switch: false });
+    const body = r.request().postDataJSON?.() || null;
+    calls.push([path, body]);
+    if (!path) rows.unshift({ ...done, ...body, id: 2, status: 'active', entries: 1, winners: [], ends_at: ago(-600) });
+    if (path === '/1/reroll') done.winners = [{ id: '13', name: '@alex' }, done.winners[1]];
+    if (path === '/2/cancel') rows[0].status = 'cancelled';
+    return json(r, { ok: true }, path ? 200 : 201);
+  });
+  return async () => {
+    await expect(page.getByRole('heading', { name: 'Giveaways' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('No giveaway is running.')).toBeVisible();
+    await page.getByRole('button', { name: 'New giveaway' }).click();
+    const dialog = page.getByRole('dialog');
+    const post = dialog.getByRole('button', { name: 'Post giveaway' });
+    await expect(post).toBeDisabled();
+    await dialog.getByLabel('Prize').fill('100 USDT');
+    await dialog.getByLabel('Winners').fill('40');
+    await expect(dialog.getByText('1 to 20')).toBeVisible();
+    await dialog.getByLabel('Winners').fill('3');
+    await fill(dialog);
+    await dialog.getByLabel('Minimum level (optional)').fill('2');
+    await noSideScroll(page);
+    await shot(page, `${name}-form`);
+    await post.click();
+    await expect(dialog).toBeHidden();
+    expect(calls[0][1]).toMatchObject({ prize: '100 USDT', winner_count: 3, minutes: 1440, min_level: 2, ...sent });
+    await expect(page.getByRole('button', { name: 'New giveaway' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Pick someone instead of @sam' }).click();
+    await page.getByRole('button', { name: 'Pick new winner' }).click();
+    await expect(page.getByText('@alex')).toBeVisible();
+    expect(calls[1]).toEqual(['/1/reroll', { user_id: '11' }]);
+    await noSideScroll(page);
+    await shot(page, name);
+    await page.locator('#main-content').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel giveaway' }).click();
+    await expect(page.getByText('No giveaway is running.')).toBeVisible();
+  };
+}
+
+for (const [kind, url, base] of [
+  ['official', `/groups/${encodeURIComponent(TG)}?tab=community&sub=Giveaways`, `/api/telegram-groups/${TG}`],
+  ['custom', '/bot/3/group/7?tab=community&sub=Giveaways', '/api/bots/3/groups/7'],
+]) {
+  test(`giveaways, ${kind} Telegram bot: start, reroll, cancel`, async ({ page }) => {
+    await setupTelegram(page, {});
+    await page.route('**/forum-topics', (r) => json(r, { topics: [{ thread_id: 12, name: 'News' }] }));
+    const flow = await giveawaysFlow(page, base, {
+      name: `giveaways-${kind}`, sent: { topic_id: 12 },
+      fill: async (dialog) => {
+        await dialog.getByText('Main group chat', { exact: true }).click();
+        await page.getByRole('option', { name: /News/ }).click();
+      },
+    });
+    await page.goto(url);
+    await flow();
+  });
+}
+
+test('giveaways, Discord: start, reroll, cancel', async ({ page }) => {
+  await setup(page);
+  const flow = await giveawaysFlow(page, '/api/guilds/101', {
+    name: 'giveaways-discord', sent: { channel_id: '2', role_id: 'r2' },
+    fill: async (dialog) => {
+      await dialog.getByLabel('Post in').click();
+      await page.getByRole('option', { name: '# support' }).click();
+      await dialog.getByLabel('Who can enter').click();
+      await page.getByRole('option', { name: 'Only @Verified' }).click();
+    },
+  });
+  await page.goto('/guildizer/servers/101?tab=Engagement&sub=Giveaways');
+  await flow();
+});

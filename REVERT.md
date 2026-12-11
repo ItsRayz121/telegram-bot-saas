@@ -60,6 +60,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
 | `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
 | `SOCIAL_ALERTS_ENABLED` | `0` | **Guildizer + Telegizer.** Social alerts stop checking and posting. Alerts are kept. |
+| `GIVEAWAYS_ENABLED` | `0` | **Guildizer + Telegizer.** No new entries and no draws. Running giveaways wait. |
 | `RETENTION_XP_DAYS` | e.g. `3650` | Effectively stops XP pruning without disabling the rest. |
 | `ENGAGEMENT_ACTION_XP_ENABLED` | `0` | Twitter raids stop using per-action XP; every raid pays its flat XP Reward again (settings are kept, just ignored). Applies to the group post line, the DM message and the XP actually granted. |
 | `CAMPAIGN_ACTION_XP_ENABLED` | `0` | **Guildizer** (set on both the Discord API and the **Discord Bot (worker)** services). Raids stop using per-action XP; every campaign pays its flat XP Reward again. Settings are kept, just ignored. Already-paid XP is not touched. |
@@ -5085,6 +5086,45 @@ git push origin main
 ### Tests
 - `backend/tests/test_social_feeds.py` (parsing, private addresses refused, what counts as new, both copies identical),
   `test_social_alerts.py` in both backends, and the browser tests in `frontend/e2e/bot-gaps.spec.js`.
+
+## Giveaways with an Enter button (Telegram + Discord)
+**Date:** 2026-12-11 · **Risk:** medium · **Touches:** live plan limit (new), bot buttons, data deletion (retention)
+**Commit:** `git log --oneline --grep="giveaways with an Enter button"`
+
+### What changed
+- New tab, Engagement > Giveaways. The bot posts a message with an Enter button, draws the winners when the time is up,
+  and announces them. Staff can end it early, cancel it, or reroll a winner. Official and custom bots on both platforms.
+  Nothing runs until somebody starts one. The existing "Giveaway" campaign type is unchanged.
+- **Plan limit, counting running giveaways per group or server:** 1 on Free, 10 on Pro, 25 on Enterprise (Telegram).
+  Checked when one is started.
+- Winners are saved before they're announced. A failed announcement is tried 5 times, then the owner is told once.
+- Drawn by the Telegram web service's scheduler (every minute) and the Discord Bot worker (every 30 seconds).
+- New tables `giveaways` and `giveaway_entries` in both databases. Retention deletes entries after 180 days and finished
+  giveaways after 365 (follows `RETENTION_DRY_RUN`). Discord's `/privacy delete` removes a member's entries.
+- The pricing page lists the limits for social alerts and giveaways.
+
+### Kill switch
+`GIVEAWAYS_ENABLED=0` on `telegram-bot-saas` (Telegram) and on **Discord Bot (worker)** and **Discord Board (web API)**.
+The button answers "paused". Giveaways that end meanwhile are drawn when it's switched back on.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The tab and the draws are gone.
+- ⚠️ Posted giveaway messages stay, but their button stops working and running giveaways are never drawn. Cancel or end
+  them in the dashboard first, or use the kill switch instead.
+- ⚠️ Announced winners stay announced. Entries deleted by retention are gone.
+
+### How to know it broke
+- Railway logs: `giveaway <id> failed`, or a giveaway still "running" minutes after its end.
+- Members report "This interaction failed" (Discord) or a button that never answers (Telegram).
+
+### Tests
+- `test_giveaways.py` in both backends, and the browser tests in `frontend/e2e/bot-gaps.spec.js`.
 
 ## Template — copy this for the next change
 

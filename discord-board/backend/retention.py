@@ -79,6 +79,8 @@ _TABLES = [
     ("admin_audit_logs", "created_at", AUDIT_DAYS),
     ("protection_events", "created_at", DEFAULT_DAYS),
     ("ban_appeals", "created_at", AUDIT_DAYS),
+    ("giveaways", "created_at", AUDIT_DAYS),            # a giveaway runs for 60 days at most
+    ("giveaway_entries", "created_at", DEFAULT_DAYS),
     ("feature_usage_events", "created_at", DEFAULT_DAYS),
     ("bot_health_events", "created_at", DEFAULT_DAYS),
     ("support_messages", "created_at", SUPPORT_DAYS),

@@ -277,6 +277,11 @@ export const socialAlerts = (botId, groupId) => {
   };
 };
 
+export const giveaways = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/giveaways`;
+  return { list: () => api.get(url), create: (body) => api.post(url, body), act: (id, action, body) => api.post(`${url}/${id}/${action}`, body) };
+};
+
 export const joinRequests = {
   status: (botId, groupId) => api.get(`${groupBase(botId, groupId)}/join-requests/status`),
   createLink: (botId, groupId) => api.post(`${groupBase(botId, groupId)}/join-requests/link`),
