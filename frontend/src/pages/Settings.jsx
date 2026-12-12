@@ -18,7 +18,10 @@ import { auth, totp as totpApi, billing, userSettings, telegramAccount, googleCa
 import { track } from '../services/analytics';
 import TimezoneSelect from '../components/TimezoneSelect';
 import ReferralLinks from '../components/ReferralLinks';
-import { guildizerUnlinkAccount } from '../services/guildizerApi';
+import guildizerApi, { guildizerUnlinkAccount } from '../services/guildizerApi';
+import HelpTip from '../components/HelpTip';
+import { Collapse } from '@mui/material';
+import { ExpandMore } from '@mui/icons-material';
 import DiscordConnection from './guildizer/DiscordConnection';
 import AccountGroups from '../components/AccountGroups';
 
@@ -26,15 +29,49 @@ function safeParseUser() {
   try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
 }
 
-function Section({ title, icon, children }) {
+const SECTION_KEY = 'settings_open_sections';
+function readOpen() { try { return JSON.parse(localStorage.getItem(SECTION_KEY) || '{}'); } catch { return {}; } }
+
+/**
+ * One settings card. `help` puts the explanation behind a "?" next to the title.
+ * `collapsible` makes the header a toggle (remembered per browser); `defaultOpen`
+ * is used until the person has opened or closed it once. `tone="danger"` = red border.
+ */
+export function Section({ id, title, icon, help, collapsible = false, defaultOpen = false, tone, action, children }) {
+  const [open, setOpen] = useState(() => {
+    if (!collapsible) return true;
+    const saved = readOpen()[id || title];
+    return saved === undefined ? defaultOpen : saved;
+  });
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try { localStorage.setItem(SECTION_KEY, JSON.stringify({ ...readOpen(), [id || title]: next })); } catch { /* private mode */ }
+  };
+  const heading = (
+    <Typography variant="subtitle1" fontWeight={600} color={tone === 'danger' ? 'error.main' : undefined}>{title}</Typography>
+  );
   return (
-    <Card sx={{ mb: 3 }}>
-      <CardContent>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-          {icon}
-          <Typography variant="subtitle1" fontWeight={600}>{title}</Typography>
+    <Card sx={{ mb: 2, ...(tone === 'danger' ? { border: '1px solid', borderColor: 'error.dark' } : {}) }}>
+      <CardContent sx={{ '&:last-child': { pb: open ? 2 : 1.5 }, pb: open ? 2 : 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: open ? 2 : 0 }}>
+          {collapsible ? (
+            <Box component="button" type="button" onClick={toggle} aria-expanded={open}
+              sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1, minWidth: 0, p: 0, border: 0, bgcolor: 'transparent',
+                color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
+              {icon}
+              {heading}
+              <Box sx={{ flex: 1 }} />
+              <ExpandMore sx={{ transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none', color: 'text.secondary',
+                '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
+            </Box>
+          ) : (
+            <>{icon}{heading}<Box sx={{ flex: 1 }} /></>
+          )}
+          {help && <HelpTip title={title} sx={{ order: collapsible ? -1 : 0 }}>{help}</HelpTip>}
+          {action}
         </Box>
-        {children}
+        {collapsible ? <Collapse in={open} unmountOnExit>{children}</Collapse> : children}
       </CardContent>
     </Card>
   );
@@ -325,10 +362,10 @@ function TelegramConnectSection({ user, onUserRefresh }) {
             </Typography>
           )}
         </Alert>
-        <Typography variant="body2" color="text.secondary" mb={2}>
-          Groups you add via @telegizer_bot are automatically linked to your account.
-          Custom bots can be connected directly in the Telegram app.
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+          <Typography variant="caption" color="text.secondary">Groups and bots</Typography>
+          <HelpTip kind="info" title="Telegram groups">Groups you add with @telegizer_bot are linked to your account automatically. Custom bots are connected in the Telegram app.</HelpTip>
+        </Box>
         <Button
           variant="outlined"
           color="error"
@@ -384,19 +421,26 @@ function TelegramConnectSection({ user, onUserRefresh }) {
 
 // ── Linked Telegram Accounts ───────────────────────────────────────────────────
 // The ways this account can sign in, at the top of Sign-in & connections.
-function SignInMethods({ user }) {
+// discord: 'connected' | 'missing' | null (unknown: not shown)
+export function SignInMethods({ user, discord = null }) {
   const methods = [
     { label: 'Email & password', on: !!user.email && ['email', 'both'].includes(user.auth_provider) },
     { label: 'Google', on: user.auth_provider === 'google' },
     { label: 'Telegram', on: !!user.telegram_connected || !!user.telegram_user_id },
-    { label: 'Discord', on: user.auth_provider === 'discord' },
   ].filter((m) => m.on);
-  if (!methods.length) return null;
+  const discordOn = discord === 'connected' || user.auth_provider === 'discord';
+  if (!methods.length && !discord) return null;
   return (
     <Box sx={{ mb: 2.5 }}>
-      <Typography variant="caption" color="text.secondary" component="div" mb={0.5}>You can sign in with</Typography>
+      <Typography variant="caption" color="text.secondary" component="div" mb={0.5}>Connected</Typography>
       <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
         {methods.map((m) => <Chip key={m.label} size="small" icon={<CheckCircle />} label={m.label} variant="outlined" color="success" />)}
+        {(discord || discordOn) && (
+          discordOn
+            ? <Chip data-state="discord-connected" size="small" icon={<CheckCircle />} label="Discord" variant="outlined" color="success" />
+            : <Chip data-state="discord-missing" size="small" icon={<Cancel />} label="Discord not connected" variant="outlined"
+                component="a" href="#discord" clickable />
+        )}
       </Box>
     </Box>
   );
@@ -473,9 +517,10 @@ function LinkedTelegramAccountsSection({ connected = true }) {
 
   return (
     <Box sx={{ mt: 2 }}>
-      <Typography variant="body2" color="text.secondary" mb={1}>
-        All your Telegram accounts, and the groups each one added. Every group shows up in one dashboard.
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+        <Typography variant="subtitle2" fontWeight={600}>Your Telegram accounts</Typography>
+        <HelpTip kind="info" title="Telegram accounts">Every Telegram account you linked and the groups each one added. All groups show up in one dashboard.</HelpTip>
+      </Box>
 
       {accounts.length > 0 && (
         <List dense disablePadding sx={{ mb: 2 }}>
@@ -748,7 +793,8 @@ function TeamSection() {
 
   if (loading) {
     return (
-      <Section title="Team members" icon={<Group color="primary" />}>
+      <Section id="team" title="Team members" icon={<Group color="primary" />} collapsible
+        help="Create a team to invite collaborators. Team members share access to your groups and settings.">
         <LinearProgress />
       </Section>
     );
@@ -760,10 +806,8 @@ function TeamSection() {
 
   if (!team) {
     return (
-      <Section title="Team members" icon={<Group color="primary" />}>
-        <Typography variant="body2" color="text.secondary" mb={2}>
-          Create a team to invite collaborators to your workspace. Team members share access to your groups and settings.
-        </Typography>
+      <Section id="team" title="Team members" icon={<Group color="primary" />} collapsible
+        help="Create a team to invite collaborators. Team members share access to your groups and settings.">
         <Alert severity="info" sx={{ mb: 2 }}>
           Team collaboration requires a <strong>Pro</strong> plan. Free users can create a team and invite up to 1 member.
         </Alert>
@@ -791,7 +835,8 @@ function TeamSection() {
   }
 
   return (
-    <Section title={`Team — ${team.name}`} icon={<Group color="primary" />}>
+    <Section id="team" title={`Team — ${team.name}`} icon={<Group color="primary" />} collapsible
+      help="Team members share access to your groups and settings.">
       {/* Members list */}
       <List dense disablePadding sx={{ mb: 2 }}>
         {(team.members || []).map(m => (
@@ -913,6 +958,15 @@ export default function Settings() {
   const [exportingData, setExportingData] = useState(false);
 
   const [refStats, setRefStats] = useState(null);
+  // Discord: connected when the Guildizer API knows this login; 'missing' only on a clear 401.
+  const [discordState, setDiscordState] = useState(null);
+  useEffect(() => {
+    let live = true;
+    guildizerApi.get('/auth/me')
+      .then(() => { if (live) setDiscordState('connected'); })
+      .catch((e) => { if (live && e?.response?.status === 401) setDiscordState('missing'); });
+    return () => { live = false; };
+  }, []);
 
   const fetchUser = useCallback(async () => {
     try {
@@ -1042,7 +1096,7 @@ export default function Settings() {
       <Box sx={{ maxWidth: 700, mx: 'auto', p: { xs: 2, md: 3 } }}>
 
         {/* Profile */}
-        <Section title="Profile" icon={<Person color="primary" />}>
+        <Section id="profile" title="Profile" icon={<Person color="primary" />} collapsible defaultOpen>
           <Stack spacing={1.5}>
             <Box>
               <Typography variant="caption" color="text.secondary">Full name</Typography>
@@ -1100,10 +1154,8 @@ export default function Settings() {
         </Section>
 
         {/* Invite Friends */}
-        <Section title="Invite Friends — Earn Free Pro" icon={<CardGiftcard color="primary" />}>
-          <Typography variant="body2" color="text.secondary" mb={2}>
-            Share your link. When friends sign up and activate, you earn free Pro time automatically.
-          </Typography>
+        <Section id="invite" title="Invite friends, earn Pro" icon={<CardGiftcard color="primary" />} collapsible
+          help="Share your link. When friends sign up and activate, you get free Pro time automatically.">
           <ReferralLinks refCode={refCode} botUsername={botUsername} primary="telegram" sx={{ mb: 2 }} />
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             <Button
@@ -1118,7 +1170,7 @@ export default function Settings() {
         </Section>
 
         {/* Current Plan */}
-        <Section title="Current plan" icon={<Schedule color="primary" />}>
+        <Section id="plan" title="Current plan" icon={<Schedule color="primary" />} collapsible defaultOpen>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
             <Chip label={tier.toUpperCase()} color={tierColor} size="medium" />
             {expires && (
@@ -1147,7 +1199,7 @@ export default function Settings() {
 
         {/* Change Password — hidden for Telegram-only users who have no password yet */}
         {user.email ? (
-          <Section title="Change password" icon={<Lock color="primary" />}>
+          <Section id="password" title="Change password" icon={<Lock color="primary" />} collapsible>
             <Stack spacing={2}>
               <TextField
                 fullWidth type="password" label="Current password"
@@ -1187,8 +1239,8 @@ export default function Settings() {
         )}
 
         {/* Connections: one place for both platforms (one account, both bots) */}
-        <Section title="Sign-in & connections" icon={<LinkIcon color="primary" />}>
-          <SignInMethods user={user} />
+        <Section id="connections" title="Sign-in & connections" icon={<LinkIcon color="primary" />} collapsible defaultOpen>
+          <SignInMethods user={user} discord={discordState} />
           <Box id="telegram">
             <Typography variant="subtitle2" fontWeight={600} mb={1}>Telegram</Typography>
             <TelegramConnectSection user={user} onUserRefresh={fetchUser} />
@@ -1205,16 +1257,14 @@ export default function Settings() {
 
         {/* Two-Factor Authentication — requires email/password */}
         {user.email && (
-          <Section title="Two-Factor Authentication" icon={<Security color="primary" />}>
+          <Section id="2fa" title="Two-Factor Authentication" icon={<Security color="primary" />} collapsible>
             <TwoFactorSection user={user} onUserRefresh={fetchUser} />
           </Section>
         )}
 
         {/* Default Timezone */}
-        <Section title="Default timezone" icon={<Schedule color="primary" />}>
-          <Typography variant="body2" color="text.secondary" mb={2}>
-            Used as a default when creating scheduled messages.
-          </Typography>
+        <Section id="timezone" title="Default timezone" icon={<Schedule color="primary" />} collapsible
+          help="Used as the default when you create scheduled messages.">
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
             <Box sx={{ flexGrow: 1, minWidth: { xs: 0, sm: 200 } }}>
               <TimezoneSelect value={timezone} onChange={setTimezone} />
@@ -1226,7 +1276,7 @@ export default function Settings() {
         </Section>
 
         {/* Google Calendar */}
-        <Section title="Google Calendar" icon={<CalendarMonth color="primary" />}>
+        <Section id="calendar" title="Google Calendar" icon={<CalendarMonth color="primary" />} collapsible>
           <GoogleCalendarSection />
         </Section>
 
@@ -1234,43 +1284,28 @@ export default function Settings() {
         <TeamSection />
 
         {/* Data Privacy */}
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <Typography variant="subtitle1" fontWeight={600} mb={1}>Data & privacy</Typography>
-            <Typography variant="body2" color="text.secondary" mb={2}>
-              Download a copy of all your data stored on Telegizer (GDPR Art. 20).
-              You will receive an email with your data within 24 hours.
-            </Typography>
-            <Button
-              variant="outlined"
-              startIcon={exportingData ? <CircularProgress size={16} /> : null}
-              onClick={handleExportData}
-              disabled={exportingData}
-            >
-              {exportingData ? 'Requesting…' : 'Download my data'}
-            </Button>
-          </CardContent>
-        </Card>
+        <Section id="privacy" title="Data & privacy" icon={<MailOutline color="primary" />} collapsible
+          help="Download a copy of all your data stored on Telegizer (GDPR Art. 20). The file is emailed to you within 24 hours.">
+          <Button
+            variant="outlined"
+            startIcon={exportingData ? <CircularProgress size={16} /> : null}
+            onClick={handleExportData}
+            disabled={exportingData}
+          >
+            {exportingData ? 'Requesting…' : 'Download my data'}
+          </Button>
+        </Section>
 
         {/* Danger Zone */}
-        <Card sx={{ mb: 3, border: '1px solid', borderColor: 'error.dark' }}>
-          <CardContent>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-              <DeleteForever color="error" />
-              <Typography variant="subtitle1" fontWeight={600} color="error.main">Danger zone</Typography>
-            </Box>
-            <Alert severity="error" sx={{ mb: 2 }}>
-              Deleting your account permanently removes all bots, groups, members, and settings.
-              This action cannot be undone.
-            </Alert>
-            <Button
-              variant="outlined" color="error" startIcon={<DeleteForever />}
-              onClick={() => setDeleteOpen(true)}
-            >
-              Delete my account
-            </Button>
-          </CardContent>
-        </Card>
+        <Section id="danger" title="Danger zone" tone="danger" icon={<DeleteForever color="error" />} collapsible
+          help="Deleting your account permanently removes all bots, groups, members and settings. This cannot be undone.">
+          <Button
+            variant="outlined" color="error" startIcon={<DeleteForever />}
+            onClick={() => setDeleteOpen(true)}
+          >
+            Delete my account
+          </Button>
+        </Section>
 
       </Box>
 

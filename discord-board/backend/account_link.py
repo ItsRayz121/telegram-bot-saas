@@ -50,6 +50,12 @@ ACCOUNT_HEADER = "X-Guildizer-Account"
 REFRESH_AFTER = timedelta(hours=12)
 _TTL, _FAIL_TTL = 60.0, 5.0
 _cache: dict[str, tuple[float, int | None]] = {}
+# Last verified Telegizer user per token. When Telegizer is slow or down (network error,
+# 5xx) that answer keeps counting for this long, so a blip doesn't sign a linked Discord
+# account out ("Connect your Discord" with Discord connected). A 401 (logged out) is
+# never covered by it.
+_STALE_OK = 6 * 3600.0
+_good: dict[str, tuple[float, int]] = {}
 
 
 def enabled() -> bool:
@@ -80,12 +86,22 @@ def telegizer_user_id() -> int | None:
         if resp.status_code == 200:
             raw = ((resp.json() or {}).get("user") or {}).get("id")
             uid = int(raw) if raw is not None else None
+            if uid is not None:
+                _good[key] = (now, uid)
         else:
             ttl = _FAIL_TTL
+            if resp.status_code >= 500:
+                uid = _recent_good(key, now)
     except (requests.RequestException, ValueError, TypeError):
         ttl = _FAIL_TTL
+        uid = _recent_good(key, now)
     _cache[key] = (now + ttl, uid)
     return uid
+
+
+def _recent_good(key: str, now: float) -> int | None:
+    hit = _good.get(key)
+    return hit[1] if hit and now - hit[0] < _STALE_OK else None
 
 
 _signin_flag: list = [0.0, True]

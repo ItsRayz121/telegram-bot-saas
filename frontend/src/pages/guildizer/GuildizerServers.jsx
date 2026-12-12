@@ -13,6 +13,7 @@ import {
   ExpandMore, ExpandLess, Groups, ArrowBack, Shield, Lock, Search, Close,
   Delete, Code,
 } from '@mui/icons-material';
+import HelpTip from '../../components/HelpTip';
 import guildizerApi, {
   guildizerLoginUrl, guildizerNotifications, guildListCache, linkAfterConnect,
 } from '../../services/guildizerApi';
@@ -189,13 +190,11 @@ export default function GuildizerServers() {
         <AnnouncementBanner api={guildizerNotifications} />
       </Box>
       {/* Page header */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
         <Forum color="primary" />
         <Typography variant="h5" fontWeight={600}>Discord</Typography>
+        <HelpTip title="Discord">Manage your Discord servers with Guildizer: moderation, leveling, campaigns and more.</HelpTip>
       </Box>
-      <Typography variant="body2" color="text.secondary" mb={3}>
-        Manage your Discord servers with Guildizer — moderation, leveling, campaigns and more.
-      </Typography>
 
       {error && <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
 
@@ -289,7 +288,7 @@ function ConnectBanner({ onConnect }) {
         boxShadow: '0 4px 24px rgba(0,0,0,0.4)',
       }}
     >
-      <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', py: 2 }}>
+      <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1.5, '&:last-child': { pb: 1.5 } }}>
         <Avatar
           sx={{
             width: 42, height: 42, flexShrink: 0,
@@ -299,14 +298,15 @@ function ConnectBanner({ onConnect }) {
         >
           <Forum fontSize="small" />
         </Avatar>
-        <Box sx={{ flexGrow: 1, minWidth: 200 }}>
-          <Typography variant="subtitle1" fontWeight={600} letterSpacing="-0.01em">Connect your Discord</Typography>
-          <Typography variant="body2" color="text.secondary">
-            Authorize Discord to see and manage the servers you run. We request <b>identify</b> and <b>guilds</b> only.
-          </Typography>
+        <Box sx={{ flexGrow: 1, minWidth: 0, display: 'flex', alignItems: 'center' }}>
+          <Typography variant="subtitle1" fontWeight={600} letterSpacing="-0.01em" noWrap>Connect Discord</Typography>
+          <HelpTip title="Connect Discord">
+            Lets Guildizer see the servers you run. We ask Discord for your name (identify) and server list (guilds) only.
+            Once connected, it stays connected on this Telegizer account everywhere you sign in.
+          </HelpTip>
         </Box>
-        <Button variant="contained" startIcon={<Forum />} onClick={onConnect} sx={{ flexShrink: 0 }}>
-          Continue with Discord
+        <Button variant="contained" onClick={onConnect} sx={{ flexShrink: 0, bgcolor: '#5865f2', '&:hover': { bgcolor: '#4752c4' } }}>
+          Connect
         </Button>
       </CardContent>
     </Card>
