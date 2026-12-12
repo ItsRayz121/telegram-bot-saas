@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 import discord
 
 import discord_api
+import moderation_runtime
 import protection
 import role_policy
 import team_direct
@@ -209,6 +210,8 @@ def _mark_applied(db, row_id: int, guild_id: int, name: str = "", note: str = ""
     row = db.get(SharedBan, row_id)
     if row is None:
         return
+    # A temporary ban here would otherwise end on time and lift the shared ban everywhere.
+    moderation_runtime.cancel_unban(db, guild_id, row.user_id)
     if str(guild_id) not in (row.applied_guilds or []):
         row.applied_guilds = [*(row.applied_guilds or []), str(guild_id)]
     protection.log_event(db, guild_id, "shared_ban", "ban", user_id=row.user_id,

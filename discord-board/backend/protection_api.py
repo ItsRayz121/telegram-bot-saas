@@ -1142,6 +1142,7 @@ def moderation_action(guild_id: int):
             appeals.before_ban_rest(g.db, guild, user_id, reason if body.get("reason") else "")
             discord_api.ban_member(guild_id, user_id, reason, token=token)
             member_presence.mark(g.db, guild_id, user_id, "banned")
+            moderation_runtime.cancel_unban(g.db, guild_id, user_id)
         elif action == "tempban":
             discord_api.ban_member(guild_id, user_id, reason, token=token)
             member_presence.mark(g.db, guild_id, user_id, "banned")

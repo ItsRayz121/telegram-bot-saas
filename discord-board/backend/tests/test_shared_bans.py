@@ -129,6 +129,32 @@ def test_staff_of_another_server_is_never_banned_there(rest):
     assert sb._db(lambda db: [e.action for e in db.query(ProtectionEvent).filter_by(guild_id=B)]) == ["skipped_staff"]
 
 
+def _timers():
+    from models import ScheduledModAction
+    return sb._db(lambda db: {(r.guild_id, r.user_id) for r in db.query(ScheduledModAction).filter_by(done=False)})
+
+
+def test_an_old_temporary_ban_cannot_end_a_shared_ban(rest):
+    """Banned for a week in B, then for good in A: B's timer used to lift it in every server."""
+    import moderation_runtime as mr
+    sb._db(lambda db: mr.schedule_unban(db, B, 11, "x", 3600, "tempban"))
+    sb._db(lambda db: mr.schedule_unban(db, B, 12, "someone else", 3600, "tempban"))
+    ban(A, 11)
+    assert _timers() == {(B, 12)}
+
+
+def test_unban_and_a_new_temporary_ban_drop_the_old_timer(app, rest, monkeypatch):
+    import bot_core
+    import moderation_runtime as mr
+    monkeypatch.setattr(bot_core, "serves", lambda client, gid: True)
+    sb._db(lambda db: mr.schedule_unban(db, OFF, 13, "x", 3600, "first"))
+    sb._db(lambda db: mr.schedule_unban(db, OFF, 13, "x", 7200, "second"))
+    from models import ScheduledModAction
+    assert sb._db(lambda db: [r.reason for r in db.query(ScheduledModAction).filter_by(done=False)]) == ["second"]
+    asyncio.run(bot_core.CoreMixin.on_member_unban(NS(), NS(id=OFF), U(13)))
+    assert _timers() == set()
+
+
 def test_unban_lifts_everywhere(rest):
     ban(A, 9)
     rest.calls.clear()

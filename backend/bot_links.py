@@ -115,6 +115,35 @@ def custom_bot_labels_for_tgids(tgids) -> dict:
         return {}
 
 
+def custom_pages(tgs) -> dict:
+    """``{telegram_group_id: {bot_id, group_id, bot_username}}`` for TelegramGroup rows run by
+    one of their owner's custom bots: the ids of the group's page at /bot/<bot_id>/group/<group_id>.
+
+    Such a group has a row in both systems, but the running bot (bot_manager.BotInstance) reads
+    and writes only the legacy ``Group`` row. The /groups/<chat> page edits the TelegramGroup
+    row, so the dashboard must send people to the bot's page instead."""
+    tgs = {str(t.telegram_group_id): t for t in tgs
+           if (t.linked_via_bot_type or "official") == "custom" and t.owner_user_id}
+    if not tgs:
+        return {}
+    from .models import db, Bot, CustomBot, Group
+    ids = {t.linked_bot_id for t in tgs.values() if t.linked_bot_id}
+    linked = {c.id: (c.bot_username or "").lstrip("@").lower()
+              for c in CustomBot.query.filter(CustomBot.id.in_(ids)).all()} if ids else {}
+    best = {}
+    for g, b in (db.session.query(Group, Bot).join(Bot, Bot.id == Group.bot_id)
+                 .filter(Group.telegram_group_id.in_(list(tgs))).order_by(Group.id).all()):
+        t = tgs[g.telegram_group_id]
+        if b.user_id != t.owner_user_id:
+            continue
+        name = (b.bot_username or "").lstrip("@")
+        # Several of the owner's bots may know the group: the linked one first, then a running one.
+        rank = (bool(name) and name.lower() == linked.get(t.linked_bot_id), bool(b.is_active))
+        if g.telegram_group_id not in best or rank > best[g.telegram_group_id][0]:
+            best[g.telegram_group_id] = (rank, {"bot_id": b.id, "group_id": g.id, "bot_username": name or None})
+    return {chat: page for chat, (_, page) in best.items()}
+
+
 def reconcile_custom_bots(db) -> dict:
     """Self-healing reconciliation so EVERY custom bot + its groups are fully
     visible, linked, activated and attributed in admin with zero manual steps.

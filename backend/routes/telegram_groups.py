@@ -90,12 +90,19 @@ def list_groups():
     # Groups shared with this user via per-group team access (rights set by role).
     from ..group_access import shared_groups_for_user
     _owned_ids = {g.telegram_group_id for g in groups}
+    _rows = list(groups)
     for _sg, _role in shared_groups_for_user(user.id):
         if _sg.telegram_group_id in _owned_ids:
             continue
+        _rows.append(_sg)
         _d = _sg.to_dict()
         _d["access_role"] = _role
         groups_data.append(_d)
+
+    from ..bot_links import custom_pages
+    _pages = custom_pages(_rows)
+    for _d in groups_data:
+        _d["custom_page"] = _pages.get(_d["telegram_group_id"])
 
     # Also surface groups that were linked via the legacy bot_manager runner
     # (stored in the old Bot/Group tables, never migrated to TelegramGroup).
@@ -349,8 +356,9 @@ def get_group(group_id):
     if not tg:
         return jsonify({"error": "Group not found"}), 404
 
+    from ..bot_links import custom_pages
     from ..group_access import role_for_ui
-    return jsonify({"group": tg.to_dict(),
+    return jsonify({"group": {**tg.to_dict(), "custom_page": custom_pages([tg]).get(tg.telegram_group_id)},
                     "access_role": role_for_ui(user.id, tg.telegram_group_id, tg.owner_user_id)})
 
 

@@ -149,6 +149,7 @@ def review_report(db, guild_id: int, report_id: int, status: str, reviewer_id: i
 # --- scheduled actions (tempban expiry) --------------------------------------------
 def schedule_unban(db, guild_id: int, user_id: int, username: str | None,
                    seconds: int, reason: str | None) -> ScheduledModAction:
+    cancel_unban(db, guild_id, user_id)
     row = ScheduledModAction(
         guild_id=guild_id, user_id=user_id, username=(username or "")[:120] or None,
         action="unban", reason=(reason or "")[:300] or None,
@@ -156,6 +157,14 @@ def schedule_unban(db, guild_id: int, user_id: int, username: str | None,
     )
     db.add(row)
     return row
+
+
+def cancel_unban(db, guild_id: int, user_id: int) -> None:
+    """Drop the timer of an earlier temporary ban: the person was unbanned, or is now banned
+    for good. A timer left running would end a later, permanent ban."""
+    (db.query(ScheduledModAction)
+     .filter_by(guild_id=guild_id, user_id=user_id, action="unban", done=False)
+     .update({"done": True}, synchronize_session=False))
 
 
 def due_actions(db, limit: int = 25):

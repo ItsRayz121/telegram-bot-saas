@@ -5205,6 +5205,23 @@ git push origin main
 ### Tests
 - `backend/tests/test_command_messages.py`.
 
+## 2026-12-11 — Old temporary-ban timers, and the right page for custom-bot groups
+
+**What changed**
+- Discord: the timer of a temporary ban is dropped when the person is unbanned, banned for good from
+  the dashboard, or banned through the shared ban list. Before, that timer could end a later permanent
+  ban, and lift a shared ban in every server.
+- Website: a Telegram group run by a custom bot now opens that bot's own page from My Groups. The
+  official page saved settings the custom bot never reads. The old page still works by direct link
+  and shows a notice with a button to the right one.
+
+**Kill switch:** none. `SHARED_BANS_ENABLED=0` still stops shared bans completely.
+
+**To undo:** `git revert <this commit>` and push.
+
+**What a revert does not undo:** timers that were already dropped stay dropped, so those people stay
+banned until someone unbans them. No settings were moved or deleted.
+
 ## Template — copy this for the next change
 
 ```markdown

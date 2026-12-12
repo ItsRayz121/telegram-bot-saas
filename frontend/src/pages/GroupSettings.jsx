@@ -72,6 +72,7 @@ import SocialAlerts from '../components/SocialAlerts';
 import Giveaways from '../components/Giveaways';
 import Suggestions from '../components/Suggestions';
 import Birthdays from '../components/Birthdays';
+import CustomBotPageNotice from '../components/CustomBotPageNotice';
 import { FlowSteps } from '../components/FlowEmptyState';
 import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
@@ -1230,6 +1231,7 @@ function GroupSettingsInner() {
           </Tabs>
         )}
       </AppBar>
+      <CustomBotPageNotice group={groupData} />
       {isViewer && (
         <Alert severity="info" sx={{ borderRadius: 0 }}>
           You have <strong>view-only</strong> access to this group. You can look at everything, but changes are turned off.

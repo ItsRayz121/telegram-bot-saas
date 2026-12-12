@@ -2041,9 +2041,10 @@ class CoreMixin:
         if not serves(self, guild.id):
             return
         try:
+            await asyncio.to_thread(shared_bans._db, moderation_runtime.cancel_unban, guild.id, user.id)
             await shared_bans.on_unban(guild, user)
         except Exception:  # noqa: BLE001
-            log.exception("lifting a shared ban failed for guild %s", guild.id)
+            log.exception("unban handling failed for guild %s", guild.id)
 
     async def on_member_remove(self, member: discord.Member) -> None:
         if not serves(self, member.guild.id):

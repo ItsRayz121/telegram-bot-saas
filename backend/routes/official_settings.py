@@ -48,7 +48,9 @@ def _get_official_group(user, group_id):
 
 
 def _group_to_dict(tg):
+    from ..bot_links import custom_pages
     return {
+        "custom_page": custom_pages([tg]).get(tg.telegram_group_id),
         "id": tg.id,
         "group_name": tg.title,
         "title": tg.title,

@@ -601,3 +601,25 @@ test('live counters, Discord: add, fix, remove', async ({ page }) => {
   await expect(page.getByText('Members: 1,204', { exact: true })).toBeHidden();
   await noSideScroll(page);
 });
+
+// ── A group run by a custom bot opens the page that bot reads ───────────────────────────────
+
+test('custom-bot group: the list opens the bot page, the official page points there', async ({ page }) => {
+  await setupTelegram(page, { automod: {} });
+  const custom_page = { bot_id: 3, group_id: 7, bot_username: 'my_community_guard_bot' };
+  const group = { id: 41, telegram_group_id: TG, title: 'My Crypto Community', group_name: 'My Crypto Community', username: 'mcc', bot_status: 'active',
+    linked_via_bot_type: 'custom', linked_bot_id: 5, linked_bot_username: 'my_community_guard_bot', member_count: 1200, access_role: 'owner', custom_page };
+  await page.route('**/api/telegram-groups', (r) => json(r, { groups: [group] }));
+  await page.route(`**/api/official-groups/${TG}/settings`, (r) => json(r, { settings: { automod: {} }, group, owner_plan: 'pro', access_role: 'owner' }));
+  await page.goto(`/groups/${TG}`);
+  const notice = page.getByRole('alert').filter({ hasText: '@my_community_guard_bot runs this group' });
+  await expect(notice).toBeVisible({ timeout: 20000 });
+  await noSideScroll(page);
+  await shot(page, 'custom-bot-notice');
+  await notice.getByRole('link', { name: 'Open its page' }).click();
+  await expect(page).toHaveURL(/\/bot\/3\/group\/7$/);
+  await expect(notice).toHaveCount(0);
+  await page.goto('/groups');
+  await page.locator('.MuiCard-root', { hasText: 'My Crypto Community' }).getByRole('button', { name: 'Settings', exact: true }).click({ timeout: 20000 });
+  await expect(page).toHaveURL(/\/bot\/3\/group\/7/);
+});

@@ -16,6 +16,7 @@ import {
 import { toast } from 'react-toastify';
 import { telegramGroups, bots as botsApi, settings as settingsApi } from '../services/api';
 import { track } from '../services/analytics';
+import { groupPagePath } from '../components/CustomBotPageNotice';
 import TopNav from '../components/TopNav';
 import GroupTeamDialog from '../components/GroupTeamDialog';
 import JoinGroupCodeDialog from '../components/JoinGroupCodeDialog';
@@ -469,15 +470,8 @@ export default function MyGroups() {
               const liveLoading = ps?.loading;
               const isCustomBot = !!(g.linked_bot_id || g.linked_via_bot_type === 'custom');
 
-              // Legacy custom bot groups must route to /bot/:botId/group/:groupId so
-              // GroupSettings receives the correct bot context and calls the right API.
-              // Official groups use /groups/:telegramGroupId (no botId needed).
-              const manageRoute = (g.source === 'legacy' && g.legacy_bot_id && g.id)
-                ? `/bot/${g.legacy_bot_id}/group/${g.id}`
-                : `/groups/${gid}`;
-              const analyticsRoute = (g.source === 'legacy' && g.legacy_bot_id && g.id)
-                ? `/bot/${g.legacy_bot_id}/group/${g.id}/analytics`
-                : `/groups/${gid}/analytics`;
+              const manageRoute = groupPagePath(g);
+              const analyticsRoute = `${manageRoute}/analytics`;
 
               return (
                 <Grid item xs={12} sm={6} lg={groups.length > 2 ? 4 : 6} key={gid}>

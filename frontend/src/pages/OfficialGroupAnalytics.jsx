@@ -17,6 +17,7 @@ import {
 } from '../utils/rechartsMotion';
 import { analytics as analyticsApi, telegramGroups, auth } from '../services/api';
 import TopNav from '../components/TopNav';
+import CustomBotPageNotice from '../components/CustomBotPageNotice';
 import DailyBars from '../components/charts/DailyBars';
 
 const EVENT_LABELS = {
@@ -172,6 +173,7 @@ export default function OfficialGroupAnalytics() {
         }
       />
 
+      <CustomBotPageNotice group={group} suffix="/analytics" />
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 10 }}>
           <CircularProgress />
