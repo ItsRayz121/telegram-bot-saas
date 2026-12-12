@@ -1109,7 +1109,7 @@ class SocialAlert(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     guild_id = Column(BigInteger, nullable=False, index=True)
     created_by = Column(BigInteger)
-    kind = Column(String(16), nullable=False)              # youtube | rss | x | twitch
+    kind = Column(String(16), nullable=False)              # youtube | rss | x
     source_key = Column(String(500), nullable=False)       # channel id, feed URL, handle or login
     name = Column(String(120), nullable=False)
     channel_id = Column(BigInteger, nullable=False)

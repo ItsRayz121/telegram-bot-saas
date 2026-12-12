@@ -300,9 +300,6 @@ _DEFAULTS: dict = {
     # other groups that switched it on, and the other way round.
     "shared_bans": {"enabled": False},
 
-    # ── Known spammers (cas.py) ───────────────────────────────────────────────
-    "cas": {"enabled": False, "action": "ban"},   # ban | log
-
     # ── Edited-message log (edit_log.py) ──────────────────────────────────────
     "edit_log": {"enabled": False},
 

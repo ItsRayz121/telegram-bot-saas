@@ -1,5 +1,5 @@
 """Social alerts: the bot posts in a group when a YouTube channel, RSS feed, X account or
-Twitch channel has something new. Works for official and custom bots (group_ref).
+X account has something new. Works for official and custom bots (group_ref).
 
 social_feeds.py reads the sources and holds the rules it shares with the Discord board;
 this file stores alerts and posts to Telegram. run_due() is called by the scheduler loop.
@@ -34,9 +34,9 @@ def limit_for(owner_id):
 
 
 def x_key(owner_id):
-    """Only the owner's own key: alerts never spend the platform's X credits."""
-    from .twitter_verify import _owner_key
-    return _owner_key(owner_id)
+    """The owner's own twitterapi.io key when they added one, otherwise the platform's."""
+    from .twitter_verify import _key
+    return _key(owner_id)
 
 
 def _rows(ref):

@@ -138,9 +138,6 @@ async def on_request(app, bot, bot_key, request) -> None:
             question, answer, choices = challenge(cfg["method"])
             row_id = _store(chat_id, bot_key, user, answer, cfg["timeout_minutes"])
 
-        from . import cas
-        if not refuse and cas.is_on(settings) and await asyncio.to_thread(cas.is_listed, user.id):
-            refuse = "known spammer on CAS"
         if refuse:
             if refuse == "no username":
                 await _tell(bot, request.user_chat_id, f"{title} only accepts people with a Telegram username. "

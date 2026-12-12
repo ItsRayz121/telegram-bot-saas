@@ -1,5 +1,5 @@
-"""Social alerts: the bot posts in a channel when a YouTube channel, RSS feed, X account or
-Twitch channel has something new. Works for the official bot and custom bots: messages go
+"""Social alerts: the bot posts in a channel when a YouTube channel, RSS feed or X
+account has something new. Works for the official bot and custom bots: messages go
 out over REST with the token of the bot that serves the server.
 
 social_feeds.py reads the sources and holds the rules shared with the Telegram board (a
@@ -36,9 +36,9 @@ class AlertError(Exception):
 
 
 def x_key(guild) -> str:
-    """Only the owner's own key: alerts never spend the platform's X credits."""
-    from twitter_verify import _owner_key
-    return _owner_key(guild.owner_id) if guild else ""
+    """The owner's own twitterapi.io key when they added one, otherwise the platform's."""
+    from twitter_verify import _key
+    return _key(guild.owner_id if guild else None)
 
 
 def _rows(db, guild_id):

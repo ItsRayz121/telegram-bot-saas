@@ -2297,10 +2297,8 @@ class BotInstance:
                     logger.warning(f"bot-join handling failed (group {group.id}): {exc}")
                 continue
 
-            from . import cas, shared_bans
-            _key = f"bot:{self.bot_id}"
-            if (await shared_bans.enforce_join(self.app_context, context.bot, _key, chat_id, new_user)
-                    or await cas.enforce_join(self.app_context, context.bot, _key, chat_id, new_user)):
+            from . import shared_bans
+            if await shared_bans.enforce_join(self.app_context, context.bot, f"bot:{self.bot_id}", chat_id, new_user):
                 continue
 
             with self.app_context.app_context():

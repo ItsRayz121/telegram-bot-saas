@@ -56,7 +56,6 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `EDIT_MODERATION_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (Discord Bot worker), set per service.** AutoMod stops checking edited messages. New messages are still checked. |
 | `SHARED_BANS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Bans stay in their own group; joins aren't checked against the shared list. People already banned stay banned. |
 | `JOIN_REQUESTS_ENABLED` | `0` | **Telegizer.** The bot stops answering join requests; they wait for an admin in Telegram. |
-| `CAS_ENABLED` | `0` | **Telegizer.** Joining members are no longer checked against the CAS spammer list. |
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
 | `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
 | `SOCIAL_ALERTS_ENABLED` | `0` | **Guildizer + Telegizer.** Social alerts stop checking and posting. Alerts are kept. |
@@ -4955,7 +4954,7 @@ git push origin main
   retry cap, raid lockdown, DM failure, kill switch.
 - Not tested against live Telegram.
 
-## Known-spammer check with CAS (Telegram)
+## Known-spammer check with CAS (Telegram) — removed 2026-12-12, see below
 **Date:** 2026-12-11 · **Risk:** low · **Touches:** bot hot path (joins)
 **Commit:** `git log --oneline --grep="known-spammer check"`
 
@@ -5064,8 +5063,7 @@ git push origin main
 - Alerts run in the Telegram web service's scheduler and in the Discord Bot (worker). Addresses typed by owners are only
   fetched when they are public, on every redirect.
 - After 5 failures in a row (about 17 hours) an alert is paused and the owner is told once.
-- X alerts use the owner's own twitterapi.io key and never the platform's. Twitch is hidden until `TWITCH_CLIENT_ID` and
-  `TWITCH_CLIENT_SECRET` are set on both services (and on the Discord web API, which shows the option).
+- (Changed 2026-12-12: X alerts now fall back to the platform key, and Twitch was removed. See that entry.)
 - New table `social_alerts` in both databases. Deleted with the owner's account on Telegram.
 - The cookie banner now sits under dialogs; on a phone it covered their buttons.
 
@@ -5221,6 +5219,25 @@ git push origin main
 
 **What a revert does not undo:** timers that were already dropped stay dropped, so those people stay
 banned until someone unbans them. No settings were moved or deleted.
+
+## 2026-12-12 — CAS and Twitch removed; X alerts may use the platform key
+
+**What changed**
+- The CAS known-spammer check is gone (Telegram): no request to cas.chat, no "Powered by CAS" link,
+  no dashboard card. It never ran, because no `CAS_API_KEY` was ever set.
+- Twitch alerts are gone (both platforms). They never ran either: no Twitch keys were set.
+- **Money:** X alerts use the owner's own twitterapi.io key when they added one, otherwise the
+  platform key (`TWITTERAPI_IO_KEY`). Each followed X account costs about 48 requests a day on it.
+  Free plans can have 1 active alert per group or server, Pro 10.
+
+**Kill switch:** `SOCIAL_ALERTS_ENABLED=0` on telegram-bot-saas and on the Discord worker stops all
+alert checks, so no more platform credits are spent. Nothing is deleted.
+
+**To undo:** `git revert <this commit>` and push. That brings back the CAS code (still off without a
+key), the Twitch code (still hidden without keys) and owner-key-only X alerts.
+
+**What a revert does not undo:** platform credits already spent on X alerts. After a revert, X alerts
+of owners without their own key stop at their next check and are paused after 5 failed tries.
 
 ## Template — copy this for the next change
 

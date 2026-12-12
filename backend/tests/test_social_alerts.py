@@ -172,12 +172,17 @@ def test_refused_post_is_tried_again_or_stops(env):
     assert not row.active and "no longer in this group" in row.last_error
 
 
-def test_x_alerts_use_the_owners_key_only(env, monkeypatch):
+def test_x_alerts_use_the_owners_key_else_the_platforms(env, monkeypatch):
     seen = []
-    monkeypatch.setattr(feeds, "resolve", lambda kind, text, x="": seen.append(x) or ("me", "@me"))
+    monkeypatch.setattr(feeds, "resolve", lambda kind, text, x="": seen.append(x) or (f"me{len(seen)}", "@me"))
     monkeypatch.setattr("backend.twitter_verify._platform_key", lambda: "PLATFORM")
     env.api("post", kind="x", source="@me")
-    assert seen == [""] and env.api("get").get_json()["has_x_key"] is False
+    assert seen == ["PLATFORM"] and env.api("get").get_json()["has_x_key"] is True
+    monkeypatch.setattr("backend.twitter_verify._owner_key", lambda owner: "OWN")
+    assert social_alerts.x_key(1) == "OWN"
+    monkeypatch.setattr("backend.twitter_verify._owner_key", lambda owner: "")
+    monkeypatch.setattr("backend.twitter_verify._platform_key", lambda: "")
+    assert env.api("get").get_json()["has_x_key"] is False
 
 
 def test_kill_switch_and_access(env, monkeypatch):
@@ -196,7 +201,7 @@ def test_test_message_edit_and_delete(env):
     assert env.api("put", f"/{aid}", template="x" * 900).get_json()["alert"]["template"] == "x" * 500
     assert env.api("put", f"/{aid}", topic_id="abc").status_code == 400
     assert env.api("delete", f"/{aid}").status_code == 200 and env.api("delete", f"/{aid}").status_code == 404
-    assert env.api("post", kind="twitch", source="a").status_code == 400    # no Twitch keys on this server
+    assert env.api("post", kind="twitch", source="a").status_code == 400    # not offered any more
 
 
 def test_scheduler_runs_it():

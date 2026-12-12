@@ -156,24 +156,6 @@ for (const [name, url, base] of [['official', `/groups/${TG}`, `/api/telegram-gr
   });
 }
 
-// ── Known spammers (CAS) ─────────────────────────────────────────────────────────────────
-
-test('known spammers: shown only when the server has a CAS key, saved with the page', async ({ page }) => {
-  const state = await setupTelegram(page, { automod: {} });
-  await page.goto(`/groups/${TG}`);
-  await expect(page.getByRole('button', { name: /^Shared ban list/ })).toBeVisible({ timeout: 20000 });
-  await expect(page.getByRole('button', { name: /^Known spammers/ })).toHaveCount(0);
-  await page.route(`**/api/telegram-groups/${TG}/cas/status`, (r) => json(r, { available: true }));
-  await page.reload();
-  await page.getByRole('button', { name: /^Known spammers/ }).click({ timeout: 20000 });
-  await page.getByLabel('Check new members against the CAS list').check();
-  await expect(page.getByRole('link', { name: 'Powered by CAS' })).toHaveAttribute('href', 'https://cas.chat');
-  await noSideScroll(page);
-  await shot(page, 'cas');
-  await page.getByRole('button', { name: /^Save/ }).first().click();
-  await expect.poll(() => state.saved?.cas?.enabled).toBe(true);
-});
-
 // ── Message log ──────────────────────────────────────────────────────────────────────────
 
 test('discord message log: private channel button, what to log, saved', async ({ page }) => {
@@ -330,7 +312,7 @@ async function alertsFlow(page, base, { name, fill, sent, place }) {
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Follow').click();
     await page.getByRole('option', { name: 'X account' }).click();
-    await expect(dialog.getByRole('link', { name: 'Add it under Campaigns' })).toBeVisible();
+    await expect(dialog.getByRole('link', { name: 'under Campaigns' })).toBeVisible();        // only when there's no platform key either
     await expect(dialog.getByRole('button', { name: 'Add alert' })).toBeDisabled();
     await dialog.getByLabel('Follow').click();
     await page.getByRole('option', { name: 'YouTube channel' }).click();

@@ -108,24 +108,6 @@ def test_x_keeps_original_posts_only(monkeypatch):
         sf.fetch("x", "me", "")
 
 
-def test_twitch_renews_its_token_once(monkeypatch):
-    monkeypatch.setenv("TWITCH_CLIENT_ID", "c")
-    monkeypatch.setenv("TWITCH_CLIENT_SECRET", "s")
-    sf._twitch.update(token="stale", until=9e12)
-    logins = []
-
-    class R:
-        def __init__(self, code, body): self.status_code, self._b = code, body
-        def json(self): return self._b
-    monkeypatch.setattr(sf.requests, "post", lambda *a, **k: logins.append(1) or R(200, {"access_token": "new", "expires_in": 3600}))
-    monkeypatch.setattr(sf.requests, "get", lambda url, headers, **k: R(401, {}) if "stale" in headers["Authorization"]
-                        else R(200, {"data": [{"id": "1", "title": "Hi", "started_at": "2026-12-11T10:00:00Z"}]}))
-    assert sf.fetch("twitch", "me")[0].url == "https://www.twitch.tv/me"
-    assert logins == [1] and "twitch" in sf.available_kinds()
-    monkeypatch.delenv("TWITCH_CLIENT_ID")
-    assert "twitch" not in sf.available_kinds()
-
-
 def P(i, hours=1):
     return sf.Post(str(i), f"t{i}", f"https://e.example/{i}", NOW - timedelta(hours=hours))
 
@@ -135,7 +117,6 @@ def test_what_counts_as_new():
     assert sf.pick_new("rss", posts, None, NOW) == ([], ["5", "4", "3", "2", "1"])       # the starting point
     assert sf.pick_new("rss", posts, [], NOW)[0] == [P(3, 3), P(4, 2), P(5, 1)]          # at most 3, oldest first
     assert sf.pick_new("rss", posts, ["2", "3", "4"], NOW) == ([P(5, 1)], ["1"])         # 1 is too old
-    assert sf.pick_new("twitch", [P(9)], [], NOW, NOW - timedelta(minutes=10)) == ([], ["9"])
     assert len(sf.remember([str(i) for i in range(500)], ["x"])) == sf.SEEN_KEEP
     assert sf.remember(["a"], ["b", "a"]) == ["a", "b"]
 
@@ -143,7 +124,8 @@ def test_what_counts_as_new():
 def test_message_text():
     post = sf.Post("1", "About {link}", "https://e.example")
     assert sf.render("rss", "{name}! {title} {link} {other}", "Me", post) == "Me! About {link} https://e.example {other}"
-    assert sf.render("twitch", "", "Me", post).startswith("Me is live on Twitch")
+    assert sf.render("x", "", "Me", post) == "Me posted on X:\nhttps://e.example"
+    assert sf.available_kinds() == ["youtube", "rss", "x"]
 
 
 def test_one_bad_source_does_not_stop_the_rest(monkeypatch):

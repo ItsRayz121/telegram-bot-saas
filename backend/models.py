@@ -3338,7 +3338,7 @@ class SocialAlert(db.Model):
     bot_key = db.Column(db.String(40), nullable=False)           # "official" | "bot:<id>"
     owner_user_id = db.Column(db.Integer, nullable=True, index=True)   # the group's owner; no FK
     created_by = db.Column(db.Integer, nullable=True)
-    kind = db.Column(db.String(16), nullable=False)              # youtube | rss | x | twitch
+    kind = db.Column(db.String(16), nullable=False)              # youtube | rss | x
     source_key = db.Column(db.String(500), nullable=False)       # channel id, feed URL, handle or login
     name = db.Column(db.String(120), nullable=False)
     topic_id = db.Column(db.BigInteger, nullable=True)

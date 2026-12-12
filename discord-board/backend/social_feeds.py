@@ -1,4 +1,4 @@
-"""Read new posts from YouTube, any RSS/Atom feed, X and Twitch, for social alerts.
+"""Read new posts from YouTube, any RSS/Atom feed and X, for social alerts.
 
 THIS FILE EXISTS TWICE: backend/social_feeds.py (Telegram) and
 discord-board/backend/social_feeds.py (Discord). The two services share no code, so keep
@@ -8,15 +8,14 @@ resolve(kind, text, ...) turns what the owner typed into (key, name).
 fetch(kind, key, ...)    returns the newest posts, newest first.
 Both raise FeedError with a sentence for the owner. Nothing here touches a database.
 
-YouTube needs no key (its public feed). X uses the owner's own twitterapi.io key. Twitch
-needs TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET on the server.
+YouTube and RSS need no key. X uses a twitterapi.io key: the owner's own when they added
+one, otherwise the platform's (the boards pick it; this file only receives it).
 """
 import html
 import ipaddress
 import os
 import re
 import socket
-import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -27,14 +26,13 @@ from xml.etree import ElementTree
 import requests
 import urllib3
 
-KINDS = ("youtube", "rss", "x", "twitch")
+KINDS = ("youtube", "rss", "x")
 TIMEOUT = 8
 MAX_BYTES = 3_000_000
 MAX_ITEMS = 20
 USER_AGENT = "Mozilla/5.0 (compatible; TelegizerAlerts/1.0)"
 _CHANNEL_ID = re.compile(r"UC[A-Za-z0-9_-]{22}")
 _X_HANDLE = re.compile(r"^[A-Za-z0-9_]{1,15}$")
-_TWITCH_LOGIN = re.compile(r"^[a-z0-9_]{3,25}$")
 
 
 class FeedError(Exception):
@@ -252,43 +250,6 @@ def _fetch_x(handle, key):
     return posts[:MAX_ITEMS]
 
 
-# ── Twitch ───────────────────────────────────────────────────────────────────
-_twitch = {"token": "", "until": 0.0}
-_twitch_lock = threading.Lock()
-
-
-def twitch_ready():
-    return bool(os.environ.get("TWITCH_CLIENT_ID", "").strip() and os.environ.get("TWITCH_CLIENT_SECRET", "").strip())
-
-
-def _twitch_get(path, params):
-    if not twitch_ready():
-        raise FeedError("Twitch alerts aren't available on this server yet.", fatal=True)
-    client = os.environ["TWITCH_CLIENT_ID"].strip()
-    try:
-        for attempt in (1, 2):
-            with _twitch_lock:
-                if time.time() > _twitch["until"]:
-                    r = requests.post("https://id.twitch.tv/oauth2/token", timeout=TIMEOUT, data={
-                        "client_id": client, "client_secret": os.environ["TWITCH_CLIENT_SECRET"].strip(),
-                        "grant_type": "client_credentials"})
-                    if r.status_code != 200:
-                        raise FeedError("Twitch isn't available right now.")
-                    d = r.json()
-                    _twitch.update(token=d["access_token"], until=time.time() + max(60, int(d.get("expires_in") or 0) - 300))
-                token = _twitch["token"]
-            r = requests.get(f"https://api.twitch.tv/helix/{path}", params=params, timeout=TIMEOUT,
-                             headers={"Client-Id": client, "Authorization": f"Bearer {token}"})
-            if r.status_code == 401 and attempt == 1:
-                _twitch["until"] = 0.0
-                continue
-            if r.status_code != 200:
-                raise FeedError("Twitch isn't available right now.")
-            return r.json().get("data") or []
-    except (requests.RequestException, ValueError, KeyError):
-        raise FeedError("Twitch isn't available right now.")
-
-
 # ── Public functions ─────────────────────────────────────────────────────────
 
 def resolve(kind, text, x_key=""):
@@ -309,20 +270,11 @@ def resolve(kind, text, x_key=""):
             raise FeedError("Enter an X handle, like @nasa.", fatal=True)
         _fetch_x(handle, x_key)
         return handle, f"@{handle}"
-    if kind == "twitch":
-        m = re.search(r"twitch\.tv/([A-Za-z0-9_]+)", text, re.I)
-        login = (m.group(1) if m else text.lstrip("@")).lower()
-        if not _TWITCH_LOGIN.match(login):
-            raise FeedError("Enter a Twitch channel name.", fatal=True)
-        found = _twitch_get("users", {"login": login})
-        if not found:
-            raise FeedError("That Twitch channel doesn't exist.", fatal=True)
-        return login, found[0].get("display_name") or login
     raise FeedError("Unknown kind of alert.", fatal=True)
 
 
 def fetch(kind, key, x_key=""):
-    """Newest posts first. For Twitch: the current stream, or nothing when offline."""
+    """Newest posts first."""
     if kind == "youtube":
         final, body = get_public(_youtube_feed(key))
         return parse_feed(body, final)[1]
@@ -331,29 +283,24 @@ def fetch(kind, key, x_key=""):
         return parse_feed(body, final)[1]
     if kind == "x":
         return _fetch_x(key, x_key)
-    if kind == "twitch":
-        return [Post(str(s["id"]), _clean(s.get("title")) or "Live now", f"https://www.twitch.tv/{key}", _when(s.get("started_at")))
-                for s in _twitch_get("streams", {"user_login": key})]
     raise FeedError("Unknown kind of alert.", fatal=True)
 
 
 # ── The rules both boards follow (pure; the boards store and post) ───────────
 
-EVERY_MIN = {"youtube": 10, "rss": 15, "x": 30, "twitch": 2}
+EVERY_MIN = {"youtube": 10, "rss": 15, "x": 30}
 # After a failed check or post: 5 tries over about 17 hours, then the alert is paused and the
 # owner told once. The long waits are on purpose, YouTube's feed can be down for hours.
 WAITS_MIN = (15, 60, 240, 720)
 MAX_TRIES = len(WAITS_MIN) + 1
 MAX_POSTS_PER_CHECK = 3
 MAX_AGE_H = 48                  # never announce something older than this
-TWITCH_REST_MIN = 60            # a stream that drops and restarts is announced once
 SEEN_KEEP = 120
 TEMPLATE_MAX = 500
 DEFAULT_TEMPLATES = {
     "youtube": "{name} posted a new video: {title}\n{link}",
     "rss": "New from {name}: {title}\n{link}",
     "x": "{name} posted on X:\n{link}",
-    "twitch": "{name} is live on Twitch: {title}\n{link}",
 }
 
 
@@ -362,7 +309,7 @@ def enabled():
 
 
 def available_kinds():
-    return [k for k in KINDS if k != "twitch" or twitch_ready()]
+    return list(KINDS)
 
 
 def pick_new(kind, posts, seen, now, last_posted_at=None):
@@ -374,8 +321,6 @@ def pick_new(kind, posts, seen, now, last_posted_at=None):
     known = set(seen)
     fresh = [p for p in posts if p.id not in known]
     young = [p for p in fresh if p.published is None or (now - p.published).total_seconds() < MAX_AGE_H * 3600]
-    if kind == "twitch" and last_posted_at and (now - last_posted_at).total_seconds() < TWITCH_REST_MIN * 60:
-        young = []
     chosen = young[:MAX_POSTS_PER_CHECK]
     picked = {p.id for p in chosen}
     return chosen[::-1], [p.id for p in fresh if p.id not in picked]
@@ -394,8 +339,7 @@ def render(kind, template, name, post):
 
 
 def sample_post(kind):
-    return Post("test", "An example title", {"youtube": "https://www.youtube.com", "x": "https://x.com",
-                                             "twitch": "https://www.twitch.tv"}.get(kind, "https://example.com"))
+    return Post("test", "An example title", {"youtube": "https://www.youtube.com", "x": "https://x.com"}.get(kind, "https://example.com"))
 
 
 def fetch_many(sources, workers=8):

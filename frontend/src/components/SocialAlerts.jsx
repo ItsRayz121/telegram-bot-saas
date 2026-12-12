@@ -3,15 +3,14 @@ import {
   Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
   IconButton, Link, MenuItem, Stack, Switch, TextField, Typography,
 } from '@mui/material';
-import { Add, DeleteOutlined, EditOutlined, RssFeed, YouTube, LiveTv, AlternateEmail } from '@mui/icons-material';
+import { Add, DeleteOutlined, EditOutlined, RssFeed, YouTube, AlternateEmail } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import EmptyState from './EmptyState';
 
 const KINDS = {
   youtube: { label: 'YouTube channel', source: 'Channel link or @name', example: '@mychannel', icon: YouTube, every: 'Checked every 10 minutes.' },
   rss: { label: 'Blog or news (RSS)', source: 'Website or feed link', example: 'https://example.com/feed', icon: RssFeed, every: 'Checked every 15 minutes.' },
-  x: { label: 'X account', source: 'X handle', example: '@myproject', icon: AlternateEmail, every: 'Checked every 30 minutes, about 48 requests a day on your twitterapi.io key. Replies and reposts are skipped.' },
-  twitch: { label: 'Twitch channel', source: 'Channel name', example: 'mychannel', icon: LiveTv, every: 'Posts within a few minutes of going live.' },
+  x: { label: 'X account', source: 'X handle', example: '@myproject', icon: AlternateEmail, every: 'Checked every 30 minutes. Replies and reposts are skipped.' },
 };
 const when = (iso) => {
   const d = new Date(iso || '');
@@ -20,7 +19,7 @@ const when = (iso) => {
 const errText = (e, fallback) => e?.response?.data?.message || e?.response?.data?.error || fallback;
 
 /**
- * Social alerts for a Telegram group or a Discord server (YouTube, RSS, X, Twitch).
+ * Social alerts for a Telegram group or a Discord server (YouTube, RSS, X).
  *   api          { list(), create(body), update(id, body), remove(id), test(id) } returning axios responses
  *   place        'group' | 'server'
  *   target       { empty, ready(form), fields(form, set), text(alert) }: where alerts are posted
@@ -146,7 +145,7 @@ export default function SocialAlerts({ api, place, target, campaignsUrl, billing
               )}
               {needsKey && (
                 <Alert severity="info">
-                  X alerts use your own twitterapi.io key. <Link href={campaignsUrl}>Add it under Campaigns</Link>, then come back here.
+                  X alerts aren't available right now. You can add your own twitterapi.io key <Link href={campaignsUrl}>under Campaigns</Link>.
                 </Alert>
               )}
               {!form.id && !needsKey && (

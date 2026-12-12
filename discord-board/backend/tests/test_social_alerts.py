@@ -204,3 +204,14 @@ def test_only_the_chosen_role_can_be_pinged(monkeypatch):
 def test_official_bot_runs_the_loop():
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     assert "self.social_alerts_loop.start()" in open(os.path.join(here, "bot.py"), encoding="utf-8").read()
+
+
+def test_x_alerts_use_the_owners_key_else_the_platforms(monkeypatch):
+    import social_alerts
+    import twitter_verify
+    from types import SimpleNamespace
+    monkeypatch.setattr(twitter_verify, "_owner_key", lambda owner: "")
+    monkeypatch.setattr(twitter_verify, "_platform_key", lambda: "PLATFORM")
+    assert social_alerts.x_key(SimpleNamespace(owner_id=1)) == "PLATFORM"
+    monkeypatch.setattr(twitter_verify, "_owner_key", lambda owner: "OWN")
+    assert social_alerts.x_key(SimpleNamespace(owner_id=1)) == "OWN"

@@ -32,8 +32,6 @@ _ALLOWED_SETTING_KEYS = {
     "shared_bans",
     # screening of join requests (join_requests.py)
     "join_requests",
-    # known-spammer check (cas.py)
-    "cas",
     # edited-message log (edit_log.py)
     "edit_log",
     # ban appeals (appeals.py)
