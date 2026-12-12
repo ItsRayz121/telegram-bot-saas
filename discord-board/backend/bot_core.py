@@ -1170,7 +1170,7 @@ class CoreMixin:
         if isinstance(ref, discord.Message):
             reply_text = (ref.content or "").strip() or None
         outcome = await asyncio.to_thread(
-            ai.classify_message, text, sm.get("group_topic") or "", reply_text)
+            ai.classify_message, text, sm.get("group_topic") or "", reply_text, guild_id=message.guild.id)
         if outcome is None:
             return False          # no provider answered: nothing to record or act on
         verdict, reason, usage = outcome
@@ -1556,7 +1556,7 @@ class CoreMixin:
         custom = (kb.get("custom_instructions") or "").strip()
         if custom:
             tone += f"\n\nAdditional rules from the server admins:\n{custom[:1200]}"
-        result = await asyncio.to_thread(ai.complete, f"{system}\n\n{tone}", question)
+        result = await asyncio.to_thread(ai.complete, f"{system}\n\n{tone}", question, guild_id=message.guild.id)
         if result is None or not result.text:
             return False
         if knowledge.is_no_answer(result.text):
@@ -1745,7 +1745,7 @@ class CoreMixin:
                         "You write a single short, upbeat congratulations line for a "
                         "Discord member who just leveled up. One sentence, no quotes.",
                         f"{member.display_name} just reached level {new_level}.",
-                        40,
+                        40, guild.id,
                     )
                     if res and res.text:
                         text = f"{text}\n{res.text.strip()[:300]}"
@@ -1977,7 +1977,7 @@ class CoreMixin:
                 "Write ONE short, warm, original welcome sentence for a new Discord "
                 "member. No emojis spam, no quotes around it.",
                 f"Member name: {member.display_name}. Server: {guild.name}.",
-                60,
+                60, guild.id,
             )
             if result is not None and result.text:
                 await asyncio.to_thread(self._log_ai, guild.id, member.id, result)
@@ -2950,7 +2950,7 @@ class CoreMixin:
                     ai.complete,
                     f"Rewrite this Discord server {label.lower()} digest as a short, upbeat "
                     "community update. Keep ALL the numbers. Max 5 lines.",
-                    body, 250,
+                    body, 250, guild.id,
                 )
                 if result is not None and result.text:
                     await asyncio.to_thread(self._log_ai, guild.id, None, result)
@@ -3671,9 +3671,9 @@ def attach_builtin_commands(client) -> None:
                 user_id=interaction.user.id,
             )
         if system:
-            result = await asyncio.to_thread(ai.complete, system, question)
+            result = await asyncio.to_thread(ai.complete, system, question, guild_id=interaction.guild_id)
         else:
-            result = await asyncio.to_thread(ai.ask, question)
+            result = await asyncio.to_thread(ai.ask, question, guild_id=interaction.guild_id)
         if result is None:
             await interaction.followup.send("Sorry, I couldn't answer that right now.", ephemeral=True)
             return

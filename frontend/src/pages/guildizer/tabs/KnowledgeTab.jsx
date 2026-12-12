@@ -90,20 +90,12 @@ export default function KnowledgeTab({ guildId }) {
   if (loading) return <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}><CircularProgress /></Box>;
 
   return (
-    <GuildizerCollapsibleCard id="ai.knowledge_base" title="Knowledge base">
-      <Typography variant="caption" color="text.secondary" display="block" mb={2}>
-        Documents here ground the /ask command — the AI answers from your server's own
-        FAQ, rules and guides instead of guessing. Upload files (PDF, DOCX, TXT, MD) for
-        semantic search, or paste short FAQ entries below.
-      </Typography>
+    <GuildizerCollapsibleCard id="ai.knowledge_base" title="Knowledge base"
+      help="The AI answers /ask (and automatic replies) from your own FAQ, rules and guides instead of guessing. Upload files or paste short entries. Text is extracted and indexed; without an OpenAI key it still answers by keyword search.">
       {error && <Alert severity="warning" sx={{ mb: 1 }} onClose={() => setError(null)}>{error}</Alert>}
 
       {/* ── Upload documents ─────────────────────────────────────────────── */}
-      <Alert severity="info" icon={false} sx={{ mb: 1.5, fontSize: '0.8rem' }}>
-        Supported: <strong>PDF, DOCX, TXT, MD</strong> — max 5 MB per file. Text is
-        extracted and indexed. Semantic search uses the platform <strong>OPENAI_API_KEY</strong>;
-        without it, uploaded text still answers via keyword search.
-      </Alert>
+      <Typography variant="caption" color="text.secondary" display="block" mb={1}>PDF, DOCX, TXT, MD · up to 5 MB each</Typography>
       {uploading && (
         <Box sx={{ mb: 1.5 }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>

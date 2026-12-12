@@ -44,6 +44,7 @@ from team_api import team_bp
 from notifications_api import notifications_extra_bp
 from ui_prefs_api import ui_prefs_bp
 from tickets_api import tickets_bp
+from ai_settings_api import ai_settings_bp
 
 
 def create_app() -> Flask:
@@ -127,6 +128,7 @@ def create_app() -> Flask:
     app.register_blueprint(team_bp)
     app.register_blueprint(notifications_extra_bp)
     app.register_blueprint(ui_prefs_bp)
+    app.register_blueprint(ai_settings_bp)
 
     @app.get("/")
     def root():

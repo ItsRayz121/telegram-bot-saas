@@ -343,7 +343,7 @@ def ask_sample(guild_id: int):
     if system is None:
         return jsonify(status="no_knowledge", answer=None, confident=False,
                        note="Add documents or a source first. Sample only: nothing was posted or stored.")
-    result = ai.complete(system, question)
+    result = ai.complete(system, question, guild_id=guild_id)
     if result is None:
         return jsonify(error="ai_failed", message="The AI provider did not answer. Try again."), 502
     if knowledge.is_conflict(result.text):

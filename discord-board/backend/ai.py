@@ -107,7 +107,7 @@ def is_configured() -> bool:
 
 # --- lazy clients ------------------------------------------------------------
 
-_oai_clients: dict[str, object] = {}
+_oai_clients: dict[tuple, object] = {}
 _anthropic_client = None
 
 
@@ -116,7 +116,8 @@ def _openai_client(api_key: str, base_url: str | None, default_headers: dict | N
     None if the SDK isn't installed or no key is set."""
     if not api_key:
         return None
-    cache_key = base_url or "openai"
+    import hashlib
+    cache_key = (base_url or "openai", hashlib.sha256(api_key.encode()).hexdigest()[:16])
     if cache_key not in _oai_clients:
         try:
             from openai import OpenAI  # lazy: optional dependency
@@ -148,12 +149,14 @@ def _get_anthropic_client():
 
 # --- endpoint resolution -----------------------------------------------------
 
-def _attempt(provider: str, system: str, prompt: str, max_tokens: int) -> AIResult | None:
+def _attempt(provider: str, system: str, prompt: str, max_tokens: int,
+             model: str | None = None) -> AIResult | None:
     """Run one text completion against a single provider. Returns None (never
-    raises) so the rollup can move on to the next provider in the chain."""
+    raises) so the rollup can move on to the next provider in the chain. `model`
+    overrides the provider's default (a server's chosen OpenAI model)."""
     if not _provider_configured(provider):
         return None
-    model = _model_for(provider)
+    model = model or _model_for(provider)
     try:
         if provider == "anthropic":
             return _run_anthropic(model, system, prompt, max_tokens)
@@ -229,18 +232,79 @@ def _verdict(text: str, positive: str) -> str | None:
     return positive if first.split()[:1] == [positive] else None
 
 
+# --- per-server own key and model (ai_settings_api.py) -------------------------
+
+# OpenAI chat models a server may pick. Only applies to OpenAI calls (an own key,
+# or the platform key when the platform provider is OpenAI).
+ALLOWED_MODELS = ("gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-4.1")
+DEFAULT_GUILD_MODEL = "gpt-4o-mini"
+_GUILD_TTL = 60.0
+_guild_ai_cache: dict[int, tuple[float, str | None, str | None]] = {}
+
+
+def byok_enabled() -> bool:
+    """Kill switch: GUILDIZER_BYOK_ENABLED=0 ignores every stored own key."""
+    import os
+    return os.environ.get("GUILDIZER_BYOK_ENABLED", "1") != "0"
+
+
+def forget_guild(guild_id: int) -> None:
+    _guild_ai_cache.pop(int(guild_id), None)
+
+
+def _guild_ai(guild_id: int | None) -> tuple[str | None, str | None]:
+    """(own_key, model) for a server; cached for a minute. Never raises."""
+    if not guild_id:
+        return None, None
+    import time
+    now = time.monotonic()
+    hit = _guild_ai_cache.get(int(guild_id))
+    if hit and now - hit[0] < _GUILD_TTL:
+        return hit[1], hit[2]
+    key = model = None
+    try:
+        from crypto import decrypt_token
+        from database import SessionLocal
+        from models import Guild
+        db = SessionLocal()
+        try:
+            row = db.get(Guild, int(guild_id))
+            if row is not None:
+                key = decrypt_token(row.ai_key_encrypted) if row.ai_key_encrypted else None
+                model = row.ai_model if row.ai_model in ALLOWED_MODELS else None
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 - settings lookup must never break moderation
+        log.exception("could not read AI settings for guild %s", guild_id)
+    _guild_ai_cache[int(guild_id)] = (now, key, model)
+    return key, model
+
+
 # --- public API (stable; callers unchanged) ----------------------------------
 
-def complete(system: str, prompt: str, max_tokens: int | None = None) -> AIResult | None:
-    """Generic completion with a custom system prompt. Walks the provider rollup
-    (e.g. DeepSeek -> OpenAI), returning the first usable result. Graceful: returns
-    None only when every provider is unavailable, errors, or yields empty text."""
+def complete(system: str, prompt: str, max_tokens: int | None = None,
+             guild_id: int | None = None) -> AIResult | None:
+    """Generic completion with a custom system prompt. With a guild_id, the
+    server's own key (if set) is tried first with its chosen model; any failure
+    falls back to the platform rollup (e.g. DeepSeek -> OpenAI), which returns the
+    first usable result. Graceful: returns None only when every provider is
+    unavailable, errors, or yields empty text."""
     mt = max_tokens or Config.AI_MAX_TOKENS
     sys_t = (system or "")[:4000]
     prompt_t = (prompt or "")[:6000]
+    own_key, guild_model = _guild_ai(guild_id)
+    if own_key and byok_enabled():
+        try:
+            result = _run_openai(own_key, None, None, guild_model or DEFAULT_GUILD_MODEL,
+                                 sys_t, prompt_t, mt)
+            if result is not None and result.text:
+                return result
+        except Exception:  # noqa: BLE001 - a bad own key must not stop the platform AI
+            log.warning("own AI key failed for guild %s; using the platform key", guild_id)
     primary = _provider()
     for provider in _provider_chain():
-        result = _attempt(provider, sys_t, prompt_t, mt)
+        result = _attempt(provider, sys_t, prompt_t, mt,
+                          model=guild_model if provider == "openai" else None)
         if result is not None and result.text:
             if provider != primary:
                 log.info("AI rolled up to fallback provider=%s", provider)
@@ -248,15 +312,15 @@ def complete(system: str, prompt: str, max_tokens: int | None = None) -> AIResul
     return None
 
 
-def ask(prompt: str) -> AIResult | None:
+def ask(prompt: str, guild_id: int | None = None) -> AIResult | None:
     """Answer a user question with the default assistant persona."""
-    if not is_configured():
+    if not is_configured() and not _guild_ai(guild_id)[0]:
         return None
-    return complete(_SYSTEM, (prompt or "")[:4000])
+    return complete(_SYSTEM, (prompt or "")[:4000], guild_id=guild_id)
 
 
 def classify_message(text: str, group_topic: str, reply_to: str | None = None,
-                     ) -> tuple[str, str, AIResult] | None:
+                     guild_id: int | None = None) -> tuple[str, str, AIResult] | None:
     """Smart-mod layer 3 (prompt v2). Returns (verdict, reason, usage) or None
     when no AI provider answered at all.
 
@@ -289,7 +353,7 @@ def classify_message(text: str, group_topic: str, reply_to: str | None = None,
     if reply_to:
         prompt += "<reply_to>%s</reply_to>\n" % reply_to[:300]
     prompt += "<message>%s</message>" % (text or "")[:500]
-    result = complete(system, prompt, max_tokens=120)
+    result = complete(system, prompt, max_tokens=120, guild_id=guild_id)
     if result is None:
         return None
     verdict, reason = parse_classification(result.text)
@@ -314,9 +378,9 @@ def parse_classification(raw: str) -> tuple[str, str]:
         return "unavailable", "malformed model output"
 
 
-def classify_promo(text: str, group_topic: str) -> tuple[str, AIResult] | None:
+def classify_promo(text: str, group_topic: str, guild_id: int | None = None) -> tuple[str, AIResult] | None:
     """Backward-compatible wrapper: ('promo'|'ok', usage) or None."""
-    out = classify_message(text, group_topic)
+    out = classify_message(text, group_topic, guild_id=guild_id)
     if out is None:
         return None
     verdict, _reason, usage = out

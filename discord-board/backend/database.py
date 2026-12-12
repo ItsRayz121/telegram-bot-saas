@@ -41,6 +41,8 @@ _HEAL_COLUMNS = [
     ("guilds", "bot_removed_at", "TIMESTAMP"),
     ("guilds", "perm_alert_missing", "VARCHAR(300)"),
     ("guilds", "perm_alert_dm_at", "TIMESTAMP"),
+    ("guilds", "ai_key_encrypted", "TEXT"),
+    ("guilds", "ai_model", "VARCHAR(64)"),
     # Custom-bot lifecycle after Pro lapses
     ("custom_bots", "lapse_started_at", "TIMESTAMP"),
     ("custom_bots", "paused_at", "TIMESTAMP"),

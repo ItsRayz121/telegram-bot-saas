@@ -157,7 +157,7 @@ def _make(monkeypatch, verdict, fresh_sm=None, staff_now=False):
 
     usage = types.SimpleNamespace(model="m", input_tokens=1, output_tokens=1, text="")
     monkeypatch.setattr(bot_core.ai, "is_configured", lambda: True)
-    monkeypatch.setattr(bot_core.ai, "classify_message", lambda t, g, r=None: (verdict, "why", usage))
+    monkeypatch.setattr(bot_core.ai, "classify_message", lambda t, g, r=None, guild_id=None: (verdict, "why", usage))
     bot_core._smartmod_last.clear()
     author = types.SimpleNamespace(id=7, __str__=lambda s: "u")
     member = types.SimpleNamespace(guild_permissions=_Perms() if not staff_now else

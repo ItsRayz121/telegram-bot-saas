@@ -43,6 +43,11 @@ _BRIDGE_TOKEN_HEADER = "X-Telegizer-Token"
 # Tiny cache so we don't hit the main site on every admin request. Keyed by a
 # hash of the token → (expiry_epoch, identity_dict_or_None).
 _BRIDGE_TTL = 60.0
+# Last good tier per token. When Telegizer is slow or down (network error, 5xx) the
+# last good answer keeps counting for this long, so a blip doesn't show a paid server
+# as Free. An expired login (4xx) still fails closed.
+_BRIDGE_STALE_OK = 6 * 3600.0
+_bridge_good: dict = {}
 _BRIDGE_FAIL_TTL = 5.0      # a failed lookup is retried almost at once, never cached as "free" for a minute
 _bridge_cache: dict[str, tuple[float, dict | None]] = {}
 
@@ -134,6 +139,12 @@ def telegizer_token_tier():
         if resp.status_code == 200:
             user = (resp.json() or {}).get("user") or {}
             tier = (user.get("subscription_tier") or "free").lower()
+            _bridge_good[key] = (now, tier)
+        elif resp.status_code >= 500 and key in _bridge_good and now - _bridge_good[key][0] < _BRIDGE_STALE_OK:
+            tier = _bridge_good[key][1]
+            ttl = _BRIDGE_FAIL_TTL
+            log.warning("Unified-plan bridge: %s/api/auth/me returned %s; using the last known plan.",
+                        Config.TELEGIZER_API_URL, resp.status_code)
         else:
             # Expired/invalid token (401) or TELEGIZER_API_URL pointing at the wrong host (404).
             log.warning("Unified-plan bridge: %s/api/auth/me returned %s; the plan will show as Free. "
@@ -143,7 +154,8 @@ def telegizer_token_tier():
     except requests.RequestException as e:
         log.warning("Unified-plan bridge: could not reach %s/api/auth/me (%s).",
                     Config.TELEGIZER_API_URL, e)
-        tier = None
+        good = _bridge_good.get(key)
+        tier = good[1] if good and now - good[0] < _BRIDGE_STALE_OK else None
         ttl = _BRIDGE_FAIL_TTL
 
     _bridge_cache[key] = (now + ttl, tier)

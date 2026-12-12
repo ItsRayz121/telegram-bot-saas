@@ -119,6 +119,10 @@ class Guild(Base):
     bot_removed_at = Column(DateTime, nullable=True)
     perm_alert_missing = Column(String(300), nullable=True)
     perm_alert_dm_at = Column(DateTime, nullable=True)
+    # Optional own OpenAI key (encrypted, crypto.py) and model choice for this server's
+    # text AI (ai_settings_api.py). NULL = platform key / default model.
+    ai_key_encrypted = Column(Text, nullable=True)
+    ai_model = Column(String(64), nullable=True)
 
     owner = relationship("User", back_populates="owned_guilds")
     memberships = relationship(

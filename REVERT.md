@@ -38,6 +38,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `GROUP_TEAM_DIRECT_INVITES_ENABLED` | `0` | Stops direct Telegram-DM team invitations: no new ones can be sent and pending Accept buttons answer "paused". Access codes and already-accepted access are unaffected. Env var only, needs the ~30s restart. |
 | Admin panel flag `bot_slow_mode_enabled` | on | **Re-enables** the old bot-enforced slow mode for groups that still have it saved. It ships OFF and hidden; turning it on does not bring the settings UI back. |
 | `BOT_TOKEN_AUTO_OFFLINE` | `0` | Stops a bot with a rejected Telegram token from being flagged offline in the database. It still stops polling after 6 rejections in a row (waits 10s, 1m, 5m, 30m, 12h), but the watchdog may restart it, as before. Env var only, needs the ~30s restart. |
+| `GUILDIZER_BYOK_ENABLED` | `0` | (Guildizer web **and** Discord Bot worker.) Every Discord server uses the platform AI key again; servers' own OpenAI keys are ignored (kept, not deleted). Model choices still apply to the platform key when it is OpenAI. |
 | `MODERATION_PROMO_CONTEXT_GUARD` | `0` | **Discord Bot (worker) only for Guildizer; also Telegizer's web service.** Smart Moderation Layer 2 goes back to removing on any matching promo phrase (no question/warning/link checks). |
 | `KNOWLEDGE_SOURCES_ENABLED` / `KNOWLEDGE_SCHEDULED_SYNC_ENABLED` / `KNOWLEDGE_X_SYNC_ENABLED` | `0` | Guildizer (set on both Discord services) as well as Telegizer: stops all source syncing / only scheduled syncs / only X syncs. See the Guildizer phase 2 entry. |
 | `GUILDIZER_PRIVATE_LOG_CHANNEL_ENABLED` | `0` | **Guildizer (Discord API service).** Hides "Create a private channel for me" and refuses the request. Channels already created stay in their servers and keep working. |
@@ -5274,6 +5275,32 @@ git push origin main
   clear unbans only where the list banned, per-group burst limit, other owners' groups/reasons not shown to owners, admin-only review.
 - `frontend/e2e/bot-gaps.spec.js` (spam list): group card on official and custom-bot groups, admin review, phone and desktop.
 - Not tested against live Telegram.
+
+## Guildizer AI settings + plan-bridge fallback (Dec 12) — own OpenAI key per server, model choice, last-known plan on Telegizer outage
+**Date:** 2026-12-12 · **Risk:** medium · **Touches:** plan limits (paid-plan check), AI spend (own keys)
+
+### What changed
+- New `guilds.ai_key_encrypted` / `guilds.ai_model` columns (self-heal adds them). A server owner can paste their own OpenAI key (stored encrypted, only the last 4 characters are ever shown) and pick a model from an allow-list (`gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4o`, `gpt-4.1`).
+- Text AI (`ai.complete`, `ai.ask`, smart moderation, knowledge-base answers, AI welcome / level-up lines, digest rewrite) tries the server's own key first; any error falls back to the platform key.
+- The unified-plan bridge (`admin.telegizer_token_tier`) keeps the last good plan for up to 6 hours when telegizer.com can't be reached or returns 5xx. Before, a blip showed paid servers as Free (e.g. "External sources are a Pro feature" on Enterprise). An expired login (4xx) still shows Free.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Every server goes back to the platform key and default model; plan checks fail closed on a Telegizer outage again.
+- ⚠️ Stored own keys stay in the `guilds` table (encrypted). Clear them with `UPDATE guilds SET ai_key_encrypted = NULL;` if you want them gone.
+- ⚠️ AI calls already billed to an owner's own key are not undone.
+
+### Kill switch
+- `GUILDIZER_BYOK_ENABLED=0` on the Guildizer web service **and** the Discord Bot worker: own keys are ignored within ~60 s (per-server cache), no deploy.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_guild_ai_key.py`: key stored encrypted and never returned, strangers can't read or set it, used only for its own server, a failing own key falls back to the platform key, model allow-list enforced (stale values use the default), kill switch and key removal return to the platform key.
+- `discord-board/backend/tests/test_plan_bridge.py`: network error and 5xx keep the last good tier; 401 still fails closed.
 
 ## Template — copy this for the next change
 

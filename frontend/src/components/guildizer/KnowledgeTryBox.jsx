@@ -1,3 +1,4 @@
+import HelpTip from '../HelpTip';
 import React, { useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Stack, TextField, Typography } from '@mui/material';
 import guildizerApi from '../../services/guildizerApi';
@@ -29,11 +30,13 @@ export default function KnowledgeTryBox({ guildId }) {
 
   return (
     <Box>
-      <Typography variant="subtitle2" fontWeight={600} mb={0.5}>Try a question</Typography>
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        See how the assistant would answer a member, using your documents and sources. This makes one real AI request;
-        nothing is posted to Discord or saved.
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+        <Typography variant="subtitle2" fontWeight={600}>Try a question</Typography>
+        <HelpTip title="Try a question">
+          See how the assistant would answer a member from your documents and sources. It makes one real AI request;
+          nothing is posted to Discord or saved.
+        </HelpTip>
+      </Box>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <TextField size="small" fullWidth label="A question a member might ask" value={q}
           inputProps={{ maxLength: 300 }} onChange={(e) => setQ(e.target.value)}

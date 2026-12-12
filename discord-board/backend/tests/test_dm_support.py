@@ -72,7 +72,7 @@ class FakeAI:
         self.calls = []
         monkeypatch.setattr(ai, "is_configured", lambda: True)
 
-        def complete(system, prompt, max_tokens=None):
+        def complete(system, prompt, max_tokens=None, guild_id=None):
             self.calls.append((system, prompt, max_tokens))
             return ai.AIResult(text=text, model="fake", input_tokens=100, output_tokens=20)
         monkeypatch.setattr(ai, "complete", complete)

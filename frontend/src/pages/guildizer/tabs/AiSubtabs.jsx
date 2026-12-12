@@ -10,7 +10,8 @@ import {
   Grid, Box, Typography, TextField, MenuItem, Button, Switch, Chip,
   FormControlLabel, Alert, Snackbar, Card, CardActionArea, Slider,
 } from '@mui/material';
-import { CheckCircle } from '@mui/icons-material';
+import { CheckCircle, Key } from '@mui/icons-material';
+import HelpTip from '../../../components/HelpTip';
 import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import KnowledgeTab from './KnowledgeTab';
@@ -19,7 +20,7 @@ export function KnowledgeBaseSubtab({ guildId }) {
   return (
     <Grid container spacing={2}>
       <Grid item xs={12}>
-        <PlatformAiCard guildId={guildId} />
+        <AiProviderCard guildId={guildId} />
       </Grid>
       <Grid item xs={12}>
         <KnowledgeTab guildId={guildId} />
@@ -68,11 +69,8 @@ function ImageUnderstandingCard({ guildId }) {
   if (!cfg) return null;
   const conf = Math.round((cfg.confidence_threshold ?? 0.65) * 100);
   return (
-    <GuildizerCollapsibleCard id="ai.image_understanding" status={!!cfg.enabled} title="Image understanding (multimodal AI)">
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        The bot analyzes screenshots, error messages and charts shared with a question, and replies.
-        Smart gating keeps most images off the API. Low-confidence results escalate to admins (via the Escalation settings).
-      </Typography>
+    <GuildizerCollapsibleCard id="ai.image_understanding" status={!!cfg.enabled} title="Image understanding"
+      help="The bot reads screenshots, error messages and charts shared with a question, and replies. Most images never reach the AI. Unsure answers go to staff through Escalation.">
       <FormControlLabel control={<Switch checked={!!cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
         label="Enable image understanding" />
       {cfg.enabled && (
@@ -83,25 +81,24 @@ function ImageUnderstandingCard({ guildId }) {
           </Grid>
           <Grid item xs={12} sm={6}>
             <FormControlLabel control={<Switch size="small" checked={cfg.require_caption !== false} onChange={(e) => set({ require_caption: e.target.checked })} />}
-              label="Require a caption/text with the image" />
+              label="Needs a caption" />
           </Grid>
           <Grid item xs={12} sm={6}>
             <FormControlLabel control={<Switch size="small" checked={cfg.escalate_low_confidence !== false} onChange={(e) => set({ escalate_low_confidence: e.target.checked })} />}
-              label="Escalate to admins when confidence is low" />
+              label="Escalate when unsure" />
           </Grid>
           <Grid item xs={12} sm={6}>
             <TextField select size="small" fullWidth label="Cost mode"
               value={cfg.cost_mode || 'balanced'} onChange={(e) => set({ cost_mode: e.target.value })}>
-              <MenuItem value="aggressive_savings">Aggressive savings — @mention + error keywords</MenuItem>
-              <MenuItem value="balanced">Balanced (recommended) — caption looks like a question</MenuItem>
-              <MenuItem value="quality">Quality — any image when addressed</MenuItem>
+              <MenuItem value="aggressive_savings">Lowest cost</MenuItem>
+              <MenuItem value="balanced">Balanced (recommended)</MenuItem>
+              <MenuItem value="quality">Best quality</MenuItem>
             </TextField>
           </Grid>
           <Grid item xs={12} sm={6}>
             <Typography variant="body2" gutterBottom>Confidence threshold: <strong>{conf}%</strong></Typography>
             <Slider value={conf} min={30} max={90} step={5} marks valueLabelDisplay="auto"
               valueLabelFormat={(v) => `${v}%`} onChange={(_, v) => set({ confidence_threshold: v / 100 })} sx={{ maxWidth: 300 }} />
-            <Typography variant="caption" color="text.secondary" display="block">Below this → escalate instead of replying.</Typography>
           </Grid>
           <Grid item xs={12} sm={6}>
             <TextField type="number" size="small" fullWidth label="Max image size (MB)"
@@ -119,38 +116,84 @@ function ImageUnderstandingCard({ guildId }) {
   );
 }
 
-// AI Provider status — Guildizer uses one platform AI key for the whole fleet
-// (no per-guild keys by design), so this surfaces the live provider state.
-function PlatformAiCard({ guildId }) {
-  const [s, setS] = useState(null);
+const KEY_ERR = {
+  bad_key: 'That does not look like an OpenAI key (it starts with sk-).',
+  bad_model: 'Pick a model from the list.',
+};
+
+// AI provider: one status chip (green = AI works for this server, red = no AI), an
+// optional own OpenAI key (used first for this server; the platform key stays as the
+// fallback) and the model for OpenAI calls. The key is never shown again after saving.
+export function AiProviderCard({ guildId }) {
+  const [st, setSt] = useState(null);
+  const [cfg, setCfg] = useState(null);
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+
   useEffect(() => {
-    guildizerApi.get(`/api/guilds/${guildId}/ai-status`).then(({ data }) => setS(data)).catch(() => setS(false));
+    guildizerApi.get(`/api/guilds/${guildId}/ai-status`).then(({ data }) => setSt(data)).catch(() => setSt(false));
+    guildizerApi.get(`/api/guilds/${guildId}/ai-settings`).then(({ data }) => setCfg(data)).catch(() => setCfg(false));
   }, [guildId]);
+
+  async function send(method, url, body) {
+    setBusy(true); setErr(null);
+    try {
+      const { data } = await guildizerApi[method](url, body);
+      setCfg(data); setKey('');
+    } catch (e) { setErr(KEY_ERR[e?.response?.data?.error] || "Couldn't save. Try again."); }
+    setBusy(false);
+  }
+
+  const own = cfg && cfg.has_own_key && cfg.byok_enabled !== false;
+  const platformOn = st && st.provider_connected;
+  const live = own || platformOn;
+  const label = own ? 'Your key' : platformOn ? 'Platform AI' : 'No AI';
   return (
     <GuildizerCollapsibleCard id="ai.platform_ai" title="AI provider"
-      badge={s && s !== false ? <Chip size="small" color={s.provider_connected ? 'success' : 'default'}
-        label={s.provider_connected ? 'Platform AI active' : 'Not connected'} /> : null}>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Guildizer includes managed <strong>Platform AI</strong> for this whole server — there is
-        no API key to add, no billing to set up and nothing to configure. It powers AI moderation,
-        knowledge-base auto-replies, AI welcome messages and the reply personalities out of the box,
-        included in your plan.
-        {s && s !== false && <> Current provider: <strong>{s.provider}</strong>{s.provider_connected ? ' — connected and active.' : ' — not configured on this instance.'}</>}
-      </Typography>
-      <Typography variant="caption" color="text.disabled" display="block">
-        The platform key is managed fleet-wide and applies to every server automatically. Per-server
-        provider overrides aren't needed on Guildizer — if your plan changes, AI access updates here.
-      </Typography>
+      help="Guildizer's platform AI is included in your plan and powers AI moderation, knowledge-base replies, AI welcomes and the reply personalities. You can add your own OpenAI key instead: it is used first for this server, and the platform key takes over if your key fails."
+      badge={st === null && cfg === null ? null : (
+        <Chip size="small" color={live ? 'success' : 'error'} variant="outlined" label={label} />
+      )}>
+      {cfg && (
+        <Box sx={{ display: 'grid', gap: 1.5 }}>
+          <TextField select size="small" fullWidth label="Model" value={cfg.model || 'gpt-4o-mini'}
+            disabled={busy} onChange={(e) => send('put', `/api/guilds/${guildId}/ai-settings`, { model: e.target.value })}
+            InputProps={{ endAdornment: <HelpTip title="Model">Used for OpenAI requests on this server: your own key, or the platform key when the platform runs on OpenAI. Bigger models answer better and cost more.</HelpTip> }}>
+            {(cfg.models || []).map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
+          </TextField>
+          {own ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+              <Key sx={{ fontSize: 18, color: 'success.main' }} />
+              <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }} noWrap>Your OpenAI key ···{cfg.key_last4}</Typography>
+              <Button size="small" color="error" disabled={busy}
+                onClick={() => send('delete', `/api/guilds/${guildId}/ai-settings/key`)}>Remove</Button>
+            </Box>
+          ) : (
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+              <TextField size="small" fullWidth type="password" placeholder="sk-… (optional)" value={key}
+                autoComplete="off" onChange={(e) => setKey(e.target.value)}
+                inputProps={{ 'aria-label': 'Your OpenAI API key' }} />
+              <Button variant="outlined" size="small" sx={{ height: 40, flexShrink: 0 }} disabled={busy || !key.trim()}
+                onClick={() => send('put', `/api/guilds/${guildId}/ai-settings`, { api_key: key.trim() })}>Use my key</Button>
+            </Box>
+          )}
+          {cfg.byok_enabled === false && cfg.has_own_key && (
+            <Typography variant="caption" color="text.secondary">Own keys are paused right now; the platform AI is used.</Typography>
+          )}
+          {err && <Alert severity="error" sx={{ py: 0 }}>{err}</Alert>}
+        </Box>
+      )}
     </GuildizerCollapsibleCard>
   );
 }
 
 const PERSONALITIES = [
-  ['professional_support', '🎧 Professional Customer Support', 'Calm, concise, trusted support-agent feel. Best for SaaS, services and product communities.'],
-  ['friendly', '🤝 Friendly Community Moderator', 'Warm, conversational, community-first. Best for hobby groups, fan communities and welcoming servers.'],
-  ['expert', '📚 Serious Expert', 'Knowledgeable, precise, structured. Best for technical, financial and B2B communities.'],
-  ['community_manager', '🪙 Web3 Community Manager', 'Crypto-native tone, ecosystem-focused, educational but casual. Best for crypto and Web3 projects.'],
-  ['concise', '⚡ Concise', 'Short, direct answers with minimal fluff.'],
+  ['professional_support', 'Professional support', 'Calm, concise, trusted support-agent feel. Best for SaaS, services and product communities.'],
+  ['friendly', 'Friendly moderator', 'Warm, conversational, community-first. Best for hobby groups, fan communities and welcoming servers.'],
+  ['expert', 'Serious expert', 'Knowledgeable, precise, structured. Best for technical, financial and B2B communities.'],
+  ['community_manager', 'Web3 community manager', 'Crypto-native tone, ecosystem-focused, educational but casual. Best for crypto and Web3 projects.'],
+  ['concise', 'Concise', 'Short, direct answers with minimal fluff.'],
 ];
 
 // Human-Like Community Interaction (social_replies) — surfaced on the AI tab for
@@ -244,32 +287,39 @@ function AutoKnowledgeRepliesCard({ guildId }) {
 
   return (
     <GuildizerCollapsibleCard id="ai.auto_knowledge_replies" status={!!cfg.enabled} title="Automatic knowledge replies"
+      help="How the bot answers from the knowledge base on its own. /ask always works; automatic replies follow these rules, at most one per member every 30 seconds."
       badge={<Chip label="AI" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.6875rem' }} />}>
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        Controls how the bot answers from the knowledge base. /ask always works; automatic
-        replies follow these rules (one auto-reply per member per 30 seconds).
-      </Typography>
-      <FormControlLabel control={<Switch checked={!!cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
-        label="Answer member questions automatically from the KB" />
-      <FormControlLabel control={<Switch checked={!!cfg.mention_only} onChange={(e) => set({ mention_only: e.target.checked })} />}
-        label="Only reply when the bot is @mentioned or replied to" />
-      <FormControlLabel control={<Switch checked={!!cfg.low_confidence_fallback} onChange={(e) => set({ low_confidence_fallback: e.target.checked })} />}
-        label="Reply with a fallback line when KB confidence is low" />
-      <TextField type="number" size="small" margin="dense" fullWidth label="Minimum message length (words)"
-        value={cfg.min_words ?? 3} inputProps={{ min: 1, max: 50 }}
-        onChange={(e) => set({ min_words: Number(e.target.value) })} />
-      <TextField select size="small" margin="dense" fullWidth label="Reply length"
-        value={cfg.reply_length || 'medium'} onChange={(e) => set({ reply_length: e.target.value })}>
-        {['short', 'medium', 'long'].map((v) => <MenuItem key={v} value={v}>{v}</MenuItem>)}
-      </TextField>
-      <TextField select size="small" margin="dense" fullWidth label="Emoji usage"
-        value={cfg.emoji_usage || 'some'} onChange={(e) => set({ emoji_usage: e.target.value })}>
-        {['none', 'some', 'lots'].map((v) => <MenuItem key={v} value={v}>{v}</MenuItem>)}
-      </TextField>
-      <TextField select size="small" margin="dense" fullWidth label="Formality"
-        value={cfg.formality || 'casual'} onChange={(e) => set({ formality: e.target.value })}>
-        {['casual', 'neutral', 'formal'].map((v) => <MenuItem key={v} value={v}>{v}</MenuItem>)}
-      </TextField>
+      <FormControlLabel sx={{ display: 'flex' }} control={<Switch checked={!!cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
+        label="Answer questions automatically" />
+      <FormControlLabel sx={{ display: 'flex' }} control={<Switch checked={!!cfg.mention_only} onChange={(e) => set({ mention_only: e.target.checked })} />}
+        label="Only when @mentioned or replied to" />
+      <FormControlLabel sx={{ display: 'flex' }} control={<Switch checked={!!cfg.low_confidence_fallback} onChange={(e) => set({ low_confidence_fallback: e.target.checked })} />}
+        label="Fallback line when unsure" />
+      <Grid container spacing={1}>
+        <Grid item xs={6}>
+          <TextField type="number" size="small" margin="dense" fullWidth label="Min. words"
+            value={cfg.min_words ?? 3} inputProps={{ min: 1, max: 50 }}
+            onChange={(e) => set({ min_words: Number(e.target.value) })} />
+        </Grid>
+        <Grid item xs={6}>
+          <TextField select size="small" margin="dense" fullWidth label="Reply length"
+            value={cfg.reply_length || 'medium'} onChange={(e) => set({ reply_length: e.target.value })}>
+            {['short', 'medium', 'long'].map((v) => <MenuItem key={v} value={v}>{v}</MenuItem>)}
+          </TextField>
+        </Grid>
+        <Grid item xs={6}>
+          <TextField select size="small" margin="dense" fullWidth label="Emoji"
+            value={cfg.emoji_usage || 'some'} onChange={(e) => set({ emoji_usage: e.target.value })}>
+            {['none', 'some', 'lots'].map((v) => <MenuItem key={v} value={v}>{v}</MenuItem>)}
+          </TextField>
+        </Grid>
+        <Grid item xs={6}>
+          <TextField select size="small" margin="dense" fullWidth label="Formality"
+            value={cfg.formality || 'casual'} onChange={(e) => set({ formality: e.target.value })}>
+            {['casual', 'neutral', 'formal'].map((v) => <MenuItem key={v} value={v}>{v}</MenuItem>)}
+          </TextField>
+        </Grid>
+      </Grid>
       {error && <Alert severity="error" sx={{ mt: 1, py: 0 }}>{error}</Alert>}
       <Button variant="contained" size="small" sx={{ mt: 1 }} onClick={save} disabled={saving}>
         {saving ? 'Saving…' : 'Save changes'}
@@ -312,24 +362,21 @@ function ReplyPersonalityCard({ guildId }) {
 
   return (
     <GuildizerCollapsibleCard id="ai.reply_personality" title="AI reply personality"
+      help="How the AI sounds when it answers from the knowledge base."
       badge={<Chip label="AI" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.6875rem' }} />}>
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        Shapes how the AI talks when answering from the knowledge base. Each uses a
-        professionally engineered prompt designed to feel natural — not robotic.
-      </Typography>
       <Grid container spacing={1}>
         {PERSONALITIES.map(([value, title, desc]) => {
           const active = (cfg.personality || 'professional_support') === value;
           return (
             <Grid item xs={12} sm={6} key={value}>
-              <Card variant="outlined" sx={{ borderColor: active ? 'primary.main' : 'divider', borderWidth: active ? 2 : 1, height: '100%' }}>
-                <CardActionArea onClick={() => set({ personality: value })} sx={{ p: 1.25, height: '100%', alignItems: 'flex-start' }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                    <Typography variant="body2" fontWeight={600}>{title}</Typography>
-                    {active && <CheckCircle color="primary" sx={{ fontSize: 16 }} />}
+              <Card variant="outlined" sx={{ borderColor: active ? 'primary.main' : 'divider', borderWidth: active ? 2 : 1, display: 'flex', alignItems: 'center' }}>
+                <CardActionArea onClick={() => set({ personality: value })} sx={{ px: 1.25, py: 1, flex: 1, minWidth: 0 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                    {active && <CheckCircle color="primary" sx={{ fontSize: 16, flexShrink: 0 }} />}
+                    <Typography variant="body2" fontWeight={active ? 600 : 500} noWrap>{title}</Typography>
                   </Box>
-                  <Typography variant="caption" color="text.secondary">{desc}</Typography>
                 </CardActionArea>
+                <HelpTip title={title} sx={{ mr: 0.5 }}>{desc}</HelpTip>
               </Card>
             </Grid>
           );
@@ -340,7 +387,7 @@ function ReplyPersonalityCard({ guildId }) {
         placeholder={'e.g. Always reply in English and Spanish\nNever recommend competitor tools\nLink to docs.example.com when relevant'}
         value={cfg.custom_instructions || ''} inputProps={{ maxLength: 1200 }}
         onChange={(e) => set({ custom_instructions: e.target.value })}
-        helperText={`${(cfg.custom_instructions || '').length}/1200 — extra rules appended to every KB answer.`} />
+        helperText={`${(cfg.custom_instructions || '').length}/1200 · added to every knowledge-base answer`} />
       {error && <Alert severity="error" sx={{ mt: 1, py: 0 }}>{error}</Alert>}
       <Button variant="contained" size="small" sx={{ mt: 1 }} onClick={save} disabled={saving}>
         {saving ? 'Saving…' : 'Save changes'}
@@ -366,19 +413,12 @@ function AutoRepliesAsKnowledgeCard({ guildId }) {
 
   return (
     <GuildizerCollapsibleCard id="ai.auto_replies_as_knowledge" title="Auto replies as AI knowledge"
+      help="Auto-reply rules flagged as AI knowledge are also used by /ask to answer related questions, not just exact trigger matches. Turn the switch on per rule in Automation → Auto Reply."
       badge={<Chip label="AI" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.6875rem' }} />}>
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        Auto-reply rules you flag as “AI knowledge” are also used by the /ask AI to answer
-        related questions — not just exact trigger matches. Toggle a rule’s “AI knowledge”
-        switch on <strong>Automation → Auto Reply</strong>.
-      </Typography>
       {rules === null ? (
         <Typography variant="body2" color="text.secondary">Loading…</Typography>
       ) : knowledgeRules.length === 0 ? (
-        <Alert severity="info" icon={false} sx={{ fontSize: '0.8rem' }}>
-          No auto-reply rules are used as AI knowledge yet. Add rules on Automation → Auto Reply
-          and turn on their “AI knowledge” switch.
-        </Alert>
+        <Typography variant="body2" color="text.secondary">None yet.</Typography>
       ) : (
         <Box>
           <Typography variant="body2" fontWeight={600} mb={0.5}>

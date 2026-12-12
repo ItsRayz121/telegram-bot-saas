@@ -48,7 +48,7 @@ def fake_ai(monkeypatch, text, calls=None):
     import knowledge_api
     monkeypatch.setattr(knowledge_api.ai, "is_configured", lambda: True)
 
-    def complete(system, prompt, max_tokens=None):
+    def complete(system, prompt, max_tokens=None, guild_id=None):
         if calls is not None:
             calls.append((system, prompt))
         return types.SimpleNamespace(text=text, model="m", input_tokens=1, output_tokens=1) if text is not None else None

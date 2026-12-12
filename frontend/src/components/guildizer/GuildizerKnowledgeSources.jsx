@@ -6,6 +6,7 @@ import {
 import { Add, Delete, Sync, Article } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import guildizerApi from '../../services/guildizerApi';
+import HelpTip from '../HelpTip';
 import GuildizerSourceDrawer, { SCHEDULE_LABEL } from './GuildizerSourceDrawer';
 
 const TYPE_LABEL = { website: 'Website', twitter: 'X', youtube: 'YouTube' };
@@ -93,12 +94,13 @@ export default function GuildizerKnowledgeSources({ guildId }) {
 
   return (
     <Box>
-      <Typography variant="subtitle2" fontWeight={600} mb={0.5}>External sources</Typography>
-      <Typography variant="caption" color="text.secondary" display="block" mb={1.5}>
-        Let the assistant learn from a website, an X account or a YouTube channel. Nothing is fetched until you
-        press Sync now or pick a schedule. Answers state which source they come from, and an older version can be
-        restored at any time.
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+        <Typography variant="subtitle2" fontWeight={600}>External sources</Typography>
+        <HelpTip title="External sources">
+          The assistant can learn from a website, an X account or a YouTube channel. Nothing is fetched until you press
+          Sync now or pick a schedule. Answers say which source they come from, and an older version can be restored.
+        </HelpTip>
+      </Box>
       {!state.pro && <Alert severity="info" sx={{ mb: 1.5 }}>External sources are a Pro feature.</Alert>}
       {!state.enabled && <Alert severity="warning" sx={{ mb: 1.5 }}>Source syncing is temporarily paused by the platform.</Alert>}
 
