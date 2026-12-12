@@ -52,9 +52,14 @@ export function BotStatusDot({ online, compact = false }) {
     <Tooltip title={online
       ? 'Guildizer is online in this server.'
       : "Guildizer hasn't checked in for a few minutes. Your settings are kept and apply as soon as it's back."}>
-      <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, cursor: 'default' }}>
+      <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, cursor: 'default', position: 'relative' }}>
         <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: color }} />
-        <Box component="span" sx={compact ? { position: { xs: 'absolute', sm: 'static' }, width: { xs: 1, sm: 'auto' }, height: { xs: 1, sm: 'auto' }, overflow: 'hidden', clip: { xs: 'rect(0 0 0 0)', sm: 'auto' } } : undefined}>
+        {/* Compact: on phones the label is read by screen readers only. Sizes are
+            strings on purpose: in sx, width: 1 means 100%, which pushed the page sideways. */}
+        <Box component="span" sx={compact ? {
+          position: { xs: 'absolute', sm: 'static' }, width: { xs: '1px', sm: 'auto' }, height: { xs: '1px', sm: 'auto' },
+          overflow: 'hidden', whiteSpace: 'nowrap', clip: { xs: 'rect(0 0 0 0)', sm: 'auto' },
+        } : undefined}>
           {online ? 'Bot online' : 'Bot offline'}
         </Box>
       </Box>

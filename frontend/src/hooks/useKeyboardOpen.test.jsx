@@ -27,3 +27,23 @@ test('hook reports open after focusing an input on a shrunk viewport', () => {
   expect(seen).toBe(false);
   act(() => root.unmount()); el.remove();
 });
+
+test('Android WebView: keyboard still detected when innerHeight shrinks with the viewport', () => {
+  const listeners = {};
+  window.visualViewport = { height: 800, addEventListener: (t, f) => { listeners[t] = f; }, removeEventListener: () => {} };
+  Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true, writable: true });
+  let seen = null;
+  function Probe() { seen = useKeyboardOpen(); return <input aria-label="y" />; }
+  const el = document.createElement('div'); document.body.appendChild(el);
+  const root = createRoot(el);
+  act(() => { root.render(<Probe />); });
+  act(() => {
+    el.querySelector('input').focus();
+    window.visualViewport.height = 430; window.innerHeight = 430; // adjustResize: both shrink
+    listeners.resize();
+  });
+  expect(seen).toBe(true);
+  act(() => { el.querySelector('input').blur(); window.visualViewport.height = 800; window.innerHeight = 800; listeners.resize(); });
+  expect(seen).toBe(false);
+  act(() => root.unmount()); el.remove();
+});

@@ -50,13 +50,14 @@ def fake_ai(monkeypatch):
     monkeypatch.setattr(Config, "AI_MODEL", "", raising=False)
     bad = {"keys": set()}
 
-    def run(api_key, base_url, headers, model, system, prompt, max_tokens, image_url=None):
+    def run(api_key, base_url, headers, model, system, prompt, max_tokens, image_url=None, **_kw):
         calls.append((api_key, model))
         if api_key in bad["keys"]:
             raise RuntimeError("401 invalid key")
         return ai.AIResult(text="hi", model=model, input_tokens=1, output_tokens=1)
     monkeypatch.setattr(ai, "_run_openai", run)
     ai._guild_ai_cache.clear()
+    getattr(ai, "_own_key_down", {}).clear()
     return {"calls": calls, "bad": bad}
 
 
@@ -151,3 +152,35 @@ def test_model_choice_never_changes_the_platform_model(world, fake_ai):
     ai._guild_ai_cache.clear()
     ai.complete("s", "p", guild_id=G2)
     assert fake_ai["calls"][-1] == ("sk-platform", "gpt-4o-mini")
+
+
+def test_dead_own_key_rests_instead_of_being_called_on_every_message(world, fake_ai):
+    """An out-of-quota or revoked own key must not add a failing call (and its delay)
+    in front of every moderation check; saving a key again retries it at once."""
+    import ai
+    o = world[OWNER]
+    o.put(URL, json={"api_key": OWN_KEY})
+    ai._guild_ai_cache.clear()
+    fake_ai["bad"]["keys"].add(OWN_KEY)
+    ai.complete("s", "p", guild_id=G)
+    ai.complete("s", "p", guild_id=G)
+    assert [k for k, _ in fake_ai["calls"]] == [OWN_KEY, "sk-platform", "sk-platform"]
+    fake_ai["bad"]["keys"].clear()
+    o.put(URL, json={"api_key": OWN_KEY})
+    ai.complete("s", "p", guild_id=G)
+    assert fake_ai["calls"][-1][0] == OWN_KEY
+
+
+def test_own_key_client_fails_fast(monkeypatch):
+    """The SDK default (10 min timeout, 2 retries) would stall the bot on a slow key."""
+    import sys, types
+    import ai
+    seen = {}
+
+    class FakeOpenAI:
+        def __init__(self, **kw):
+            seen.update(kw)
+    monkeypatch.setitem(sys.modules, "openai", types.SimpleNamespace(OpenAI=FakeOpenAI))
+    ai._oai_clients.clear()
+    ai._openai_client("sk-own-fastfail-0000000000", None, None, own=True)
+    assert seen["max_retries"] == 0 and seen["timeout"] <= 30

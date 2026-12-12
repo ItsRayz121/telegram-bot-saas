@@ -111,13 +111,14 @@ _oai_clients: dict[tuple, object] = {}
 _anthropic_client = None
 
 
-def _openai_client(api_key: str, base_url: str | None, default_headers: dict | None):
+def _openai_client(api_key: str, base_url: str | None, default_headers: dict | None,
+                   own: bool = False):
     """Shared OpenAI-SDK client keyed by endpoint (works for OpenAI & OpenRouter).
     None if the SDK isn't installed or no key is set."""
     if not api_key:
         return None
     import hashlib
-    cache_key = (base_url or "openai", hashlib.sha256(api_key.encode()).hexdigest()[:16])
+    cache_key = (base_url or "openai", hashlib.sha256(api_key.encode()).hexdigest()[:16], own)
     if cache_key not in _oai_clients:
         try:
             from openai import OpenAI  # lazy: optional dependency
@@ -129,6 +130,11 @@ def _openai_client(api_key: str, base_url: str | None, default_headers: dict | N
             kwargs["base_url"] = base_url
         if default_headers:
             kwargs["default_headers"] = default_headers
+        if own:
+            # A server's own key fails fast so the platform fallback answers in time
+            # (SDK default: 10-minute timeout and 2 retries).
+            kwargs["timeout"] = 20.0
+            kwargs["max_retries"] = 0
         _oai_clients[cache_key] = OpenAI(**kwargs)
     return _oai_clients[cache_key]
 
@@ -172,8 +178,8 @@ def _attempt(provider: str, system: str, prompt: str, max_tokens: int,
 # --- low-level runners -------------------------------------------------------
 
 def _run_openai(api_key, base_url, headers, model, system, prompt, max_tokens,
-                image_url=None) -> AIResult | None:
-    client = _openai_client(api_key, base_url, headers)
+                image_url=None, own=False) -> AIResult | None:
+    client = _openai_client(api_key, base_url, headers, own=own)
     if client is None:
         return None
     if image_url:
@@ -240,6 +246,10 @@ ALLOWED_MODELS = ("gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-4.1")
 DEFAULT_GUILD_MODEL = "gpt-4o-mini"
 _GUILD_TTL = 60.0
 _guild_ai_cache: dict[int, tuple[float, str | None, str | None]] = {}
+# A server's own key that just failed (revoked, out of quota, slow) rests this long, so
+# it isn't a failing call in front of every message. Saving a key clears the rest.
+_OWN_KEY_REST = 300.0
+_own_key_down: dict[int, float] = {}
 
 
 def byok_enabled() -> bool:
@@ -250,6 +260,7 @@ def byok_enabled() -> bool:
 
 def forget_guild(guild_id: int) -> None:
     _guild_ai_cache.pop(int(guild_id), None)
+    _own_key_down.pop(int(guild_id), None)
 
 
 def _guild_ai(guild_id: int | None) -> tuple[str | None, str | None]:
@@ -293,14 +304,16 @@ def complete(system: str, prompt: str, max_tokens: int | None = None,
     sys_t = (system or "")[:4000]
     prompt_t = (prompt or "")[:6000]
     own_key, guild_model = _guild_ai(guild_id)
-    if own_key and byok_enabled():
+    import time
+    if own_key and byok_enabled() and time.monotonic() >= _own_key_down.get(int(guild_id), 0.0):
         try:
             result = _run_openai(own_key, None, None, guild_model or DEFAULT_GUILD_MODEL,
-                                 sys_t, prompt_t, mt)
+                                 sys_t, prompt_t, mt, own=True)
             if result is not None and result.text:
                 return result
         except Exception:  # noqa: BLE001 - a bad own key must not stop the platform AI
             log.warning("own AI key failed for guild %s; using the platform key", guild_id)
+        _own_key_down[int(guild_id)] = time.monotonic() + _OWN_KEY_REST
     primary = _provider()
     for provider in _provider_chain():
         # The server's model choice applies to its OWN key only: the platform key

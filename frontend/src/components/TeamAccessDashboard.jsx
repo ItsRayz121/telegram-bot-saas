@@ -342,7 +342,7 @@ function DetailDrawer({
             <IconButton onClick={onClose} aria-label="Close details" edge="end"><Close /></IconButton>
           </Stack>
           <Box sx={{ flex: 1, overflowY: 'auto', px: 2.5 }}>
-            <Typography id="ta-drawer-title" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+            <Typography id="ta-drawer-title" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', whiteSpace: 'nowrap', clip: 'rect(0 0 0 0)' }}>
               {`${row.name} — team access details`}
             </Typography>
 

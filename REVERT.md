@@ -5283,6 +5283,7 @@ git push origin main
 - New `guilds.ai_key_encrypted` / `guilds.ai_model` columns (self-heal adds them). A server owner can paste their own OpenAI key (stored encrypted, only the last 4 characters are ever shown) and pick a model from an allow-list (`gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4o`, `gpt-4.1`).
 - The model choice applies to the own key only; the platform key always uses its default model (no server can raise platform spend).
 - Text AI (`ai.complete`, `ai.ask`, smart moderation, knowledge-base answers, AI welcome / level-up lines, digest rewrite) tries the server's own key first; any error falls back to the platform key.
+- Follow-up commit "fix(guildizer): own AI key fails fast…" (same day): an own key now times out after 20 s with no SDK retries, and after any failure it rests for 5 minutes (platform key answers meanwhile; saving a key ends the rest). Revert that commit alone with `git revert <its sha>` to go back to retrying the own key on every call. Kill switch above still applies.
 - The unified-plan bridge (`admin.telegizer_token_tier`) keeps the last good plan for up to 6 hours when telegizer.com can't be reached or returns 5xx. Before, a blip showed paid servers as Free (e.g. "External sources are a Pro feature" on Enterprise). An expired login (4xx) still shows Free.
 
 ### To revert
@@ -5300,7 +5301,7 @@ git push origin main
 - `GUILDIZER_BYOK_ENABLED=0` on the Guildizer web service **and** the Discord Bot worker: own keys are ignored within ~60 s (per-server cache), no deploy.
 
 ### Safety properties (verified, not assumed)
-- `discord-board/backend/tests/test_guild_ai_key.py`: key stored encrypted and never returned, strangers can't read or set it, used only for its own server, a failing own key falls back to the platform key, model allow-list enforced (stale values use the default), kill switch and key removal return to the platform key.
+- `discord-board/backend/tests/test_guild_ai_key.py`: key stored encrypted and never returned, strangers can't read or set it, used only for its own server, a failing own key falls back to the platform key and then rests, the own-key client has a short timeout and no retries, model allow-list enforced (stale values use the default), kill switch and key removal return to the platform key.
 - `discord-board/backend/tests/test_plan_bridge.py`: network error and 5xx keep the last good tier; 401 still fails closed.
 
 ## Template — copy this for the next change

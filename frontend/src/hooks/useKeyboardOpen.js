@@ -23,8 +23,15 @@ export default function useKeyboardOpen() {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return undefined;
-    const check = () => {
-      const now = keyboardLooksOpen({ viewport: vv.height, layout: window.innerHeight, editing: editing() });
+    // Height with no keyboard. Compared against this, not window.innerHeight: in
+    // Android WebViews (Telegram on Android) the keyboard shrinks innerHeight too.
+    let base = Math.max(vv.height, window.innerHeight);
+    const check = (e) => {
+      // Moving focus from one field straight to another: the keyboard stays up.
+      if (e?.type === 'focusout' && e.relatedTarget?.matches?.(EDITABLE)) return;
+      const ed = editing();
+      if (!ed) base = Math.max(vv.height, window.innerHeight);
+      const now = keyboardLooksOpen({ viewport: vv.height, layout: Math.max(base, window.innerHeight), editing: ed });
       setOpen(now);
       if (now) {
         const a = document.activeElement;

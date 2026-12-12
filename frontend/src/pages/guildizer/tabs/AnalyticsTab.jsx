@@ -98,11 +98,13 @@ export default function AnalyticsTab({ guildId, server = null }) {
 function LeftOnDay({ guildId, day, onClose }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
-    if (!day) return;
+    if (!day) return undefined;
+    let live = true; // a late answer for an earlier bar must not fill this day's list
     setRows(null);
     guildizerApi.get(`/api/guilds/${guildId}/analytics/left?date=${day}`)
-      .then(({ data }) => setRows(data.members || []))
-      .catch(() => setRows(false));
+      .then(({ data }) => { if (live) setRows(data.members || []); })
+      .catch(() => { if (live) setRows(false); });
+    return () => { live = false; };
   }, [guildId, day]);
   const STATUS = { left: ['Left', 'default'], kicked: ['Kicked', 'warning'], banned: ['Banned', 'error'] };
   return (

@@ -75,7 +75,7 @@ export default function DiscordAccount({ me, dense = false, onDisconnect = null,
       <Box sx={{ minWidth: 0, textAlign: 'left', lineHeight: 1.2 }}>
         <Typography variant="body2" fontWeight={600} noWrap component="span" display="block">{name}</Typography>
         <Typography variant="caption" color="text.secondary" noWrap component="span" display="block">
-          <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Connected as </Box>
+          <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', whiteSpace: 'nowrap', clip: 'rect(0 0 0 0)' }}>Connected as </Box>
           {discordHandle(me)}
         </Typography>
       </Box>
