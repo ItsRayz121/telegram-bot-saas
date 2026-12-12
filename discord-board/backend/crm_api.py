@@ -114,6 +114,36 @@ def update_member(guild_id: int, user_id: int):
     return jsonify(member=m.to_dict())
 
 
+@crm_bp.get("/api/guilds/<int:guild_id>/analytics/left")
+@login_required
+def left_on_day(guild_id: int):
+    """Tracked members who left, were kicked or banned on one UTC day (newest first).
+    Feeds the drill-down behind a 'Leaves per day' bar. Members who rejoined since are
+    not listed (their leave mark is cleared), and people who never chatted have no
+    member row, so this can be shorter than the bar's count."""
+    ok, err = _manage_or_403(guild_id)
+    if not ok:
+        return err
+    raw = (request.args.get("date") or "").strip()
+    try:
+        start = datetime.strptime(raw, "%Y-%m-%d")
+    except ValueError:
+        return jsonify(error="bad_date"), 400
+    rows = (
+        g.db.query(Member)
+        .filter(Member.guild_id == guild_id, Member.removed_at >= start,
+                Member.removed_at < start + timedelta(days=1))
+        .order_by(Member.removed_at.desc())
+        .limit(200)
+        .all()
+    )
+    return jsonify(date=raw, members=[{
+        "user_id": str(m.user_id), "username": m.username,
+        "status": m.removed_reason or "left", "at": m.removed_at.isoformat() + "Z",
+        "level": m.level, "xp": m.xp,
+    } for m in rows])
+
+
 @crm_bp.get("/api/guilds/<int:guild_id>/analytics")
 @login_required
 def analytics(guild_id: int):

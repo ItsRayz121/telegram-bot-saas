@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Grid, Card, CardContent, Typography, CircularProgress, Alert,
-  ToggleButtonGroup, ToggleButton, Stack,
+  ToggleButtonGroup, ToggleButton, Stack, Dialog, DialogTitle, DialogContent, List, ListItem,
+  ListItemText, Chip, IconButton,
 } from '@mui/material';
+import { Close } from '@mui/icons-material';
+import { shortDay } from '../../../components/charts/DailyBars';
 import guildizerApi from '../../../services/guildizerApi';
 import DailyBars from '../../../components/charts/DailyBars';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
@@ -12,6 +15,7 @@ export default function AnalyticsTab({ guildId, server = null }) {
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
   const [days, setDays] = useState(14);
+  const [leftDay, setLeftDay] = useState(null);
 
   const load = useCallback(async (d = days) => {
     try {
@@ -64,28 +68,72 @@ export default function AnalyticsTab({ guildId, server = null }) {
         <BarsCard id="analytics.overview.joins" title="Joins per day" series={data.series} field="joins" label="Joins" color="#3BA55D" />
       </Grid>
       <Grid item xs={12} md={6}>
-        <BarsCard id="analytics.overview.leaves" title="Leaves per day" series={data.series} field="leaves" label="Leaves" color="#ED4245" />
+        <BarsCard id="analytics.overview.leaves" title="Leaves per day" series={data.series} field="leaves" label="Leaves" color="#ED4245"
+          help="Tap a bar to see who left that day."
+          onBarClick={(day) => setLeftDay(day)} />
       </Grid>
       <Grid item xs={12} md={6}>
         <BarsCard id="analytics.overview.mod" title="Moderation actions per day" series={data.series} field="mod_actions" label="Mod actions" color="#FAA61A" />
       </Grid>
       <Grid item xs={12} md={6}>
         <GuildizerCollapsibleCard id="analytics.overview.levels" title="Members by level">
-          {(data.level_distribution || []).map((b) => {
-            const top = Math.max(1, ...(data.level_distribution || []).map((x) => x.members));
-            return (
-              <Stack key={b.label} direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
-                <Typography variant="caption" sx={{ width: 48 }}>Lvl {b.label}</Typography>
-                <Box sx={{ flex: 1, height: 14, borderRadius: 1, bgcolor: 'action.hover' }}>
-                  <Box sx={{ width: `${(b.members / top) * 100}%`, height: '100%', borderRadius: 1, bgcolor: '#5865F2' }} />
-                </Box>
-                <Typography variant="caption" sx={{ width: 40, textAlign: 'right' }}>{b.members}</Typography>
-              </Stack>
-            );
-          })}
+          <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))' }}>
+            {(data.level_distribution || []).map((b) => (
+              <Box key={b.label} data-testid="level-tile"
+                sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1, textAlign: 'center', opacity: b.members ? 1 : 0.55 }}>
+                <Typography variant="h6" fontWeight={700} lineHeight={1.2}>{(b.members || 0).toLocaleString()}</Typography>
+                <Typography variant="caption" color="text.secondary">Lvl {b.label}</Typography>
+              </Box>
+            ))}
+          </Box>
         </GuildizerCollapsibleCard>
       </Grid>
+      <LeftOnDay guildId={guildId} day={leftDay} onClose={() => setLeftDay(null)} />
     </Grid>
+  );
+}
+
+// Who left on one day (tap a "Leaves per day" bar). Only members the bot tracked are
+// listed, so the list can be shorter than the bar.
+function LeftOnDay({ guildId, day, onClose }) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    if (!day) return;
+    setRows(null);
+    guildizerApi.get(`/api/guilds/${guildId}/analytics/left?date=${day}`)
+      .then(({ data }) => setRows(data.members || []))
+      .catch(() => setRows(false));
+  }, [guildId, day]);
+  const STATUS = { left: ['Left', 'default'], kicked: ['Kicked', 'warning'], banned: ['Banned', 'error'] };
+  return (
+    <Dialog open={!!day} onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle sx={{ display: 'flex', alignItems: 'center', pr: 1 }}>
+        <Box sx={{ flex: 1 }}>Left on {day ? shortDay(day) : ''}</Box>
+        <IconButton aria-label="Close" onClick={onClose}><Close /></IconButton>
+      </DialogTitle>
+      <DialogContent dividers>
+        {rows === null && <Box sx={{ display: 'grid', placeItems: 'center', py: 2 }}><CircularProgress size={22} /></Box>}
+        {rows === false && <Alert severity="warning">Could not load the list.</Alert>}
+        {rows && rows.length === 0 && (
+          <Typography variant="body2" color="text.secondary">No tracked members left that day (people who never chatted aren't tracked).</Typography>
+        )}
+        {rows && rows.length > 0 && (
+          <List dense disablePadding>
+            {rows.map((m) => {
+              const [label, color] = STATUS[m.status] || STATUS.left;
+              return (
+                <ListItem key={m.user_id} disableGutters
+                  secondaryAction={<Chip size="small" variant="outlined" color={color} label={label} />}>
+                  <ListItemText primary={m.username || m.user_id}
+                    secondary={new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    primaryTypographyProps={{ noWrap: true }} sx={{ pr: 9 }} />
+                </ListItem>
+              );
+            })}
+          </List>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -110,15 +158,15 @@ function StatCard({ label, value }) {
   );
 }
 
-function BarsCard({ id, title, series, field, color, label }) {
+function BarsCard({ id, title, series, field, color, label, help, onBarClick }) {
   const total = (series || []).reduce((a, d) => a + (Number(d[field]) || 0), 0);
   const avg = series && series.length ? total / series.length : 0;
   return (
-    <GuildizerCollapsibleCard id={id} title={title}>
+    <GuildizerCollapsibleCard id={id} title={title} help={help}>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
         Total {total.toLocaleString()} · Avg {avg.toFixed(1)}/day
       </Typography>
-      <DailyBars series={series} dateKey="day" keys={[{ key: field, label: label || title, color }]} />
+      <DailyBars series={series} dateKey="day" keys={[{ key: field, label: label || title, color }]} onBarClick={onBarClick} />
     </GuildizerCollapsibleCard>
   );
 }

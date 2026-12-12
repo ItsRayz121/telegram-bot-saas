@@ -5,6 +5,7 @@ import {
 } from '@mui/material';
 import { Delete, Add, ContentCopy, Send } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
+import HelpTip from '../../../components/HelpTip';
 
 const ROLE_HELP = {
   manager: 'Manager: full control of this server in the dashboard.',
@@ -85,12 +86,13 @@ export default function TeamTab({ guildId }) {
 
   return (
     <Card variant="outlined"><CardContent>
-      <Typography variant="h6" fontWeight={600}>Team access</Typography>
-      <Typography variant="caption" color="text.secondary" display="block" mb={2}>
-        Give dashboard access to people who don't have Manage Server on Discord. Invite someone
-        directly (the bot sends them a message with Accept / Decline) or share a one-use code that
-        they redeem from the Discord page. Invitations expire after 7 days.
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+        <Typography variant="h6" fontWeight={600}>Team access</Typography>
+        <HelpTip title="Team access">
+          Give dashboard access to people without Manage Server on Discord. Invite someone directly (the bot sends
+          them Accept / Decline) or share a one-use code they redeem on the Discord page. Invitations expire after 7 days.
+        </HelpTip>
+      </Box>
       {disabled && <Alert severity="warning" sx={{ mb: 1 }}>Team access is switched off right now. Existing members cannot sign in to this server until it is turned back on.</Alert>}
       {readOnly && <Alert severity="info" sx={{ mb: 1 }}>You have view-only access, so you can see the team but not change it.</Alert>}
       {error && <Alert severity="warning" sx={{ mb: 1 }} onClose={() => setError(null)}>{error}</Alert>}
@@ -105,11 +107,12 @@ export default function TeamTab({ guildId }) {
               onChange={(e) => setQuery(e.target.value)} />
             <RoleSelect value={directRole} onChange={setDirectRole} disabled={disabled} />
           </Stack>
-          <Typography variant="caption" color="text.secondary" display="block" mt={0.5}>
-            {team.direct_enabled === false
-              ? 'Direct invitations are paused. Use an access code below.'
-              : `${ROLE_HELP[directRole]} Only people already in this server's member list can be invited.`}
-          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0.25 }}>
+            <Typography variant="caption" color="text.secondary">
+              {team.direct_enabled === false ? 'Direct invitations are paused. Use an access code.' : 'Only members of this server can be invited.'}
+            </Typography>
+            {team.direct_enabled !== false && <HelpTip kind="info" title="Roles">{ROLE_HELP[directRole]}</HelpTip>}
+          </Box>
           {found.length > 0 && (
             <List dense>
               {found.map((m) => (
@@ -130,8 +133,9 @@ export default function TeamTab({ guildId }) {
             <Typography variant="subtitle2" fontWeight={600}>Access code</Typography>
             <Stack direction="row" spacing={1} alignItems="center">
               <RoleSelect value={codeRole} onChange={setCodeRole} disabled={disabled} />
-              <Button startIcon={<Add />} variant="outlined" size="small" disabled={busy || disabled} onClick={createInvite}>
-                New invite code
+              <Button startIcon={<Add />} variant="outlined" size="small" disabled={busy || disabled} onClick={createInvite}
+                sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                New code
               </Button>
             </Stack>
           </Stack>

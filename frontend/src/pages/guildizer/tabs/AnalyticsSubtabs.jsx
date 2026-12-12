@@ -8,8 +8,10 @@ import {
   Box, Card, CardContent, Typography, Chip, CircularProgress, Alert,
   IconButton, TextField, InputAdornment, Stack, Button, Menu, MenuItem, Divider,
   Table, TableHead, TableBody, TableRow, TableCell, Collapse, ToggleButtonGroup,
-  ToggleButton, Tooltip,
+  ToggleButton, Tooltip, Paper, useTheme,
 } from '@mui/material';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import HelpTip from '../../../components/HelpTip';
 import {
   Delete, Search, Download, Gavel, EmojiEvents,
   WarningAmber, VolumeOff, VolumeUp, LockOpen, PersonRemove, Block,
@@ -99,6 +101,13 @@ export function ModActionMenu({ guildId, userId, username, reason, onActed }) {
   );
 }
 
+const shortWallet = (w) => (w && w.length > 14 ? `${w.slice(0, 6)}…${w.slice(-4)}` : w);
+function usePhone() {
+  const theme = useTheme();
+  return useMediaQuery(theme.breakpoints.down('md'));
+}
+const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '');
+
 // ── Leaderboard ────────────────────────────────────────────────────────────────
 export function LeaderboardSubtab({ guildId }) {
   const [board, setBoard] = useState(null);
@@ -125,6 +134,7 @@ export function LeaderboardSubtab({ guildId }) {
   const periodXp = period !== 'all';
   const xpLabel = period === '1d' ? 'XP (Today)' : period === '7d' ? 'XP (7d)' : period === '30d' ? 'XP (30d)' : 'XP (All Time)';
   const [exporting, setExporting] = useState(false);
+  const phone = usePhone();
   // The list shows 50; the CSV fetches every ranked member (server cap 20,000).
   const exportCsv = async () => {
     setExporting(true);
@@ -156,9 +166,10 @@ export function LeaderboardSubtab({ guildId }) {
           <EmojiEvents color="primary" />
           <Typography variant="h6" fontWeight={600}>XP leaderboard</Typography>
         </Box>
-        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-          <ToggleButtonGroup size="small" exclusive value={period} onChange={(_, v) => v && setPeriod(v)}>
-            {PERIODS.map((p) => <ToggleButton key={p.value} value={p.value} sx={{ px: 1.2 }}>{p.label}</ToggleButton>)}
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <ToggleButtonGroup size="small" exclusive value={period} onChange={(_, v) => v && setPeriod(v)}
+            sx={{ width: { xs: '100%', md: 'auto' }, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)' }}>
+            {PERIODS.map((p) => <ToggleButton key={p.value} value={p.value} sx={{ px: 1.2, whiteSpace: 'nowrap' }}>{p.label}</ToggleButton>)}
           </ToggleButtonGroup>
           <Button size="small" variant={walletOnly ? 'contained' : 'outlined'} onClick={() => setWalletOnly((v) => !v)}>Has wallet</Button>
           {removedCount > 0 && (
@@ -187,6 +198,31 @@ export function LeaderboardSubtab({ guildId }) {
             action: <ModActionMenu guildId={guildId} userId={m.user_id} username={m.username} reason="Leaderboard action" onActed={load} />,
           }))}
         />
+        {phone ? (
+          <Stack spacing={0.75}>
+            {shown.map((m) => (
+              <Paper key={m.user_id} variant="outlined" data-testid="board-row"
+                sx={{ p: 1, borderRadius: 2, display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                <Typography sx={{ width: 28, textAlign: 'center', fontWeight: 600, flexShrink: 0 }}>
+                  {m.rank === 1 ? '🥇' : m.rank === 2 ? '🥈' : m.rank === 3 ? '🥉' : m.rank}
+                </Typography>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                    <Typography variant="body2" fontWeight={600} noWrap>{m.username || m.user_id}</Typography>
+                    <RemovedBadge removed={m.removed} />
+                  </Box>
+                  <Typography variant="caption" color="text.secondary" noWrap display="block">
+                    {[`Lv ${m.level}`, m.role, m.wallet && shortWallet(m.wallet)].filter(Boolean).join(' · ')}
+                  </Typography>
+                </Box>
+                <Typography variant="body2" fontWeight={700} color="primary.main" sx={{ flexShrink: 0 }}>
+                  {((periodXp ? m.xp_period : m.xp) || 0).toLocaleString()}
+                </Typography>
+                <ModActionMenu guildId={guildId} userId={m.user_id} username={m.username} reason="Leaderboard action" onActed={load} />
+              </Paper>
+            ))}
+          </Stack>
+        ) : (
         <Box sx={{ overflowX: 'auto' }}>
           <Table size="small" sx={{ minWidth: 560 }}>
             <TableHead><TableRow>
@@ -204,7 +240,7 @@ export function LeaderboardSubtab({ guildId }) {
                     <TableCell align="right" sx={{ color: 'primary.main', fontWeight: 600 }}>{((periodXp ? m.xp_period : m.xp) || 0).toLocaleString()}</TableCell>
                     <TableCell align="right">{m.level}</TableCell>
                     <TableCell>{m.role ? <Chip size="small" variant="outlined" label={m.role} /> : '—'}</TableCell>
-                    <TableCell>{m.wallet ? <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>{m.wallet.length > 14 ? `${m.wallet.slice(0, 6)}…${m.wallet.slice(-4)}` : m.wallet}</Typography> : '—'}</TableCell>
+                    <TableCell>{m.wallet ? <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>{shortWallet(m.wallet)}</Typography> : '—'}</TableCell>
                     <TableCell align="right"><ModActionMenu guildId={guildId} userId={m.user_id} username={m.username} reason="Leaderboard action" onActed={load} /></TableCell>
                   </TableRow>
                 );
@@ -212,6 +248,7 @@ export function LeaderboardSubtab({ guildId }) {
             </TableBody>
           </Table>
         </Box>
+        )}
         </>
       )}
     </CardContent></Card>
@@ -224,21 +261,23 @@ export function AuditLogSubtab({ guildId }) {
     <>
       <InsightsStrip guildId={guildId} kind="audit" />
       <EventFeed guildId={guildId} title="Audit log" limit={150}
-        subtitle="Moderation actions (bans, kicks, mutes, warns, purges) logged by your bot in this server."
+        help="Moderation actions (bans, kicks, mutes, warnings, purges and AutoMod removals) the bot logged in this server. Tap a row for the full detail."
         showActions />
     </>
   );
 }
 
 export function AIActivitySubtab({ guildId }) {
+  const [, setParams] = useSearchParams();
   return (
     <Stack spacing={0}>
-      <InsightsStrip guildId={guildId} kind="ai" />
+      <InsightsStrip guildId={guildId} kind="ai"
+        onChangeModel={() => setParams({ tab: 'AI & Integrations', sub: 'Knowledge Base', focus: 'ai.platform_ai' })} />
       <AIStatusPanel guildId={guildId} />
       <GuildizerCollapsibleCard id="analytics.ai_activity" title="AI activity" defaultOpen>
         <EventFeed guildId={guildId} title="AI activity" limit={200} bare
           filter={(e) => AI_CATEGORIES.has(e.category)}
-          subtitle="Smart-moderation, image-AI and knowledge-base actions taken by the AI. Click a row to preview what the AI acted on."
+          help="Smart-moderation, image-AI and knowledge-base actions taken by the AI. Tap a row to see what it acted on."
           emptyText="No AI actions yet. Enable Smart mod, Image AI or the knowledge base to see activity here." />
       </GuildizerCollapsibleCard>
     </Stack>
@@ -295,8 +334,9 @@ function AIStatusPanel({ guildId }) {
   );
 }
 
-function EventFeed({ guildId, title, subtitle, limit, filter, showActions, bare, emptyText = 'No events yet.' }) {
+function EventFeed({ guildId, title, help, limit, filter, showActions, bare, emptyText = 'No events yet.' }) {
   const [events, setEvents] = useState(null);
+  const phone = usePhone();
   const [error, setError] = useState(null);
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState(null);
@@ -321,15 +361,43 @@ function EventFeed({ guildId, title, subtitle, limit, filter, showActions, bare,
   const inner = (
     <>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1} mb={1}>
-        {!bare && <Typography variant="h6" fontWeight={600}>{title}</Typography>}
+        {!bare && (
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            <Typography variant="h6" fontWeight={600}>{title}</Typography>
+            {help && <HelpTip title={title}>{help}</HelpTip>}
+          </Box>
+        )}
         <TextField size="small" placeholder="Search action, target, reason, detail…" value={query}
           onChange={(e) => setQuery(e.target.value)} sx={{ minWidth: { sm: 300 }, flex: bare ? 1 : 'unset' }}
           InputProps={{ startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }} />
       </Stack>
-      {subtitle && <Typography variant="body2" color="text.secondary" mb={1.5}>{subtitle}</Typography>}
       {error && <Alert severity="warning" sx={{ mb: 1 }}>{error}</Alert>}
       {shown.length === 0 ? (
         <Typography variant="body2" color="text.secondary">{query.trim() ? 'No events match your search.' : emptyText}</Typography>
+      ) : phone ? (
+        <Stack spacing={0.75}>
+          {shown.map((e) => (
+            <Paper key={e.id} variant="outlined" data-testid="event-row" onClick={() => setOpenId(openId === e.id ? null : e.id)}
+              sx={{ p: 1, borderRadius: 2, cursor: 'pointer', minWidth: 0 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                <Chip size="small" variant="outlined" color={ACTION_COLOR[e.action] || 'default'} label={e.action || '—'} sx={{ flexShrink: 0 }} />
+                <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{e.username || e.user_id || '—'}</Typography>
+                <Typography variant="caption" color="text.disabled" sx={{ flexShrink: 0 }}>{when(e.created_at)}</Typography>
+                {showActions && (
+                  <Box onClick={(ev) => ev.stopPropagation()} sx={{ flexShrink: 0 }}>
+                    <ModActionMenu guildId={guildId} userId={e.user_id} username={e.username} reason={CAT_LABEL[e.category] || e.category} onActed={reload} />
+                  </Box>
+                )}
+              </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.5, minWidth: 0 }}>
+                <Chip size="small" variant="outlined" color={CAT_COLOR[e.category] || 'default'} label={CAT_LABEL[e.category] || e.category}
+                  sx={{ height: 20, fontSize: 11, flexShrink: 0 }} />
+                <Typography variant="caption" color="text.secondary" noWrap={openId !== e.id}
+                  sx={{ flex: 1, minWidth: 0, whiteSpace: openId === e.id ? 'pre-wrap' : undefined }}>{e.detail || '—'}</Typography>
+              </Box>
+            </Paper>
+          ))}
+        </Stack>
       ) : (
         <Box sx={{ overflowX: 'auto' }}>
           <Table size="small" sx={{ minWidth: 720 }}>
@@ -383,6 +451,7 @@ export function WarningsSubtab({ guildId }) {
   const [error, setError] = useState(null);
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState(null);
+  const phone = usePhone();
 
   const reload = useCallback(() => guildizerApi.get(`/api/guilds/${guildId}/warnings?limit=100`)
     .then(({ data }) => setWarnings(data.warnings || []))
@@ -406,16 +475,39 @@ export function WarningsSubtab({ guildId }) {
   return (
     <Card variant="outlined"><CardContent>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1} mb={1}>
-        <Typography variant="h6" fontWeight={600}>⚠️ Active Warnings <Chip size="small" label={warnings.length} sx={{ ml: 0.5 }} /></Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <Typography variant="h6" fontWeight={600}>Active warnings</Typography>
+          <Chip size="small" label={warnings.length} sx={{ ml: 0.75 }} />
+          <HelpTip title="Active warnings">Warnings from staff or AutoMod. They stay on record until a moderator removes them, so every stored warning counts. Tap a row for the full reason.</HelpTip>
+        </Box>
         <TextField size="small" placeholder="Search member, reason, moderator…" value={query}
           onChange={(e) => setQuery(e.target.value)} sx={{ minWidth: { sm: 300 } }}
           InputProps={{ startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }} />
       </Stack>
       <InsightsStrip guildId={guildId} kind="warnings" />
-      <Typography variant="body2" color="text.secondary" mb={1.5}>Active warnings issued by admins or AutoMod. Click any row to see full details.</Typography>
       {error && <Alert severity="warning" sx={{ mb: 1 }} onClose={() => setError(null)}>{error}</Alert>}
       {shown.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">{query.trim() ? 'No warnings match your search.' : 'No warnings on record. 🎉'}</Typography>
+        <Typography variant="body2" color="text.secondary">{query.trim() ? 'No warnings match your search.' : 'No warnings on record.'}</Typography>
+      ) : phone ? (
+        <Stack spacing={0.75}>
+          {shown.map((w) => (
+            <Paper key={w.id} variant="outlined" data-testid="warning-row" onClick={() => setOpenId(openId === w.id ? null : w.id)}
+              sx={{ p: 1, borderRadius: 2, cursor: 'pointer', minWidth: 0 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{w.username || w.user_id}</Typography>
+                <Typography variant="caption" color="text.disabled" sx={{ flexShrink: 0 }}>{when(w.created_at)}</Typography>
+                <Box onClick={(ev) => ev.stopPropagation()} sx={{ display: 'flex', flexShrink: 0 }}>
+                  <ModActionMenu guildId={guildId} userId={w.user_id} username={w.username} reason={w.reason} onActed={reload} />
+                  <IconButton aria-label="Remove warning" size="small" color="error" onClick={() => remove(w.id)}><Delete fontSize="small" /></IconButton>
+                </Box>
+              </Box>
+              <Typography variant="caption" color="text.secondary" noWrap={openId !== w.id} display="block"
+                sx={{ whiteSpace: openId === w.id ? 'pre-wrap' : undefined }}>
+                {w.reason || 'no reason'} · {w.moderator_name || '@AutoMod'}
+              </Typography>
+            </Paper>
+          ))}
+        </Stack>
       ) : (
         <Box sx={{ overflowX: 'auto' }}>
           <Table size="small" sx={{ minWidth: 680 }}>

@@ -10,6 +10,10 @@ import { Box, Tooltip, Typography } from '@mui/material';
  * series:  [{ [dateKey]: 'YYYY-MM-DD', ...numbers }]
  * keys:    [{ key, label, color }]   one entry = plain bars, several = grouped bars
  * compact: smaller chart for summary strips (value labels stay)
+ * onBarClick(day): optional; makes each day tappable (e.g. "who left that day")
+ *
+ * The bars always fit the width (no sideways scrolling on phones): with many days the
+ * columns get narrow and the value labels smaller; the tooltip keeps the exact numbers.
  */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -26,7 +30,7 @@ function fmtVal(v) {
   return String(v);
 }
 
-export default function DailyBars({ series, keys, dateKey = 'date', height = 132, compact = false, ariaLabel }) {
+export default function DailyBars({ series, keys, dateKey = 'date', height = 132, compact = false, ariaLabel, onBarClick }) {
   const rows = (series || []).map((d) => ({
     day: d[dateKey],
     vals: keys.map((k) => Number(d[k.key]) || 0),
@@ -35,19 +39,17 @@ export default function DailyBars({ series, keys, dateKey = 'date', height = 132
 
   const n = keys.length;
   const max = Math.max(1, ...rows.flatMap((r) => r.vals));
-  const colMin = (n > 1 ? 14 + n * 20 : rows.length > 14 ? 30 : 36) + (compact ? -6 : 0);
-  const tickEvery = rows.length > 21 ? 3 : rows.length > 10 ? 2 : 1;
+  const tickEvery = rows.length > 21 ? 5 : rows.length > 10 ? 3 : 1;
   const plotH = height - LABEL_H - 4;
   const fmt = (v) => v.toLocaleString();
-  const fs = compact ? 10 : 11;
+  const fs = rows.length * n > 20 ? 8.5 : rows.length * n > 10 ? 9.5 : compact ? 10 : 11;
 
   return (
     <Box
-      role="img"
-      tabIndex={0} // the chart scrolls sideways on narrow screens, so keyboard users must be able to focus and scroll it
+      role={onBarClick ? 'group' : 'img'}
       aria-label={ariaLabel || keys.map((k) => k.label).join(', ') + ' per day'}
       sx={{
-        overflowX: 'auto', overflowY: 'hidden', pb: 0.5, width: '100%',
+        overflow: 'hidden', pb: 0.5, width: '100%', minWidth: 0,
         '@keyframes dbGrow': { from: { transform: 'scaleY(0)' }, to: { transform: 'scaleY(1)' } },
         '@keyframes dbFade': { from: { opacity: 0 }, to: { opacity: 1 } },
       }}
@@ -64,9 +66,8 @@ export default function DailyBars({ series, keys, dateKey = 'date', height = 132
       )}
       <Box sx={{
         display: 'grid',
-        gridTemplateColumns: `repeat(${rows.length}, minmax(${colMin}px, 1fr))`,
-        columnGap: '4px',
-        minWidth: rows.length * (colMin + 4),
+        gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))`,
+        columnGap: rows.length > 20 ? '2px' : '4px',
       }}>
         {rows.map((r, i) => (
           <Tooltip
@@ -81,10 +82,18 @@ export default function DailyBars({ series, keys, dateKey = 'date', height = 132
               </span>
             )}
           >
-            <Box sx={{
-              display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: '2px',
-              height, cursor: 'default', '&:hover .db-bar': { filter: 'brightness(1.2)' },
-            }}>
+            <Box
+              {...(onBarClick ? {
+                role: 'button', tabIndex: 0,
+                'aria-label': `${shortDay(r.day)}: ${keys.map((k, ki) => `${fmt(r.vals[ki])} ${k.label}`).join(', ')}`,
+                onClick: () => onBarClick(r.day),
+                onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onBarClick(r.day); } },
+              } : {})}
+              sx={{
+                display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: '2px', minWidth: 0,
+                height, cursor: onBarClick ? 'pointer' : 'default', '&:hover .db-bar': { filter: 'brightness(1.2)' },
+                '&:focus-visible': { outline: 2, outlineColor: 'primary.main', borderRadius: 1 },
+              }}>
               {r.vals.map((v, ki) => {
                 const barH = v === 0 ? 2 : Math.max(4, (v / max) * plotH);
                 return (
@@ -92,7 +101,8 @@ export default function DailyBars({ series, keys, dateKey = 'date', height = 132
                     <Typography component="span" sx={{
                       height: LABEL_H, lineHeight: `${LABEL_H}px`, fontSize: fs, fontWeight: v === 0 ? 500 : 600,
                       fontVariantNumeric: 'tabular-nums', color: v === 0 ? 'text.disabled' : 'text.primary',
-                      whiteSpace: 'nowrap', opacity: 0, animation: `dbFade .4s ease ${120 + i * 25}ms forwards`,
+                      visibility: rows.length * n > 20 ? 'hidden' : 'visible',
+                      whiteSpace: 'nowrap', overflow: 'visible', opacity: 0, animation: `dbFade .4s ease ${120 + i * 25}ms forwards`,
                       '@media (prefers-reduced-motion: reduce)': { animation: 'none', opacity: 1 },
                     }}>{fmtVal(v)}</Typography>
                     <Box className="db-bar" sx={{

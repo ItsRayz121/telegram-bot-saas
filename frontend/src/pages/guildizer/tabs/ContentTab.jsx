@@ -195,10 +195,8 @@ export function SchedulerCard({ guildId, messages, channels, onChanged }) {
   }
 
   return (
-    <GuildizerCollapsibleCard id="members.content.scheduled_messages" title="Scheduled messages">
-      <Typography variant="body2" color="text.secondary" mb={2}>
-        Queue one-off or recurring posts to a channel, optionally with a rich embed.
-      </Typography>
+    <GuildizerCollapsibleCard id="members.content.scheduled_messages" title="Scheduled messages"
+      help="One-off or repeating posts to a channel, with an optional rich embed. Times use your account's default timezone.">
       <TextField fullWidth multiline minRows={2} size="small" margin="dense" label="Message"
         value={content} inputProps={{ maxLength: 2000 }} onChange={(e) => setContent(e.target.value)} />
       <TextField select fullWidth size="small" margin="dense" label="Channel"
@@ -356,11 +354,8 @@ export function PollsCard({ guildId, polls, channels, onChanged }) {
     : form.mode === 'schedule' ? 'Schedule poll' : 'Post poll';
 
   return (
-    <GuildizerCollapsibleCard id="members.content.polls_native" title="Polls (native)">
-      <Typography variant="body2" color="text.secondary" mb={2}>
-        Post a native Discord poll with timed voting and optional multiple choice.
-        Post it now, schedule it for later, or save it as a draft.
-      </Typography>
+    <GuildizerCollapsibleCard id="members.content.polls_native" title="Polls"
+      help="A Discord poll with timed voting and optional multiple choice. Post it now, schedule it, or save it as a draft.">
       <TextField fullWidth size="small" margin="dense" label="Question"
         value={form.question} inputProps={{ maxLength: 300 }} onChange={(e) => set({ question: e.target.value })} />
 
@@ -480,11 +475,8 @@ export function AutoResponsesCard({ guildId, responses, onChanged }) {
   }
 
   return (
-    <GuildizerCollapsibleCard id="members.content.auto_responses" title="Auto-responses">
-      <Typography variant="body2" color="text.secondary" mb={2}>
-        Automatically reply when a message matches a trigger phrase. Flag one as
-        <b> AI knowledge</b> and the /ask AI can also answer related questions from it.
-      </Typography>
+    <GuildizerCollapsibleCard id="members.content.auto_responses" title="Auto-responses"
+      help="Replies automatically when a message matches a trigger phrase. Flag one as AI knowledge and /ask can also answer related questions from it.">
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <TextField size="small" margin="dense" label="Trigger" value={trigger}
           inputProps={{ maxLength: 120 }} onChange={(e) => setTrigger(e.target.value)} sx={{ flex: 1 }} />

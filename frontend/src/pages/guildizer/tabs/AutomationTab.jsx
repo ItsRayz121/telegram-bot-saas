@@ -109,10 +109,8 @@ export function WorkflowsCard({ guildId, workflows, channels, roles, onChanged }
   }
 
   return (
-    <GuildizerCollapsibleCard id="automation.workflows" title="Workflows">
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        When a trigger fires, the bot runs the action. Placeholders in messages: {'{user} {server} {channel}'}
-      </Typography>
+    <GuildizerCollapsibleCard id="automation.workflows" title="Workflows"
+      help="When the trigger fires, the bot runs the action. Placeholders in messages: {user} {server} {channel}">
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} useFlexGap flexWrap="wrap">
         <TextField size="small" label="Name" value={name} onChange={(e) => setName(e.target.value)} sx={{ minWidth: 160 }} />
         <TextField select size="small" label="Trigger" value={trigger} onChange={(e) => setTrigger(e.target.value)} sx={{ minWidth: 180 }}>
@@ -235,12 +233,8 @@ export function MirrorsCard({ guildId, mirrors, channels, onChanged }) {
   };
 
   return (
-    <GuildizerCollapsibleCard id="automation.channel_mirroring" title="Channel mirroring">
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        Reposts messages to other channels via webhook, keeping the author's name and avatar.
-        Pick one source and one or more destinations on this server — or paste a channel ID to
-        mirror into another server the bot is in.
-      </Typography>
+    <GuildizerCollapsibleCard id="automation.channel_mirroring" title="Channel mirroring"
+      help="Reposts messages to other channels through a webhook, keeping the author's name and avatar. Pick one source and one or more destinations here, or paste a channel ID to mirror into another server the bot is in.">
       <TextField select fullWidth size="small" margin="dense" label="Source channel"
         value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
         {channels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
@@ -362,10 +356,8 @@ export function WebhooksCard({ guildId, inbound, outbound, channels, onChanged }
   }
 
   return (
-    <GuildizerCollapsibleCard id="automation.webhooks" title="Webhooks">
-      <Typography variant="body2" color="text.secondary" mb={2}>
-        Receive external POSTs into a channel, or forward server events to your own URL.
-      </Typography>
+    <GuildizerCollapsibleCard id="automation.webhooks" title="Webhooks"
+      help="Inbound: an outside service POSTs to a URL and the message appears in a channel. Outbound: server events are sent to your own URL, optionally signed with an HMAC secret.">
 
       <Typography variant="subtitle2" fontWeight={600}>Inbound (POST → channel)</Typography>
       <Stack direction="row" spacing={1} alignItems="center">

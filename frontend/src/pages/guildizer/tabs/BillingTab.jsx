@@ -52,16 +52,11 @@ export default function BillingTab({ guildId }) {
   return (
     <Grid container spacing={1.5}>
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="settings.billing.plan" title="Plan">
-          <Typography variant="body2" color="text.secondary" mb={2}>
-            Your current subscription tier and renewal date for this server.
-          </Typography>
+        <GuildizerCollapsibleCard id="settings.billing.plan" title="Plan"
+          help={data.via_account
+            ? `${planLabel} is active on your account and covers all your servers, so this one needs no separate purchase.`
+            : 'Your current plan and renewal date for this server.'}>
           <Typography mb={1}>Current plan: <Chip label={planLabel} color={data.is_pro ? 'success' : 'default'} size="small" /></Typography>
-          {data.via_account && (
-            <Alert severity="success" sx={{ mb: 1, py: 0 }}>
-              {planLabel} is active on your account — it covers all your servers. No separate purchase needed for this one.
-            </Alert>
-          )}
           {data.is_pro && !data.via_account && data.plan_expires_at && (
             <Typography variant="caption" color="text.secondary" display="block" mb={1}>
               Renews / expires {new Date(data.plan_expires_at).toLocaleDateString()}
@@ -73,7 +68,7 @@ export default function BillingTab({ guildId }) {
               {busy ? 'Starting…' : data.is_pro ? 'Extend Pro' : `Upgrade to Pro — $${pro.price_usd}/mo`}
             </Button>
           )}
-          {!data.configured && (
+          {!data.configured && !data.via_account && (
             <Typography variant="caption" color="text.disabled" display="block" mt={1}>
               Payments are not configured on this server instance.
             </Typography>
@@ -83,9 +78,6 @@ export default function BillingTab({ guildId }) {
 
       <Grid item xs={12}>
         <GuildizerCollapsibleCard id="settings.billing.pro_includes" title={`${pro.name} includes`}>
-          <Typography variant="body2" color="text.secondary" mb={2}>
-            Everything you unlock by upgrading this server to Pro.
-          </Typography>
           <List dense>
             {pro.features.map((f) => (
               <ListItem key={f} disableGutters>

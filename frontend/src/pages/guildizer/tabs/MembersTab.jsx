@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Card, CardContent, Typography, TextField, MenuItem, CircularProgress,
   Alert, Stack, Chip, IconButton, Collapse, Button, Table, TableHead, TableBody, FormControlLabel, Switch,
-  TableRow, TableCell, ToggleButtonGroup, ToggleButton, InputAdornment,
+  TableRow, TableCell, ToggleButtonGroup, ToggleButton, InputAdornment, Paper, useTheme,
 } from '@mui/material';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { ExpandMore, ExpandLess, Download, Search } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import { downloadCsv } from './csv';
@@ -34,6 +35,8 @@ export default function MembersTab({ guildId }) {
   const [matching, setMatching] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('md'));
 
   const load = useCallback(async (s = search) => {
     try {
@@ -100,15 +103,17 @@ export default function MembersTab({ guildId }) {
       <InsightsStrip guildId={guildId} kind="members" period={period} />
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1} mb={1}>
         <Typography variant="h6" fontWeight={600}>Members ({total} tracked{matching !== total ? `, ${matching} shown` : ''})</Typography>
-        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-          <ToggleButtonGroup size="small" exclusive value={period} onChange={(_, v) => v && setPeriod(v)}>
-            {PERIODS.map((p) => <ToggleButton key={p.value} value={p.value} sx={{ px: 1.2 }}>{p.label}</ToggleButton>)}
+        <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'auto auto auto' }, alignItems: 'center' }}>
+          {/* Periods take the full row on phones, split evenly, so they match the row below. */}
+          <ToggleButtonGroup size="small" exclusive value={period} onChange={(_, v) => v && setPeriod(v)}
+            sx={{ gridColumn: { xs: '1 / -1', md: 'auto' }, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)' }}>
+            {PERIODS.map((p) => <ToggleButton key={p.value} value={p.value} sx={{ px: 1.2, whiteSpace: 'nowrap' }}>{p.label}</ToggleButton>)}
           </ToggleButtonGroup>
-          <FormControlLabel sx={{ mr: 0 }} control={<Switch size="small" checked={warnedOnly} onChange={(e) => setWarnedOnly(e.target.checked)} />} label="With warnings" />
-          <Button size="small" startIcon={<Download />} onClick={exportCsv} disabled={!members.length || exporting}>
+          <FormControlLabel sx={{ mr: 0, ml: 0 }} control={<Switch size="small" checked={warnedOnly} onChange={(e) => setWarnedOnly(e.target.checked)} />} label="With warnings" />
+          <Button size="small" variant="outlined" startIcon={<Download />} onClick={exportCsv} disabled={!members.length || exporting}>
             {exporting ? 'Exporting…' : `Export CSV (${matching})`}
           </Button>
-        </Stack>
+        </Box>
       </Stack>
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} mb={1}>
@@ -123,6 +128,15 @@ export default function MembersTab({ guildId }) {
       {error && <Alert severity="warning" sx={{ mb: 1 }}>{error}</Alert>}
       {members.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>No tracked members yet. Members appear here once they chat.</Typography>
+      ) : phone ? (
+        <Stack spacing={1}>
+          {members.map((m) => <MemberCard key={m.user_id} guildId={guildId} member={m} periodXp={periodXp} xpLabel={xpLabel} onSaved={load} />)}
+          {members.length < matching && (
+            <Button size="small" onClick={loadMore} disabled={loadingMore}>
+              {loadingMore ? 'Loading…' : `Show more (${members.length} of ${matching})`}
+            </Button>
+          )}
+        </Stack>
       ) : (
         <Box sx={{ overflowX: 'auto' }}>
           <Table size="small" sx={{ minWidth: 760 }}>
@@ -158,8 +172,43 @@ export default function MembersTab({ guildId }) {
   );
 }
 
-function MemberRow({ guildId, member, periodXp, onSaved }) {
+const shortWallet = (w) => (w && w.length > 14 ? `${w.slice(0, 6)}…${w.slice(-4)}` : w);
+
+// Phone layout: name and ID on top, the numbers and chips in one wrapping row,
+// notes and wallet behind the chevron. Nothing is cut off and nothing scrolls sideways.
+function MemberCard({ guildId, member, periodXp, xpLabel, onSaved }) {
   const [open, setOpen] = useState(false);
+  const xp = periodXp ? (member.xp_period ?? 0) : member.xp;
+  return (
+    <Paper variant="outlined" data-testid="member-card" sx={{ p: 1.25, borderRadius: 2 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+            <Typography variant="body2" fontWeight={600} noWrap>{member.username || member.user_id}</Typography>
+            <RemovedBadge removed={member.removed} />
+          </Box>
+          <Typography variant="caption" color="text.secondary" noWrap display="block">{member.user_id}</Typography>
+        </Box>
+        <IconButton size="small" aria-label={open ? 'Hide details' : 'Show details'} onClick={() => setOpen((v) => !v)}>
+          {open ? <ExpandLess /> : <ExpandMore />}
+        </IconButton>
+      </Box>
+      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
+        <Chip size="small" label={`${(xp || 0).toLocaleString()} ${xpLabel}`} />
+        <Chip size="small" variant="outlined" label={`Lv ${member.level}`} />
+        {member.warnings > 0 && <Chip size="small" color="warning" label={`${member.warnings} warn`} />}
+        <Chip size="small" variant="outlined" color={member.verified ? 'success' : 'default'} label={member.verified ? 'Verified' : 'Unverified'} />
+        {member.role && <Chip size="small" variant="outlined" label={member.role} />}
+        {member.wallet && <Chip size="small" variant="outlined" color="info" label={shortWallet(member.wallet)} sx={{ fontFamily: 'monospace' }} />}
+      </Stack>
+      <Collapse in={open} unmountOnExit>
+        <MemberDetails guildId={guildId} member={member} onSaved={onSaved} />
+      </Collapse>
+    </Paper>
+  );
+}
+
+function MemberDetails({ guildId, member, onSaved }) {
   const [notes, setNotes] = useState(member.admin_notes || '');
   const [wallet, setWallet] = useState(member.wallet || '');
   const [busy, setBusy] = useState(false);
@@ -173,6 +222,24 @@ function MemberRow({ guildId, member, periodXp, onSaved }) {
     setBusy(false);
   }
 
+  return (
+    <Box sx={{ py: 1.5 }}>
+      <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
+        {member.messages} messages · {member.voice_minutes || 0} voice min · last seen {member.last_seen ? new Date(member.last_seen).toLocaleString() : 'never'}
+      </Typography>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems="stretch">
+        <TextField size="small" label="Wallet address" value={wallet} inputProps={{ maxLength: 120 }}
+          onChange={(e) => setWallet(e.target.value)} sx={{ minWidth: { sm: 240 } }} />
+        <TextField fullWidth multiline minRows={1} size="small" label="Admin notes"
+          value={notes} inputProps={{ maxLength: 2000 }} onChange={(e) => setNotes(e.target.value)} />
+        <Button size="small" variant="outlined" disabled={busy} onClick={save}>Save</Button>
+      </Stack>
+    </Box>
+  );
+}
+
+function MemberRow({ guildId, member, periodXp, onSaved }) {
+  const [open, setOpen] = useState(false);
   const xp = periodXp ? (member.xp_period ?? 0) : member.xp;
   return (
     <>
@@ -192,7 +259,7 @@ function MemberRow({ guildId, member, periodXp, onSaved }) {
         <TableCell><Chip size="small" variant="outlined" color={member.has_wallet ? 'info' : 'default'} label={member.has_wallet ? 'Yes' : 'No'} /></TableCell>
         <TableCell>
           {member.wallet
-            ? <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>{member.wallet.length > 14 ? `${member.wallet.slice(0, 6)}…${member.wallet.slice(-4)}` : member.wallet}</Typography>
+            ? <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>{shortWallet(member.wallet)}</Typography>
             : '—'}
         </TableCell>
         <TableCell padding="checkbox">
@@ -202,18 +269,7 @@ function MemberRow({ guildId, member, periodXp, onSaved }) {
       <TableRow>
         <TableCell colSpan={9} sx={{ py: 0, border: 0 }}>
           <Collapse in={open} unmountOnExit>
-            <Box sx={{ py: 1.5 }}>
-              <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
-                {member.messages} messages · {member.voice_minutes || 0} voice min · last seen {member.last_seen ? new Date(member.last_seen).toLocaleString() : 'never'}
-              </Typography>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems="flex-start">
-                <TextField size="small" label="Wallet address" value={wallet} inputProps={{ maxLength: 120 }}
-                  onChange={(e) => setWallet(e.target.value)} sx={{ minWidth: 240 }} />
-                <TextField fullWidth multiline minRows={1} size="small" label="Admin notes"
-                  value={notes} inputProps={{ maxLength: 2000 }} onChange={(e) => setNotes(e.target.value)} />
-                <Button size="small" variant="outlined" disabled={busy} onClick={save}>Save</Button>
-              </Stack>
-            </Box>
+            <MemberDetails guildId={guildId} member={member} onSaved={onSaved} />
           </Collapse>
         </TableCell>
       </TableRow>

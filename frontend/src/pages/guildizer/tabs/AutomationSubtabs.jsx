@@ -103,13 +103,10 @@ function AutoPublishCard({ guildId, channels = [] }) {
 
   if (!cfg) return error ? <Alert severity="warning" sx={{ mt: 2 }}>{error}</Alert> : null;
   return (
-    <GuildizerCollapsibleCard id="automation.auto_publish_announcements" status={!!cfg.enabled} title="Auto-publish announcements">
+    <GuildizerCollapsibleCard id="automation.auto_publish_announcements" status={!!cfg.enabled} title="Auto-publish announcements"
+      help="Posts in announcement channels are published to the servers that follow them. Only announcement-type channels; Discord allows 10 published posts per channel per hour. Scheduled messages the bot posts there are published too.">
       <FormControlLabel control={<Switch checked={!!cfg.enabled} onChange={(e) => setCfg((c) => ({ ...c, enabled: e.target.checked }))} />}
-        label="Publish posts in announcement channels to follower servers automatically" />
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        Applies to Announcement-type channels only (Discord caps publishing at 10 posts per
-        channel per hour). Scheduled messages the bot posts there are published too.
-      </Typography>
+        label="Publish to follower servers" />
       {announcementChannels.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
           This server has no announcement channels yet — convert one in Discord via
@@ -178,13 +175,10 @@ export function ThreadsSubtab({ guildId, channels = [] }) {
 
   if (!cfg) return error ? <Alert severity="warning">{error}</Alert> : <Loading />;
   return (
-    <GuildizerCollapsibleCard id="automation.thread_auto_management" status={!!cfg.enabled} title="Thread auto-management">
+    <GuildizerCollapsibleCard id="automation.thread_auto_management" status={!!cfg.enabled} title="Thread auto-management"
+      help="Opens a discussion thread on every new post in the channels you pick. Threads are named after the author and the first line of the post. Needs the Create Public Threads permission.">
       <FormControlLabel control={<Switch checked={!!cfg.enabled} onChange={(e) => setCfg((c) => ({ ...c, enabled: e.target.checked }))} />}
-        label="Open a discussion thread on every new post in the channels below" />
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        Threads are named after the author and the first line of the post. The bot
-        needs the Create Public Threads permission.
-      </Typography>
+        label="Thread every new post" />
       <TextField select fullWidth size="small" margin="dense" label="Channels"
         SelectProps={{ multiple: true }} value={cfg.channel_ids || []}
         onChange={(e) => setCfg((c) => ({ ...c, channel_ids: e.target.value }))}>

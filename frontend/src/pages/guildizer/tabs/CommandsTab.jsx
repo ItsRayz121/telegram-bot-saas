@@ -50,10 +50,8 @@ export default function CommandsTab({ guildId }) {
   return (
     <Grid container spacing={1.5}>
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="settings.commands.slash_commands" title="Slash commands">
-          <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-            Members run these as <code>/name</code>. Changes go live within ~30s.
-          </Typography>
+        <GuildizerCollapsibleCard id="settings.commands.slash_commands" title="Slash commands"
+          help="Members run these as /name. Changes go live within about 30 seconds.">
           {commands.length === 0 && <Typography variant="body2" color="text.secondary">No commands yet.</Typography>}
           <List dense>
             {commands.map((c) => (
@@ -72,10 +70,8 @@ export default function CommandsTab({ guildId }) {
       </Grid>
 
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="settings.commands.command_editor" title={editingId ? 'Edit command' : 'New command'}>
-          <Typography variant="body2" color="text.secondary" mb={2}>
-            Define a name, description and the reply Guildizer sends when the command runs.
-          </Typography>
+        <GuildizerCollapsibleCard id="settings.commands.command_editor" title={editingId ? 'Edit command' : 'New command'}
+          help="A name, a description and the reply Guildizer sends when the command runs.">
           {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
           <TextField fullWidth size="small" margin="dense" label="Name"
             value={draft.name} inputProps={{ maxLength: 32 }}

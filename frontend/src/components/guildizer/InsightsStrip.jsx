@@ -3,10 +3,11 @@ import { Alert, Box, Button, CircularProgress, MenuItem, Select, Stack, Typograp
 import DailyBars from '../charts/DailyBars';
 import guildizerApi from '../../services/guildizerApi';
 import GuildizerCollapsibleCard from './GuildizerCollapsibleCard';
+import HelpTip from '../HelpTip';
 
 function Tile({ label, value, hint }) {
   return (
-    <Box sx={{ flex: '1 1 130px', border: 1, borderColor: 'divider', borderRadius: 1, p: 1.25, minWidth: 0 }}>
+    <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.25, minWidth: 0 }}>
       <Typography variant="caption" color="text.secondary">{label}</Typography>
       <Typography variant="h6" fontWeight={600}>{value}</Typography>
       {hint && <Typography variant="caption" color="text.secondary" display="block">{hint}</Typography>}
@@ -44,7 +45,7 @@ const KINDS = {
         ['With a wallet', num(d.with_wallet), 'Right now'],
       ];
     },
-    lists: (d) => [['Members by level', d.level_distribution.map((b) => `${b.label}: ${num(b.count)}`).join(' · ')]],
+    lists: (d) => [['Members by level', d.level_distribution.map((b) => `Level ${b.label}: ${num(b.count)}`).join('\n')]],
   },
   audit: {
     ranged: true,
@@ -54,8 +55,8 @@ const KINDS = {
       ['From rules and staff', num(d.rule_events)],
     ],
     lists: (d) => [
-      ['By type', d.by_category.map((c) => `${c.category}: ${num(c.count)}`).join(' · ') || 'None'],
-      ['Most actioned', d.most_actioned_members.map((m) => `${m.username || m.user_id} (${m.count})`).join(' · ') || 'None'],
+      ['By type', d.by_category.map((c) => `${c.category}: ${num(c.count)}`).join('\n') || 'None'],
+      ['Most actioned', d.most_actioned_members.map((m) => `${m.username || m.user_id}: ${m.count}`).join('\n') || 'None'],
     ],
     series: (d) => d.series,
   },
@@ -68,7 +69,7 @@ const KINDS = {
       ['Repeat offenders', num(d.repeat_offenders), '2 or more warnings'],
       ['From automod', num(d.from_automod), `${num(d.from_moderators)} from moderators`],
     ],
-    lists: (d) => [['Most warned', d.top_warned.map((m) => `${m.username || m.user_id} (${m.count})`).join(' · ') || 'None']],
+    lists: (d) => [['Most warned', d.top_warned.map((m) => `${m.username || m.user_id}: ${m.count}`).join('\n') || 'None']],
     series: (d) => d.series,
   },
   ai: {
@@ -78,13 +79,14 @@ const KINDS = {
       ['Tokens in / out', `${num(d.tokens_in)} / ${num(d.tokens_out)}`],
       ['Moderation decisions', num(d.moderation_decisions), `${num(d.moderation_removals)} removed · ${num(d.moderation_no_action)} no action`],
     ],
-    lists: (d) => [['Models', d.by_model.map((m) => `${m.model}: ${num(m.requests)}`).join(' · ') || 'None']],
+    lists: () => [],
+    models: (d) => d.by_model.map((m) => `${m.model} · ${num(m.requests)}`).join(', ') || 'None yet',
     series: (d) => d.series,
   },
 };
 
 /** Server-side summary strip for a Guildizer analytics sub-tab. Read-only. */
-export default function InsightsStrip({ guildId, kind, period }) {
+export default function InsightsStrip({ guildId, kind, period, onChangeModel }) {
   const cfg = KINDS[kind];
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
@@ -113,16 +115,26 @@ export default function InsightsStrip({ guildId, kind, period }) {
   }
   return (
     <Box sx={{ mb: 2 }}>
-      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fit, minmax(140px, 1fr))' } }}>
         {tiles.map(([label, value, hint]) => <Tile key={label} label={label} value={value} hint={hint} />)}
-      </Stack>
-      {lists.map(([label, text]) => (
-        <Typography key={label} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
-          <strong>{label}:</strong> {text}
-        </Typography>
-      ))}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mt: 0.75 }}>
-        <Typography variant="caption" color="text.secondary">{data.note || ''}</Typography>
+      </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, mt: 0.75 }}>
+        {lists.map(([label, text]) => (
+          <Box key={label} sx={{ display: 'inline-flex', alignItems: 'center', pl: 1, pr: 0.25, borderRadius: 4, border: 1, borderColor: 'divider' }}>
+            <Typography variant="caption" color="text.secondary">{label}</Typography>
+            <HelpTip kind="info" title={label}>
+              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>{text}</Typography>
+            </HelpTip>
+          </Box>
+        ))}
+        {cfg.models && (
+          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary" noWrap>Model: {cfg.models(data)}</Typography>
+            {onChangeModel && <Button size="small" onClick={onChangeModel} sx={{ minWidth: 0, py: 0 }}>Change model</Button>}
+          </Box>
+        )}
+        {data.note && <HelpTip kind="info" title="About these numbers">{data.note}</HelpTip>}
+        <Box sx={{ flex: 1 }} />
         {cfg.ranged && (
           <Select size="small" value={days} onChange={(e) => setDays(e.target.value)} inputProps={{ 'aria-label': 'Range' }}>
             {[7, 14, 30, 90].map((d) => <MenuItem key={d} value={d}>Last {d} days</MenuItem>)}
@@ -155,7 +167,15 @@ export function DigestPreview({ guildId }) {
       .finally(() => setLoading(false));
   }, [guildId]);
 
-  useEffect(() => { load('Daily'); setLabel('Daily'); }, [load]);
+  // Nothing is built until asked: most visits don't need the preview.
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <Box sx={{ mt: 1.5 }}>
+        <Button size="small" variant="outlined" onClick={() => { setOpen(true); load(label); }}>Preview digest</Button>
+      </Box>
+    );
+  }
 
   return (
     <Box sx={{ mt: 2 }}>
@@ -165,8 +185,9 @@ export function DigestPreview({ guildId }) {
           inputProps={{ 'aria-label': 'Digest type' }}>
           {['Daily', 'Weekly', 'Monthly'].map((l) => <MenuItem key={l} value={l}>{l}</MenuItem>)}
         </Select>
-        <Button size="small" onClick={() => load(label)} disabled={loading}>Refresh</Button>
+        <Button size="small" onClick={() => setOpen(false)}>Hide</Button>
       </Box>
+      {loading && !data && <CircularProgress size={18} />}
       {error && <Alert severity="warning">Could not build the preview.</Alert>}
       {data && (
         <Box component="pre" sx={{ m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: 1, whiteSpace: 'pre-wrap',
@@ -175,7 +196,7 @@ export function DigestPreview({ guildId }) {
         </Box>
       )}
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-        Preview only: nothing is posted. {data && !data.enabled ? 'The digest is currently switched off.' : ''}
+        Nothing is posted.{data && !data.enabled ? ' The digest is switched off.' : ''}
       </Typography>
     </Box>
   );
