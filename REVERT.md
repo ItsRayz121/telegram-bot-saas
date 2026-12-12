@@ -5276,7 +5276,7 @@ git push origin main
 - `frontend/e2e/bot-gaps.spec.js` (spam list): group card on official and custom-bot groups, admin review, phone and desktop.
 - Not tested against live Telegram.
 
-## Guildizer AI settings + plan-bridge fallback (Dec 12) — own OpenAI key per server, model choice, last-known plan on Telegizer outage
+## `6b4a8e7` — Guildizer AI settings + plan-bridge fallback (Dec 12) — own OpenAI key per server, model choice, last-known plan on Telegizer outage
 **Date:** 2026-12-12 · **Risk:** medium · **Touches:** plan limits (paid-plan check), AI spend (own keys)
 
 ### What changed
@@ -5286,7 +5286,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 6b4a8e7
 git push origin main
 ```
 
