@@ -7,7 +7,7 @@ import guildizerApi from '../../../services/guildizerApi';
 import DailyBars from '../../../components/charts/DailyBars';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 
-export default function AnalyticsTab({ guildId }) {
+export default function AnalyticsTab({ guildId, server = null }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
@@ -36,6 +36,21 @@ export default function AnalyticsTab({ guildId }) {
           <ToggleButton value={30}>30d</ToggleButton>
         </ToggleButtonGroup>
       </Grid>
+
+      {server && (
+        <Grid item xs={12}>
+          <Card variant="outlined" sx={{ borderRadius: 2 }}>
+            <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1 }}>
+                <ServerStat label="Members" value={server.members}
+                  sub={server.online != null ? `${server.online.toLocaleString()} online` : null} />
+                <ServerStat label="Channels" value={server.channels} />
+                <ServerStat label="Roles" value={server.roles} />
+              </Box>
+            </CardContent>
+          </Card>
+        </Grid>
+      )}
 
       <StatCard label="Messages" value={t.messages} />
       <StatCard label="Joins" value={t.joins} />
@@ -71,6 +86,16 @@ export default function AnalyticsTab({ guildId }) {
         </GuildizerCollapsibleCard>
       </Grid>
     </Grid>
+  );
+}
+
+function ServerStat({ label, value, sub = null }) {
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Typography variant="caption" color="text.secondary">{label}</Typography>
+      <Typography variant="h6" fontWeight={700} lineHeight={1.2}>{(value ?? 0).toLocaleString()}</Typography>
+      {sub && <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>{sub}</Typography>}
+    </Box>
   );
 }
 

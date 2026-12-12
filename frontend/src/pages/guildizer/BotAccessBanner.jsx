@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, AlertTitle, Box, Button, CircularProgress, Collapse, Typography } from '@mui/material';
+import { Box, Button, CircularProgress, Typography } from '@mui/material';
+import IssueTip from '../../components/IssueTip';
 import useBotAccess from './useBotAccess';
 
 const andList = (items) => (items.length <= 1 ? items.join('')
@@ -16,12 +17,14 @@ export function rolesTitle({ count }) {
   return `Guildizer’s role is below ${count === 1 ? 'one' : count} of your roles`;
 }
 
-// Members › Roles (the header shows a small chip that links here): tells the owner about the two setup problems that make
-// moderation silently fail, and how to fix each in Discord. Shows nothing when all is well
-// or when Discord can't be reached (the rest of the page still works).
+// Members › Roles: one short line per setup problem that makes moderation silently fail,
+// with the details and the fix behind an amber "!" (IssueTip). "Noted" hides a line
+// until the condition changes (the owner may keep the role order on purpose).
+// Shows nothing when all is well or when Discord can't be reached.
 export default function BotAccessBanner({ guildId, enabled = true }) {
   const { access, loading, refresh } = useBotAccess(guildId, enabled);
-  const [open, setOpen] = useState(false);
+  // Re-render after "Noted" so a now-empty banner collapses.
+  const [, bump] = useState(0);
   if (!access) return null;
 
   const above = access.roles_above || { count: 0, names: [] };
@@ -29,44 +32,64 @@ export default function BotAccessBanner({ guildId, enabled = true }) {
   if (above.count === 0 && missing.length === 0) return null;
 
   const recheck = (
-    <Button size="small" color="inherit" onClick={refresh} disabled={loading}
+    <Button size="small" onClick={refresh} disabled={loading}
       startIcon={loading ? <CircularProgress size={14} color="inherit" /> : null}>
       Check again
     </Button>
   );
+  const permSig = missing.map((m) => m.name).sort().join(',');
+  const roleSig = `${above.count}:${[...(above.names || [])].sort().join(',')}`;
+  const permId = `gz:missingperms:${guildId}`;
+  const roleId = `gz:roleorder:${guildId}`;
+  const isNoted = (id, sig) => { try { return localStorage.getItem(id) === sig; } catch { return false; } };
+  const showPerm = missing.length > 0 && !isNoted(permId, permSig);
+  const showRole = above.count > 0 && !isNoted(roleId, roleSig);
+  if (!showPerm && !showRole) return null;
+
+  const Row = ({ children, tip }) => (
+    <Box sx={{
+      display: 'flex', alignItems: 'center', gap: 0.75, px: 1.25, py: 0.5, borderRadius: 2,
+      border: 1, borderColor: 'warning.dark', bgcolor: (t) => `${t.palette.warning.main}14`,
+    }}>
+      <Typography variant="body2" sx={{ flex: 1, minWidth: 0, color: 'warning.light' }}>{children}</Typography>
+      {tip}
+    </Box>
+  );
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
-      {missing.length > 0 && (
-        <Alert severity="warning" action={recheck}>
-          <AlertTitle>Guildizer is missing {missing.length === 1 ? 'a permission' : `${missing.length} permissions`}</AlertTitle>
-          {missing.map((m) => (
-            <Typography key={m.name} variant="body2"><b>{m.name}</b>: needed for {m.used_for}.</Typography>
-          ))}
-          <Typography variant="body2" sx={{ mt: 1 }}>
-            In Discord: <b>Server Settings → Roles → Guildizer</b>, switch these on, then press Check again.
-          </Typography>
-        </Alert>
+      {showPerm && (
+        <Row tip={(
+          <IssueTip
+            id={permId} signature={permSig} action={recheck} onNoted={() => bump((n) => n + 1)}
+            title={`Guildizer is missing ${missing.length === 1 ? 'a permission' : `${missing.length} permissions`}`}
+            fix={<Typography variant="body2" color="text.secondary">In Discord: <b>Server Settings → Roles → Guildizer</b>, switch these on, then press Check again.</Typography>}
+          >
+            {missing.map((m) => (
+              <Typography key={m.name} variant="body2" color="text.secondary"><b>{m.name}</b>: needed for {m.used_for}.</Typography>
+            ))}
+          </IssueTip>
+        )}>
+          Guildizer is missing {missing.length === 1 ? 'a permission' : `${missing.length} permissions`}
+        </Row>
       )}
-      {above.count > 0 && (
-        <Alert severity="warning" action={missing.length > 0 ? null : recheck} sx={{ py: 0.25 }}>
-          <AlertTitle sx={{ mb: 0.25 }}>{rolesTitle(above)}</AlertTitle>
-          <Typography variant="body2">
-            It can’t moderate or reward members with {rolesList(above)}. Discord only lets a bot act on
-            members whose highest role is below its own.{' '}
-            <Box component="button" type="button" onClick={() => setOpen((o) => !o)}
-              sx={{ p: 0, border: 0, bgcolor: 'transparent', color: 'inherit', font: 'inherit', fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}>
-              {open ? 'Hide steps' : 'How to fix'}
-            </Box>
-          </Typography>
-          <Collapse in={open}>
-            <Typography variant="body2" component="ol" sx={{ pl: 2.5, my: 0.5 }}>
-              <li>In Discord, open <b>Server Settings → Roles</b>.</li>
-              <li>Drag <b>Guildizer</b> above the roles it should moderate (keep your own admin role above it).</li>
-              <li>Come back and press <b>Check again</b>.</li>
-            </Typography>
-          </Collapse>
-        </Alert>
+      {showRole && (
+        <Row tip={(
+          <IssueTip
+            id={roleId} signature={roleSig} action={recheck} onNoted={() => bump((n) => n + 1)} title={rolesTitle(above)}
+            fix={(
+              <Typography variant="body2" component="ol" color="text.secondary" sx={{ pl: 2.5, my: 0 }}>
+                <li>In Discord, open <b>Server Settings → Roles</b>.</li>
+                <li>Drag <b>Guildizer</b> above the roles it should moderate (keep your own admin role above it).</li>
+                <li>Come back and press <b>Check again</b>.</li>
+              </Typography>
+            )}
+          >
+            {`It can’t moderate or reward members with ${rolesList(above)}. Discord only lets a bot act on members whose highest role is below its own. If that is on purpose, tap Noted.`}
+          </IssueTip>
+        )}>
+          {rolesTitle(above)}
+        </Row>
       )}
     </Box>
   );

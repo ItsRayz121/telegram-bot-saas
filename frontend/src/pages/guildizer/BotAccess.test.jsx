@@ -123,10 +123,27 @@ describe('BotAccessBanner', () => {
     } });
     const el = render(<BotAccessBanner guildId="1" />);
     await flush();
-    expect(el.textContent).toContain('Manage Roles: needed for level roles');
+    // One short line each; the details sit behind the "!".
     expect(el.textContent).toContain('below 4 of your roles');
-    expect(el.textContent).toContain('members with VIP, Level 50, OG and 1 more.');
+    expect(el.textContent).not.toContain('members with VIP');
+    const tips = [...el.querySelectorAll('[aria-label^="Issue:"]')];
+    expect(tips.length).toBe(2);
+    tips.forEach((t) => act(() => { t.click(); }));
+    expect(document.body.textContent).toContain('Manage Roles: needed for level roles');
+    expect(document.body.textContent).toContain('members with VIP, Level 50, OG and 1 more.');
     expect(guildizerApi.get).toHaveBeenCalledWith('/api/guilds/1/bot-access');
+  });
+
+  test('Noted hides the role-order line until the roles change', async () => {
+    localStorage.clear();
+    guildizerApi.get.mockResolvedValue({ data: { ...OK, roles_above: { count: 2, names: ['VIP', 'OG'] } } });
+    const el = render(<BotAccessBanner guildId="9" />);
+    await flush();
+    act(() => { el.querySelector('[aria-label^="Issue:"]').click(); });
+    const noted = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Noted');
+    act(() => { noted.click(); });
+    expect(el.textContent).toBe('');
+    localStorage.clear();
   });
 });
 

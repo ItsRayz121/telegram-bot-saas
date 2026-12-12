@@ -55,6 +55,15 @@ function TimeSelect({ value, limits, onCommit, disabled, command, fullWidth = fa
   );
 }
 
+// Picking a time when nothing is set to delete means "delete the reply after this":
+// the timer is never a dead control.
+export function commitTime(row, n, canDeleteCommand) {
+  if (n === null) return { _invalid: true };
+  const patch = { seconds: n, _invalid: false };
+  if (!row.delete_reply && !(canDeleteCommand && row.delete_command)) patch.delete_reply = true;
+  return patch;
+}
+
 const ROLE_LABEL = { admins: 'Admins', members: 'Members' };
 // One height for every control in a command row, so selects and toggles line up.
 const CONTROL_H = 36;
@@ -236,8 +245,7 @@ function CommandCard({ row, accessMode, accessLabel, topics, limits, canDeleteCo
         />
         <TimeSelect
           value={row.seconds} limits={limits} command={row.command} fullWidth
-          disabled={!(row.delete_reply || (canDeleteCommand && row.delete_command))}
-          onCommit={(n) => set(row.command, n === null ? { _invalid: true } : { seconds: n, _invalid: false })}
+          onCommit={(n) => set(row.command, commitTime(row, n, canDeleteCommand))}
         />
       </Box>
     </Paper>
@@ -353,8 +361,7 @@ export default function CommandManagementTable({
                     <TableCell align="center">
                       <TimeSelect
                         value={row.seconds} limits={limits} command={row.command}
-                        disabled={!(row.delete_reply || (canDeleteCommand && row.delete_command))}
-                        onCommit={(n) => set(row.command, n === null ? { _invalid: true } : { seconds: n, _invalid: false })}
+                        onCommit={(n) => set(row.command, commitTime(row, n, canDeleteCommand))}
                       />
                     </TableCell>
                     <TableCell align="center">

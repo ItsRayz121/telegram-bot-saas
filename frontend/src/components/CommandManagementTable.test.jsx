@@ -129,3 +129,13 @@ describe('Who Can Access roles', () => {
     expect(nextRoles([])).toEqual([]);
   });
 });
+
+test('timer stays usable when nothing is set to delete; picking a time turns on reply deletion', () => {
+  const onChange = vi.fn();
+  const off = [{ ...rows[0], delete_command: false, delete_reply: false }];
+  const { el } = render(<CommandManagementTable rows={off} limits={{ ...limits, can_delete_command: false }} onChange={onChange} onSave={() => {}} />);
+  const t = times(el)[0];
+  expect(t.disabled).toBe(false);
+  pick(t, '60');
+  expect(onChange).toHaveBeenLastCalledWith('/xp', { seconds: 60, _invalid: false, delete_reply: true });
+});

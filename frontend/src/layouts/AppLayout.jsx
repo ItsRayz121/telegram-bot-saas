@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import useAssistantName from '../hooks/useAssistantName';
+import useKeyboardOpen from '../hooks/useKeyboardOpen';
 import {
   Box, AppBar, Toolbar, IconButton, Drawer,
   useMediaQuery, useTheme, Paper, BottomNavigation, BottomNavigationAction, Alert,
@@ -29,6 +30,8 @@ export default function AppLayout({ children }) {
   ];
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  // Phone keyboard up: hide the top bar and bottom nav so the field being typed in has room.
+  const keyboardOpen = useKeyboardOpen();
   const isSmallDesktop = useMediaQuery(theme.breakpoints.down('lg'));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -137,7 +140,7 @@ export default function AppLayout({ children }) {
       <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>
 
         {/* Mobile top bar */}
-        {isMobile && (
+        {isMobile && !keyboardOpen && (
           <AppBar position="sticky" elevation={0}>
             <Toolbar sx={{ gap: 1, minHeight: 56 }}>
               <IconButton aria-label="Open menu"
@@ -166,7 +169,7 @@ export default function AppLayout({ children }) {
           tabIndex={-1}
           sx={{
             flex: 1, overflow: 'auto', outline: 'none',
-            pb: isMobile ? 'var(--bottom-nav-clearance)' : 0,
+            pb: isMobile && !keyboardOpen ? 'var(--bottom-nav-clearance)' : 0,
           }}
           className="page-enter"
         >
@@ -181,7 +184,7 @@ export default function AppLayout({ children }) {
         {/* {isMobile && !isGroupsContext && <MobileAssistantFab />} */}
 
         {/* ── Mobile bottom navigation bar ── */}
-        {isMobile && (
+        {isMobile && !keyboardOpen && (
           <Paper
             elevation={3}
             sx={{

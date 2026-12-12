@@ -5,7 +5,6 @@ import {
   List, ListItem, ListItemText, Chip, CircularProgress, Alert, Button,
   IconButton, Tooltip, Card, CardContent,
 } from '@mui/material';
-import { WarningAmberRounded } from '@mui/icons-material';
 import {
   ArrowBack, Save, Schedule, Shield, People, Forum as ForumIcon,
   SmartToy, Bolt, Assessment, Settings as SettingsIcon, Refresh,
@@ -21,7 +20,7 @@ import RoleHub from './tabs/RoleHub';
 import CommandsTab from './tabs/CommandsTab';
 import ProtectionTab from './tabs/ProtectionTab';
 import BotAccessBanner from './BotAccessBanner';
-import useBotAccess from './useBotAccess';
+import useKeyboardOpen from '../../hooks/useKeyboardOpen';
 import SetupChecklist from './SetupChecklist';
 import AddGuildizerButton from './AddGuildizerButton';
 import LevelingTab from './tabs/LevelingTab';
@@ -195,12 +194,9 @@ function GuildizerServerDetailInner() {
 
   const guild = state.guild;
   const pulse = useGuildPulse(guildId, !!guild?.bot_present);
-  // Role order / missing permissions: a small chip in the header; the full explanation
-  // lives in Members › Roles, where it is fixed.
-  const { access: botAccess } = useBotAccess(guildId, !!guild?.bot_present);
-  const accessIssues = botAccess
-    ? (botAccess.roles_above?.count ? 1 : 0) + ((botAccess.missing_guild || []).length ? 1 : 0)
-    : 0;
+  const keyboardOpen = useKeyboardOpen();
+  // Role order / missing permissions are flagged where they are fixed (Members › Roles and
+  // XP & Roles), not in the header.
   const channels = guild?.channels || [];
   const roles = guild?.roles || [];
 
@@ -331,7 +327,8 @@ function GuildizerServerDetailInner() {
           {/* ── Sticky settings header: breadcrumb · title · UTC chip · Save ── */}
           <Box
             sx={{
-              position: 'sticky', top: 0, zIndex: 5,
+              // Phone keyboard up: the header stops sticking so the field typed in stays in view.
+              position: keyboardOpen ? 'static' : 'sticky', top: 0, zIndex: 5,
               bgcolor: 'background.default',
               mx: { xs: -2, md: -3 }, px: { xs: 2, md: 3 }, pt: 2,
               borderBottom: '1px solid', borderColor: 'divider',
@@ -362,7 +359,14 @@ function GuildizerServerDetailInner() {
               <Avatar src={guild.icon_url || undefined} variant="rounded" sx={{ width: 32, height: 32, fontWeight: 600, fontSize: 14 }}>
                 {(guild.name || '?').slice(0, 2).toUpperCase()}
               </Avatar>
-              <Typography variant="h6" fontWeight={600} noWrap sx={{ flexGrow: 1 }}>{guild.name}</Typography>
+              <Typography variant="h6" fontWeight={600} noWrap sx={{ minWidth: 0 }}>{guild.name}</Typography>
+              <Box sx={{ flexGrow: 1, display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                {pulse?.bot_online != null && (
+                  <Typography component="span" variant="caption" color="text.secondary" noWrap sx={{ ml: 1 }}>
+                    <BotStatusDot online={pulse.bot_online} />
+                  </Typography>
+                )}
+              </Box>
 
               <Tooltip describeChild title="Refresh channels & roles from Discord (picks up ones you just created).">
                 <span>
@@ -393,26 +397,7 @@ function GuildizerServerDetailInner() {
             {guild.your_role === 'viewer' && (
               <Alert severity="info" sx={{ mb: 1 }}>You have view-only access to this server. You can look around, but changes are not saved.</Alert>
             )}
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, ml: { md: 0.5 } }}>
-              {pulse?.bot_online != null && (<><BotStatusDot online={pulse.bot_online} />{' · '}</>)}
-              {(pulse?.member_count ?? guild.member_count ?? 0).toLocaleString()} members
-              {pulse?.online_count != null && ` (${pulse.online_count.toLocaleString()} online)`} ·{' '}
-              {(guild.channels || []).filter((c) => c.type !== 4).length} channels ·{' '}
-              {(guild.roles || []).filter((r) => r.name !== '@everyone').length} roles
-              {accessIssues > 0 && key !== 'Members/Roles' && (
-                <Tooltip describeChild title={botAccess.roles_above?.count
-                  ? 'Guildizer’s role sits below some of your roles, so it can’t act on those members. Open to fix.'
-                  : 'Guildizer is missing permissions it needs. Open to fix.'}>
-                  <Chip
-                    icon={<WarningAmberRounded sx={{ fontSize: 15 }} />}
-                    label={botAccess.roles_above?.count ? 'Fix role order' : 'Missing permissions'}
-                    size="small" color="warning" variant="outlined"
-                    onClick={() => setSearchParams({ tab: 'Members', sub: 'Roles' }, { replace: true })}
-                    sx={{ ml: 1, height: 20, fontSize: 11, verticalAlign: 'middle', '& .MuiChip-label': { px: 0.75 } }}
-                  />
-                </Tooltip>
-              )}
-            </Typography>
+
 
             {/* Category pill nav (hand-rolled pills, Telegizer parity) */}
             <Box sx={{ position: 'relative' }}>
@@ -421,7 +406,7 @@ function GuildizerServerDetailInner() {
                 background: 'linear-gradient(to right, transparent, rgba(19,20,22,0.95))',
                 display: { xs: 'block', md: 'none' },
               }} />
-              <Box sx={{
+              <Box data-hscroll sx={{
                 display: 'flex', gap: 0.75, py: 1, overflowX: 'auto',
                 '::-webkit-scrollbar': { display: 'none' }, scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch',
               }}>
@@ -464,7 +449,7 @@ function GuildizerServerDetailInner() {
           <Box sx={{ pt: 3, pb: 4 }}>
             {/* SETTINGS (server-level) */}
             {key === 'Settings/Overview' && <Overview guild={guild} />}
-            {key === 'Members/Roles' && guild.bot_present && <BotAccessBanner guildId={guildId} />}
+            {(key === 'Members/Roles' || key === 'Members/XP & Roles') && guild.bot_present && <BotAccessBanner guildId={guildId} />}
             {key === 'Members/Roles' && <RoleHub guildId={guildId} onNavigate={(sb) => setSearchParams({ tab: 'Members', sub: sb })} />}
             {key === 'Settings/Commands' && <CommandsTab guildId={guildId} />}
             {key === 'Settings/Team' && <TeamTab guildId={guildId} />}
@@ -523,7 +508,14 @@ function GuildizerServerDetailInner() {
             {key === 'Automation/Webhooks' && <WebhooksSubtab guildId={guildId} channels={channels} />}
 
             {/* ANALYTICS */}
-            {key === 'Analytics/Overview' && <AnalyticsTab guildId={guildId} />}
+            {key === 'Analytics/Overview' && (
+              <AnalyticsTab guildId={guildId} server={{
+                members: pulse?.member_count ?? guild.member_count ?? 0,
+                online: pulse?.online_count ?? null,
+                channels: (guild.channels || []).filter((c) => c.type !== 4).length,
+                roles: (guild.roles || []).filter((r) => r.name !== '@everyone').length,
+              }} />
+            )}
             {key === 'Analytics/Members' && <MembersTab guildId={guildId} />}
             {key === 'Analytics/Leaderboard' && <LeaderboardSubtab guildId={guildId} />}
             {key === 'Analytics/Audit Log' && <AuditLogSubtab guildId={guildId} />}
