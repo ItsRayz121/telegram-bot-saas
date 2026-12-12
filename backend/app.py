@@ -313,6 +313,8 @@ def create_app():
     from .routes.join_requests import join_requests_bp
     app.register_blueprint(night_mode_bp)
     app.register_blueprint(shared_bans_bp)
+    from .routes.spam_list import spam_list_bp
+    app.register_blueprint(spam_list_bp)
     app.register_blueprint(join_requests_bp)
     app.register_blueprint(billing_bp)
     app.register_blueprint(analytics_bp)

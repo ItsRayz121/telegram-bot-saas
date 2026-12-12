@@ -20,6 +20,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import { ADMIN_CATEGORIES, findAdminItem } from '../config/adminNav';
 import BlogAdminTab from './admin/BlogAdminTab';
+import SpamListAdminTab from './admin/SpamListAdminTab';
 import SupportInboxTab from './admin/SupportInboxTab';
 import GrowthAnalytics from './admin/GrowthAnalytics';
 import { ManagedMembersPanel, PlatformCharts, Tile } from './admin/PlatformOverview';
@@ -5680,6 +5681,8 @@ export default function AdminPanel() {
       render: () => <FeatureUsageTab onAdminError={handleAdminError} /> },
     { key: 'suspicious', label: 'Suspicious', icon: <Warning fontSize="small" />, permission: 'fraud.view',
       render: () => <SuspiciousTab onAdminError={handleAdminError} /> },
+    { key: 'spam-list', label: 'Spam List', icon: <Block fontSize="small" />, permission: 'moderation.view',
+      render: () => <SpamListAdminTab onAdminError={handleAdminError} canManage={can('moderation.manage')} /> },
     { key: 'referrals', label: 'Referrals', icon: <VerifiedUser fontSize="small" />, permission: 'referrals.manage',
       render: () => <ReferralsTab onAdminError={handleAdminError} /> },
     { key: 'directory', label: 'Directory', icon: <FolderOpen fontSize="small" />, permission: 'moderation.view',

@@ -55,6 +55,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `TICKET_AUTO_CLOSE_ENABLED` | `0` | **Guildizer.** Tickets stop closing on their own after the quiet period an admin set; members and staff can still close them with the button. |
 | `EDIT_MODERATION_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (Discord Bot worker), set per service.** AutoMod stops checking edited messages. New messages are still checked. |
 | `SHARED_BANS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Bans stay in their own group; joins aren't checked against the shared list. People already banned stay banned. |
+| `SPAM_LIST_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** The Telegizer-wide spam list stops: no spam bans are recorded, joins aren't checked, nothing is banned or flagged. People it already banned stay banned. `SPAM_LIST_MIN_OWNERS` (default 3) sets how many separate owners make someone "suspected". |
 | `JOIN_REQUESTS_ENABLED` | `0` | **Telegizer.** The bot stops answering join requests; they wait for an admin in Telegram. |
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
 | `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
@@ -5238,6 +5239,41 @@ key), the Twitch code (still hidden without keys) and owner-key-only X alerts.
 
 **What a revert does not undo:** platform credits already spent on X alerts. After a revert, X alerts
 of owners without their own key stop at their next check and are paused after 5 failed tries.
+
+## Telegizer-wide spam list (Telegram)
+**Date:** 2026-12-12 · **Risk:** medium · **Touches:** bot hot path (joins, bans), cross-tenant bans
+**Commit:** `git log --oneline --grep="Telegizer-wide spam list"`
+
+### What changed
+- A permanent ban whose reason reads as spam (AutoMod spam rules, or `/ban spam ...`) is recorded as that owner's signal.
+  An owner counts once however many groups they run. 3 separate owners within 30 days = **suspected**; a dashboard report = **reported**.
+- Suspected people are only **shown**: in Moderation > Telegizer spam list of groups they're in, and as a note when they join. Nothing is done to them.
+- Only a platform admin (Admin > Users & Access > Spam List, `moderation.manage`) can **confirm** or **clear**. A confirmed spammer is
+  banned only in groups whose owner switched on "Remove confirmed spammers automatically" (off by default), and at most 10 such bans per group per 10 minutes (counted per process, so up to ~20 across the web and bot processes).
+  An owner who marked someone "not a spammer" never has them removed automatically.
+- Groups take part by default (they share only spam-ban counts). Owners can switch it off; shared managers can't change it.
+- New tables `spam_signals`, `spam_list` (created on boot).
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Bans stay in their own group again; joins aren't checked against the spam list.
+- ⚠️ People the list already banned **stay banned**. Clear them in Admin > Spam List **before** reverting (clearing unbans them where the list banned them), or unban by hand.
+- ⚠️ The two tables and the `spam_list` settings section stay; harmless.
+
+### Kill switch
+- `SPAM_LIST_ENABLED=0` on **telegram-bot-saas**. Nothing is recorded, checked or banned. Existing bans stay. Clearing in the admin panel still unbans.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_spam_list.py`: one owner counts once, non-spam and app-menu bans don't count, opted-out groups neither send nor receive,
+  unban withdraws the signal, old signals expire, suspects are never banned, confirm bans only where auto-ban is on, vouching owners skipped,
+  clear unbans only where the list banned, per-group burst limit, other owners' groups/reasons not shown to owners, admin-only review.
+- `frontend/e2e/bot-gaps.spec.js` (spam list): group card on official and custom-bot groups, admin review, phone and desktop.
+- Not tested against live Telegram.
 
 ## Template — copy this for the next change
 

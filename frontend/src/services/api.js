@@ -241,6 +241,7 @@ const _PROTECTION_TYPES = [
   'bot_restricted', 'bot_banned', 'bot_join_trusted', 'bot_join_unhandled',
   'bot_join', 'bot_approved', 'raid_mode_activated', 'raid_lockdown_join',
   'shared_ban', 'shared_ban_paused',
+  'spam_list_flag', 'spam_list_ban', 'spam_list_manual_ban', 'spam_list_unban',
   'join_request_approved', 'join_request_declined', 'join_request_waiting',
 ];
 
@@ -257,6 +258,16 @@ export const sharedBans = (botId, groupId) => {
   return { list: (params) => api.get(url, { params }), add: (body) => api.post(url, body), remove: (id) => api.delete(`${url}/${id}`) };
 };
 
+
+export const spamList = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/spam-list`;
+  return {
+    list: () => api.get(url),
+    report: (body) => api.post(`${url}/report`, body),
+    ban: (id) => api.post(`${url}/${id}/ban`),
+    vouch: (id, body) => api.post(`${url}/${id}/vouch`, body || {}),
+  };
+};
 
 export const editLog = (botId, groupId) => api.get(`${groupBase(botId, groupId)}/edit-log`);
 
@@ -928,6 +939,11 @@ export const admin = {
   runAiSelftest: () => api.post('/api/admin/ai-selftest'),
   // Directory
   getDirectory: (params) => api.get('/api/admin/directory', { params }),
+  // Telegizer-wide spam list review
+  getSpamList: (params) => api.get('/api/admin/spam-list', { params }),
+  getSpamEntry: (id) => api.get(`/api/admin/spam-list/${id}`),
+  decideSpamEntry: (id, action, data) => api.post(`/api/admin/spam-list/${id}/${action}`, data),
+  addSpammer: (data) => api.post('/api/admin/spam-list', data),
   moderateDirectory: (id, data) => api.post(`/api/admin/directory/${id}/moderate`, data),
   // Announcements
   getAnnouncements: (params) => api.get('/api/admin/announcements', { params }),

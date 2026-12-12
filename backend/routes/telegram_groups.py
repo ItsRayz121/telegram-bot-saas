@@ -907,6 +907,7 @@ PROTECTION_EVENT_TYPES = (
     "bot_restricted", "bot_banned", "bot_join_trusted", "bot_join_unhandled",
     "bot_join", "bot_approved", "raid_mode_activated", "raid_lockdown_join",
     "shared_ban", "shared_ban_paused",
+    "spam_list_flag", "spam_list_ban", "spam_list_manual_ban", "spam_list_unban",
     "join_request_approved", "join_request_declined", "join_request_waiting",
 )
 

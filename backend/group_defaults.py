@@ -300,6 +300,11 @@ _DEFAULTS: dict = {
     # other groups that switched it on, and the other way round.
     "shared_bans": {"enabled": False},
 
+    # ── Telegizer-wide spam list (spam_list.py) ───────────────────────────────
+    # Taking part only shares "banned for spam" counts and shows flags. Auto-ban
+    # of confirmed spammers is off unless the owner switches it on.
+    "spam_list": {"enabled": True, "auto_ban": False},
+
     # ── Edited-message log (edit_log.py) ──────────────────────────────────────
     "edit_log": {"enabled": False},
 

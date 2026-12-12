@@ -3622,6 +3622,9 @@ async def on_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
     from . import shared_bans
     if await shared_bans.enforce_join(flask_app, context.bot, "official", group_id, user):
         return
+    from . import spam_list
+    if await spam_list.enforce_join(flask_app, context.bot, "official", group_id, user):
+        return
 
     # Every join is a "new member" (verified or not, even if locked down below).
     if flask_app:

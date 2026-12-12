@@ -3280,6 +3280,51 @@ class SharedBan(db.Model):
                 "applied_count": len(self.applied_chats or [])}
 
 
+class SpamSignal(db.Model):
+    """One owner's word on one person for the Telegizer-wide spam list (spam_list.py):
+    a spam ban, a report, or "not a spammer". One row per owner and person, so an owner
+    with many groups still counts once."""
+    __tablename__ = "spam_signals"
+
+    id = db.Column(db.Integer, primary_key=True)
+    telegram_user_id = db.Column(db.String(64), nullable=False, index=True)
+    owner_user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    chat_id = db.Column(db.String(255), nullable=True)
+    bot_key = db.Column(db.String(40), nullable=True)
+    kind = db.Column(db.String(20), nullable=False)        # automod | admin | report | vouch
+    reason = db.Column(db.String(300), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("telegram_user_id", "owner_user_id", name="uq_spam_signal_user_owner"),
+    )
+
+
+class SpamListEntry(db.Model):
+    """A person on the Telegizer-wide spam list. suspected and reported come from owners;
+    only a platform admin makes someone confirmed or cleared."""
+    __tablename__ = "spam_list"
+
+    id = db.Column(db.Integer, primary_key=True)
+    telegram_user_id = db.Column(db.String(64), nullable=False, unique=True)
+    display_name = db.Column(db.String(255), nullable=True)
+    status = db.Column(db.String(20), nullable=False, index=True)  # reported | suspected | confirmed | cleared
+    owner_count = db.Column(db.Integer, default=0, nullable=False)  # separate owners counting now
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    last_signal_at = db.Column(db.DateTime, nullable=True)
+    reviewed_by = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_at = db.Column(db.DateTime, nullable=True)
+    review_note = db.Column(db.String(500), nullable=True)
+    applied_chats = db.Column(db.JSON, nullable=True)  # ["<bot_key>|<chat_id>"] where the list banned them
+
+    def to_dict(self):
+        iso = lambda d: d.isoformat() if d else None  # noqa: E731
+        return {"id": self.id, "user_id": self.telegram_user_id, "name": self.display_name or "",
+                "status": self.status, "owner_count": self.owner_count, "created_at": iso(self.created_at),
+                "last_signal_at": iso(self.last_signal_at), "reviewed_at": iso(self.reviewed_at),
+                "review_note": self.review_note or "", "applied_count": len(self.applied_chats or [])}
+
+
 class JoinRequest(db.Model):
     """Someone asking to join a group the bot screens (join_requests.py). One row per
     person and group, reused when they ask again."""

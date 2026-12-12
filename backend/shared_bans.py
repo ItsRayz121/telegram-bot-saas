@@ -43,10 +43,12 @@ def members(owner_id) -> list:
 
 
 def keep_owner_only(data, user_id, owner_id):
-    """Joining the shared list reaches into the owner's other groups, so a shared
-    manager can't switch it. Drops the section from their save."""
+    """Joining the shared list reaches into the owner's other groups, and the Telegizer
+    spam list shares the owner's bans, so a shared manager can't switch either. Drops
+    those sections from their save."""
     if isinstance(data, dict) and user_id != owner_id:
         data.pop("shared_bans", None)
+        data.pop("spam_list", None)
     return data
 
 
@@ -106,7 +108,11 @@ def on_ban(bot_key, chat_id, user_id, name="", reason="", run=None):
     """Call after a permanent ban in a group. Never raises."""
     from . import appeals
     # Naming the admin who did it would only invite trouble.
-    appeals.on_ban(bot_key, chat_id, user_id, "" if (reason or "").startswith("Banned by ") else reason)
+    from_app = (reason or "").startswith("Banned by ")  # a ban from Telegram's own menu: no reason given
+    appeals.on_ban(bot_key, chat_id, user_id, "" if from_app else reason)
+    if not from_app:
+        from . import spam_list
+        spam_list.record_ban(bot_key, chat_id, user_id, name, reason)
     if not enabled():
         return None
     try:
@@ -122,6 +128,8 @@ def on_ban(bot_key, chat_id, user_id, name="", reason="", run=None):
 
 def on_unban(bot_key, chat_id, user_id, run=None):
     """Call after an unban in a group: lifts the shared ban too. Never raises."""
+    from . import spam_list
+    spam_list.withdraw(bot_key, chat_id, user_id)
     if not enabled():
         return
     try:

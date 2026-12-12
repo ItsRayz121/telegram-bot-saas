@@ -10,7 +10,7 @@ import {
   TrendingUp, Verified, Flag, People, Security, VerifiedUser, Warning,
   FolderOpen, Groups, SmartToy, MonitorHeart, NetworkCheck, Insights,
   Campaign, Timeline, History, AttachMoney, Psychology, Tune, Key, Dns,
-  Gavel, Payment, SpaceDashboard, Settings, ShowChart, Article, SupportAgent,
+  Gavel, Payment, SpaceDashboard, Settings, ShowChart, Article, SupportAgent, Block,
 } from '@mui/icons-material';
 
 export const ADMIN_CATEGORIES = [
@@ -33,6 +33,7 @@ export const ADMIN_CATEGORIES = [
       { key: 'roles', label: 'Roles & Access', permission: 'roles.manage', icon: Security },
       { key: 'referrals', label: 'Referrals', permission: 'referrals.manage', icon: VerifiedUser },
       { key: 'suspicious', label: 'Suspicious', permission: 'fraud.view', icon: Warning },
+      { key: 'spam-list', label: 'Spam List', permission: 'moderation.view', icon: Block },
       { key: 'directory', label: 'Directory', permission: 'moderation.view', icon: FolderOpen },
     ],
   },

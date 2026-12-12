@@ -2300,6 +2300,9 @@ class BotInstance:
             from . import shared_bans
             if await shared_bans.enforce_join(self.app_context, context.bot, f"bot:{self.bot_id}", chat_id, new_user):
                 continue
+            from . import spam_list
+            if await spam_list.enforce_join(self.app_context, context.bot, f"bot:{self.bot_id}", chat_id, new_user):
+                continue
 
             with self.app_context.app_context():
                 from .database import DatabaseManager

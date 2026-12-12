@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, sharedBans, banAppeals, socialAlerts, giveaways, suggestions, birthdays, digest as digestApi, insights } from '../services/api';
+import { settings, sharedBans, spamList, banAppeals, socialAlerts, giveaways, suggestions, birthdays, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -65,6 +65,7 @@ import WarningEscalationCard from '../components/WarningEscalationCard';
 import RankCardStyle from '../components/RankCardStyle';
 import NightModeCard from '../components/NightModeCard';
 import SharedBans from '../components/SharedBans';
+import SpamListCard from '../components/SpamListCard';
 import JoinRequests from '../components/JoinRequests';
 import EditedMessages from '../components/EditedMessages';
 import BanAppeals from '../components/BanAppeals';
@@ -135,6 +136,10 @@ const PROTECTION_EVENT_META = {
   raid_lockdown_join:  { icon: '🔒', label: 'Member locked down (raid)' },
   shared_ban:          { icon: '🚫', label: 'Banned by your shared ban list' },
   shared_ban_paused:   { icon: '⚠️', label: 'Ban sharing paused' },
+  spam_list_flag:      { icon: '⚠️', label: 'Flagged spammer joined' },
+  spam_list_ban:       { icon: '🚫', label: 'Confirmed spammer removed' },
+  spam_list_manual_ban: { icon: '🚫', label: 'Banned from the spam list' },
+  spam_list_unban:     { icon: '↩️', label: 'Unbanned: cleared from the spam list' },
   join_request_approved: { icon: '✅', label: 'Join request approved' },
   join_request_declined: { icon: '⛔', label: 'Join request declined' },
   join_request_waiting:  { icon: '⏳', label: 'Join request needs an admin' },
@@ -958,6 +963,7 @@ function GroupSettingsInner() {
   };
 
   const sharedBansApi = useMemo(() => sharedBans(botId, groupId), [botId, groupId]);
+  const spamListApi = useMemo(() => spamList(botId, groupId), [botId, groupId]);
   const appealsApi = useMemo(() => banAppeals(botId, groupId), [botId, groupId]);
   const socialAlertsApi = useMemo(() => socialAlerts(botId, groupId), [botId, groupId]);
   const giveawaysApi = useMemo(() => giveaways(botId, groupId), [botId, groupId]);
@@ -976,6 +982,9 @@ function GroupSettingsInner() {
     try { return !!JSON.parse(origSettings || '{}')[key]?.enabled; } catch { return false; }
   };
   const sharedBansSaved = savedOn('shared_bans');
+  const spamListSaved = (() => {
+    try { return JSON.parse(origSettings || '{}').spam_list?.enabled !== false; } catch { return true; }
+  })();
   const appealsSaved = savedOn('appeals');
 
   const handleCatChange = (newCat) => goTab(newCat, 0);
@@ -1377,6 +1386,12 @@ function GroupSettingsInner() {
                 saved={sharedBansSaved} onToggle={(on) => updateSetting('shared_bans.enabled', on)}
                 idHelp="Numeric Telegram ID. /whois shows it." />
               <FeatureAlerts items={protectionAlerts('shared_ban')} fmt={fmtTs} onSeeAll={seeProtection} />
+            </CollapsibleCard>
+
+            <CollapsibleCard id="tg.moderation.spam_list" status={settingsData.spam_list?.enabled !== false} title="Telegizer spam list"
+              help="People banned for spam by several unrelated group owners on Telegizer are flagged here. Nothing happens to them unless you act, or you switch on automatic removal of spammers a Telegizer reviewer has confirmed. Only spam ban counts are shared, never your group's name or messages.">
+              <SpamListCard api={spamListApi} value={settingsData.spam_list} saved={spamListSaved} onChange={updateSetting} />
+              <FeatureAlerts items={protectionAlerts('spam_list')} fmt={fmtTs} onSeeAll={seeProtection} />
             </CollapsibleCard>
 
 

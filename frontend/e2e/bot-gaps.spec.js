@@ -605,3 +605,88 @@ test('custom-bot group: the list opens the bot page, the official page points th
   await page.locator('.MuiCard-root', { hasText: 'My Crypto Community' }).getByRole('button', { name: 'Settings', exact: true }).click({ timeout: 20000 });
   await expect(page).toHaveURL(/\/bot\/3\/group\/7/);
 });
+
+// ── Telegizer-wide spam list: group card (official + custom bot) and the admin review queue ──
+
+const FLAGGED = [
+  { id: 11, user_id: '6600112233', name: '@airdrop_claim_support_official_2026_bonus', status: 'suspected', owner_count: 4,
+    last_signal_at: '2026-12-11T09:00:00', your_mark: null },
+  { id: 12, user_id: '6600445566', name: '', status: 'confirmed', owner_count: 6, last_signal_at: '2026-12-10T09:00:00', your_mark: 'automod' },
+];
+
+async function spamListFlow(page, api) {
+  const calls = [];
+  await page.route(api, (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (r.request().method() === 'POST') { calls.push([pathname.split('/').slice(-2).join('/'), r.request().postDataJSON()]); return json(r, { ok: true, status: 'reported' }, 201); }
+    return json(r, { kill_switch: false, taking_part: true, auto_ban: false, is_owner: true, min_owners: 3, window_days: 30, flagged: FLAGGED });
+  });
+  return { calls, run: async (state) => {
+    // The expand arrow, not the row's centre: on a phone the help icon sits there.
+    const header = page.locator('[id="card-tg.moderation.spam_list"] .MuiAccordionSummary-expandIconWrapper');
+    await header.click({ timeout: 20000 });
+    await expect(page.getByText('@airdrop_claim_support_official_2026_bonus')).toBeVisible();
+    await expect(page.getByText(/Banned for spam by 4 group owners/)).toBeVisible();
+    await expect(page.getByText(/Confirmed by a Telegizer reviewer/)).toBeVisible();
+    await noSideScroll(page);
+    await header.scrollIntoViewIfNeeded();
+    await shot(page, `spam-list-${test.info().title.split(' ')[0]}`);
+
+    await page.getByRole('button', { name: 'Report a spammer' }).click();
+    await page.getByRole('textbox', { name: 'User ID', exact: true }).fill('x 4242');
+    await expect(page.getByRole('button', { name: 'Send report' })).toBeDisabled();  // a note is required
+    await page.getByLabel('What did they do?').fill('DMs members fake airdrop links');
+    await page.getByRole('button', { name: 'Send report' }).click();
+    await expect.poll(() => calls.find((c) => c[0] === 'spam-list/report')?.[1]).toEqual({ user_id: '4242', note: 'DMs members fake airdrop links' });
+
+    await page.getByRole('button', { name: 'Ban here' }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Ban here' }).click();
+    await expect.poll(() => calls.some((c) => c[0] === '11/ban')).toBe(true);
+
+    await page.getByLabel('Remove confirmed spammers automatically').check();
+    await page.getByRole('button', { name: /^Save/ }).first().click();
+    await expect.poll(() => state.saved?.spam_list?.auto_ban).toBe(true);
+  } };
+}
+
+for (const [kind, url, api] of [['official', `/groups/${TG}`, /\/api\/telegram-groups\/-1009001\/spam-list/], ['custom', '/bot/3/group/7', /\/api\/bots\/3\/groups\/7\/spam-list/]]) {
+  test(`telegram-${kind} spam list`, async ({ page }) => {
+    const state = await setupTelegram(page, { automod: {}, spam_list: { enabled: true, auto_ban: false } });
+    const flow = await spamListFlow(page, api);
+    await page.goto(url);
+    await flow.run(state);
+  });
+}
+
+test('admin spam list review', async ({ page }) => {
+  await setup(page);
+  const me = { id: 1, email: 'e2e@example.com', email_verified: true, role: 'user', subscription_tier: 'pro', is_admin: true,
+    admin_role: 'moderator', admin_permissions: ['moderation.view', 'moderation.manage'] };
+  await page.route('**/api/auth/me', (r) => json(r, { user: me }));
+  const decided = [];
+  await page.route(/\/api\/admin\/spam-list/, (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (r.request().method() === 'POST') { decided.push([pathname, r.request().postDataJSON()]); return json(r, { entry: {} }); }
+    if (/\/spam-list\/11$/.test(pathname)) {
+      return json(r, { entry: { ...FLAGGED[0], applied_count: 0, review_note: '' }, evidence: [
+        { kind: 'automod', reason: 'AutoMod: promotional detection', group: 'Crypto Signals VIP', owner: 'owner1@example.com', owner_id: 3, counts: true, created_at: '2026-12-11T09:00:00' },
+        { kind: 'admin', reason: '/ban scam DMs to members '.repeat(4), group: 'NFT Hub', owner: 'owner2@example.com', owner_id: 4, counts: true, created_at: '2026-12-10T09:00:00' },
+        { kind: 'vouch', reason: 'Known member, false alarm', group: 'Trading Room', owner: 'owner3@example.com', owner_id: 5, counts: false, created_at: '2026-12-09T09:00:00' },
+      ] });
+    }
+    return json(r, { entries: [{ ...FLAGGED[0], reviewed_at: null }], total: 1, page: 1, per_page: 30,
+      counts: { reported: 2, suspected: 1, confirmed: 7, cleared: 1 }, min_owners: 3, kill_switch: false });
+  });
+  await page.goto('/admin/access/spam-list');
+  await expect(page.getByRole('tab', { name: 'To review (3)' })).toBeVisible({ timeout: 20000 });
+  await noSideScroll(page);
+  await shot(page, 'spam-list-admin');
+  await page.getByRole('button', { name: 'Review' }).click();
+  await expect(page.getByText('1 owner marked this person as not a spammer.')).toBeVisible();
+  const confirmBtn = page.getByRole('button', { name: 'Confirm spammer' });
+  await expect(confirmBtn).toBeDisabled();
+  await page.getByLabel('Review note').fill('Checked: airdrop scam in 4 groups');
+  await shot(page, 'spam-list-admin-review');
+  await confirmBtn.click();
+  await expect.poll(() => decided[0]).toEqual(['/api/admin/spam-list/11/confirm', { note: 'Checked: airdrop scam in 4 groups' }]);
+});

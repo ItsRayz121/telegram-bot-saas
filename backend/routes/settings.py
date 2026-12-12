@@ -30,6 +30,8 @@ _ALLOWED_SETTING_KEYS = {
     "assistant", "command_routing", "warning_escalation",
     # bans shared between the owner's groups (shared_bans.py)
     "shared_bans",
+    # Telegizer-wide spam list: take part / auto-ban (spam_list.py)
+    "spam_list",
     # screening of join requests (join_requests.py)
     "join_requests",
     # edited-message log (edit_log.py)
