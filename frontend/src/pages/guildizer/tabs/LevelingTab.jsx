@@ -13,10 +13,11 @@ import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCol
 import { useSaveBar } from './saveBar';
 import { CreateRoleDialog } from './RoleHub';
 import GuildizerCommandCard, { GZ_LEVELING_COMMANDS } from '../../../components/guildizer/GuildizerCommandCard';
+import HelpTip from '../../../components/HelpTip';
 
 const TEXT_TYPES = new Set([0, 5]);
-const PENALTY_ROWS = [['warn', 'Warn'], ['timeout', 'Temporary mute (Timeout)'], ['kick', 'Kick'], ['ban', 'Ban']];
-const PENALTY_MODES = [['none', 'No deduction'], ['fixed', 'Fixed XP'], ['percent', 'Percentage of current XP'], ['reset', 'Reset XP to zero']];
+const PENALTY_ROWS = [['warn', 'Warn'], ['timeout', 'Timeout'], ['kick', 'Kick'], ['ban', 'Ban']];
+const PENALTY_MODES = [['none', 'None'], ['fixed', 'Fixed XP'], ['percent', '% of XP'], ['reset', 'Reset to 0']];
 // Mirrors backend leveling.compute_penalty (display only; the server computes the real debit).
 const penaltyPreview = (xp, mode, v) => {
   if (mode === 'reset') return xp;
@@ -24,6 +25,30 @@ const penaltyPreview = (xp, mode, v) => {
   return Math.min(xp, v);
 };
 const VOICE_TYPE = 2;
+
+// What /rank looks like with the chosen colours (sample member, display only).
+function RankCardPreview({ card }) {
+  const start = card.bg_color_start || '#1a1a2e';
+  const end = card.bg_color_end || '#16213e';
+  const accent = card.accent_color || '#5865F2';
+  return (
+    <Box data-testid="rank-card-preview"
+      style={{ background: `linear-gradient(135deg, ${start}, ${end})` }}
+      sx={{ borderRadius: 2, p: 1.5, display: 'flex', alignItems: 'center', gap: 1.5, color: '#fff', maxWidth: 420 }}>
+      <Box sx={{ width: 44, height: 44, borderRadius: '50%', bgcolor: 'rgba(255,255,255,0.18)', display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>A</Box>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1 }}>
+          <Typography variant="body2" fontWeight={700} noWrap>alex</Typography>
+          <Typography variant="caption" sx={{ opacity: 0.85, whiteSpace: 'nowrap' }}>Level 7 · #3</Typography>
+        </Box>
+        <Box sx={{ mt: 0.75, height: 8, borderRadius: 4, bgcolor: 'rgba(255,255,255,0.15)', overflow: 'hidden' }}>
+          <Box style={{ background: accent }} sx={{ width: '64%', height: '100%', borderRadius: 4 }} />
+        </Box>
+        <Typography variant="caption" sx={{ opacity: 0.75 }}>64 / 100 XP</Typography>
+      </Box>
+    </Box>
+  );
+}
 
 export default function LevelingTab({ guildId, channels = [], roles = [] }) {
   const [cfg, setCfg] = useState(null);
@@ -104,14 +129,12 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
             control={<Switch checked={!!l2.ai_levelup} onChange={(e) => setL2({ ai_levelup: e.target.checked })} />}
             label={(
               <Stack direction="row" spacing={1} alignItems="center">
-                <span>AI-generated level-up line</span>
+                <span>AI level-up line</span>
                 <Chip label="Pro" color="primary" size="small" sx={{ height: 18, fontSize: '0.6875rem', fontWeight: 600 }} />
+                <HelpTip title="AI level-up line">Adds a fresh AI congratulations sentence under the level-up message.</HelpTip>
               </Stack>
             )}
           />
-          <Typography variant="caption" color="text.secondary" display="block" ml={4} mb={0.5} mt={-0.5}>
-            Adds a fresh AI congrats sentence under the announce. Needs an AI key on the backend.
-          </Typography>
           <TextField select size="small" margin="dense" fullWidth label="Announce in channel"
             value={cfg.levelup_channel_id || ''} onChange={(e) => set({ levelup_channel_id: e.target.value || null })}>
             <MenuItem value="">— same channel as message —</MenuItem>
@@ -148,69 +171,72 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
                 ? e.target.value.split(',')
                 : e.target.value,
             })}
-            helperText="Leave empty to allow level commands in every channel.">
+            helperText="Empty = every channel.">
             {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
           </TextField>
         </GuildizerCollapsibleCard>
       </Grid>
 
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="members.leveling.xp_penalties" title="XP Penalties (Moderation Actions)">
-          <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-            XP removed per moderation action. XP never drops below 0, earned roles are kept, and one
-            action costs one deduction — a warning that escalates to a timeout/kick/ban is charged
-            only the escalation&apos;s penalty, not both.
-          </Typography>
-          {PENALTY_ROWS.map(([kind, label]) => {
-            const mode = l2[`penalty_${kind}_mode`] || 'fixed';
-            const val = l2[`penalty_${kind}`] ?? 0;
-            const eff = mode === 'fixed' && !val ? 'none' : mode;
-            return (
-              <Stack key={kind} direction="row" spacing={1} alignItems="center" mb={1} flexWrap="wrap" useFlexGap>
-                <Typography variant="body2" sx={{ width: 150, flexShrink: 0 }}>{label}</Typography>
-                <TextField select size="small" label="Mode" value={eff === 'none' ? 'none' : mode} sx={{ width: 190 }}
-                  onChange={(e) => {
-                    const m = e.target.value;
-                    if (m === 'reset' && !window.confirm(`Reset a member's XP to zero every time they are ${label.toLowerCase()}? This is severe.`)) return;
-                    setL2({
-                      [`penalty_${kind}_mode`]: m === 'none' ? 'fixed' : m,
-                      // a leftover fixed amount (e.g. 500) must not become "100 %" when the mode flips to percent
-                      ...(m === 'none' ? { [`penalty_${kind}`]: 0 } : {}),
-                      ...(m === 'percent' ? { [`penalty_${kind}`]: val >= 1 && val <= 100 ? val : 10 } : {}),
-                    });
-                  }}>
-                  {PENALTY_MODES.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
-                </TextField>
-                {(eff === 'fixed' || eff === 'percent') && (
-                  <TextField type="number" size="small" label={eff === 'percent' ? '% of current XP' : 'XP'} value={val} sx={{ width: 130 }}
-                    inputProps={{ min: 0, max: eff === 'percent' ? 100 : 10000 }}
-                    onChange={(e) => setL2({ [`penalty_${kind}`]: Math.max(0, Math.min(eff === 'percent' ? 100 : 10000, Number(e.target.value))) })} />
-                )}
-                <Typography variant="caption" color="text.secondary" sx={{ minWidth: 70 }}>
-                  {eff === 'none' ? '—' : `−${penaltyPreview(sampleXp, eff, val)} XP`}
-                </Typography>
-              </Stack>
-            );
-          })}
-          <TextField type="number" size="small" label="Preview with member XP" value={sampleXp} sx={{ width: 190, mt: 0.5 }}
-            inputProps={{ min: 0, max: 1000000 }} onChange={(e) => setSampleXp(Math.max(0, Number(e.target.value)))}
-            helperText="Percent uses current XP, rounds half up." />
+        <GuildizerCollapsibleCard id="members.leveling.xp_penalties" title="XP penalties"
+          help="XP removed for each moderation action. XP never drops below 0 and earned roles are kept. One action costs one deduction: a warning that escalates to a timeout, kick or ban is charged only that penalty. The preview uses the sample XP below; percent rounds half up.">
+          <Box sx={{ display: 'grid', gap: 1 }}>
+            {PENALTY_ROWS.map(([kind, label]) => {
+              const mode = l2[`penalty_${kind}_mode`] || 'fixed';
+              const val = l2[`penalty_${kind}`] ?? 0;
+              const eff = mode === 'fixed' && !val ? 'none' : mode;
+              const hasAmount = eff === 'fixed' || eff === 'percent';
+              return (
+                <Box key={kind} data-testid="penalty-row" sx={{
+                  display: 'grid', alignItems: 'center', gap: 1, p: 1, borderRadius: 2, border: 1, borderColor: 'divider',
+                  gridTemplateColumns: { xs: '64px minmax(0,1fr) 72px', sm: '96px minmax(0,1fr) 110px 80px' },
+                }}>
+                  <Typography variant="body2" fontWeight={600}>{label}</Typography>
+                  <TextField select size="small" label="Mode" value={eff === 'none' ? 'none' : mode} fullWidth
+                    onChange={(e) => {
+                      const m = e.target.value;
+                      if (m === 'reset' && !window.confirm(`Reset a member's XP to zero every time they get a ${label.toLowerCase()}? This is severe.`)) return;
+                      setL2({
+                        [`penalty_${kind}_mode`]: m === 'none' ? 'fixed' : m,
+                        // a leftover fixed amount (e.g. 500) must not become "100 %" when the mode flips to percent
+                        ...(m === 'none' ? { [`penalty_${kind}`]: 0 } : {}),
+                        ...(m === 'percent' ? { [`penalty_${kind}`]: val >= 1 && val <= 100 ? val : 10 } : {}),
+                      });
+                    }}>
+                    {PENALTY_MODES.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
+                  </TextField>
+                  <Box sx={{ gridColumn: { xs: '2 / 3', sm: 'auto' }, gridRow: { xs: 2, sm: 'auto' } }}>
+                    {hasAmount && (
+                      <TextField type="number" size="small" fullWidth label={eff === 'percent' ? '%' : 'XP'} value={val}
+                        inputProps={{ min: 0, max: eff === 'percent' ? 100 : 10000 }}
+                        onChange={(e) => setL2({ [`penalty_${kind}`]: Math.max(0, Math.min(eff === 'percent' ? 100 : 10000, Number(e.target.value))) })} />
+                    )}
+                  </Box>
+                  <Typography variant="body2" color={eff === 'none' ? 'text.disabled' : 'error.light'} textAlign="right"
+                    sx={{ gridColumn: { xs: '3 / 4', sm: 'auto' }, gridRow: { xs: 1, sm: 'auto' } }}>
+                    {eff === 'none' ? '—' : `−${penaltyPreview(sampleXp, eff, val)} XP`}
+                  </Typography>
+                </Box>
+              );
+            })}
+          </Box>
+          <TextField type="number" size="small" label="Sample member XP" value={sampleXp} sx={{ width: 170, mt: 1.5 }}
+            inputProps={{ min: 0, max: 1000000 }} onChange={(e) => setSampleXp(Math.max(0, Number(e.target.value)))} />
         </GuildizerCollapsibleCard>
       </Grid>
 
       {/* Rank Card Style sits before Level → role rewards to match Telegizer's XP card order. */}
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="members.leveling.rank_card_style" title="Rank card style">
-          <Typography variant="caption" color="text.secondary" display="block" mb={1.5}>
-            Colours for the image shown by <code>/rank</code> — a gradient background and an accent XP bar.
-          </Typography>
-          <Grid container spacing={2}>
+        <GuildizerCollapsibleCard id="members.leveling.rank_card_style" title="Rank card style"
+          help="Colours for the image /rank shows: a gradient background and an accent XP bar.">
+          <RankCardPreview card={l2.rank_card || {}} />
+          <Grid container spacing={1.5} sx={{ mt: 0.5 }}>
             {[
               ['Background start', 'bg_color_start', '#1a1a2e'],
               ['Background end', 'bg_color_end', '#16213e'],
               ['Accent', 'accent_color', '#5865F2'],
             ].map(([label, key, fallback]) => (
-              <Grid item xs={12} sm={4} key={key}>
+              <Grid item xs={4} key={key}>
                 <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>{label}</Typography>
                 <input type="color" value={(l2.rank_card || {})[key] || fallback}
                   onChange={(e) => setL2({ rank_card: { ...(l2.rank_card || {}), [key]: e.target.value } })}
@@ -222,36 +248,44 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
       </Grid>
 
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="members.leveling.level_role_rewards" title="Level → role milestones">
-          <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-            Each rank is a real Discord role granted once when a member reaches the level (100 XP per level, so
-            level N needs (N − 1) × 100 XP). Guildizer&apos;s role must sit above any role it assigns. Roles with
-            moderation or management permissions can&apos;t be used. XP penalties never remove an earned rank.
-          </Typography>
+        <GuildizerCollapsibleCard id="members.leveling.level_role_rewards" title="Level → role milestones"
+          help="Each rank is a Discord role given once when a member reaches the level (100 XP per level, so level N needs (N − 1) × 100 XP). Guildizer's role must sit above any role it gives. Roles with moderation or management permissions can't be used. XP penalties never remove an earned rank.">
           {rewards.map((r, i) => {
             const upd = (patch) => setL2({ role_rewards: rewards.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
             const next = rewards[i + 1];
             return (
-              <Stack key={i} direction="row" spacing={1} alignItems="center" mb={1} flexWrap="wrap" useFlexGap>
+              <Box key={i} data-testid="milestone-row" sx={{
+                display: 'grid', alignItems: 'center', gap: 1, mb: 1, p: 1, borderRadius: 2, border: 1, borderColor: 'divider',
+                gridTemplateColumns: { xs: '72px minmax(0,1fr) 36px', sm: '84px 76px minmax(0,1fr) auto 36px' },
+              }}>
                 <TextField type="number" size="small" label="Level" value={r.level}
-                  inputProps={{ min: 1, max: 1000 }} sx={{ width: 90 }}
+                  inputProps={{ min: 1, max: 1000 }}
                   onChange={(e) => upd({ level: Math.max(1, Number(e.target.value)) })} />
-                <Chip size="small" variant="outlined" label={`${((Number(r.level) || 1) - 1) * 100} XP`} sx={{ minWidth: 80 }} />
-                <TextField select size="small" label="Role" value={r.role_id || ''} sx={{ flex: '1 1 180px', minWidth: 0 }}
+                <Chip size="small" variant="outlined" label={`${((Number(r.level) || 1) - 1) * 100} XP`}
+                  sx={{ justifySelf: 'start', gridColumn: { xs: '2 / 3', sm: 'auto' } }} />
+                <IconButton aria-label="Delete milestone" size="small" onClick={() => setL2({ role_rewards: rewards.filter((_, j) => j !== i) })}
+                  sx={{ display: { xs: 'inline-flex', sm: 'none' }, gridColumn: '3 / 4', gridRow: 1 }}>
+                  <Delete fontSize="small" />
+                </IconButton>
+                <TextField select size="small" label="Role" value={r.role_id || ''} fullWidth
+                  sx={{ gridColumn: { xs: '1 / 3', sm: 'auto' }, minWidth: 0 }}
                   onChange={(e) => upd({ role_id: e.target.value })}>
                   {rewardRoles.map((ar) => <MenuItem key={ar.id} value={ar.id}>{ar.name}</MenuItem>)}
                   {r.role_id && !rewardRoles.some((ar) => ar.id === r.role_id) && (
                     <MenuItem value={r.role_id}>{roleName(r.role_id)}</MenuItem>
                   )}
                 </TextField>
-                <Button size="small" onClick={() => setCreateFor(i)}>New role</Button>
-                <IconButton aria-label="Delete milestone" size="small" onClick={() => setL2({ role_rewards: rewards.filter((_, j) => j !== i) })}>
+                <Button size="small" onClick={() => setCreateFor(i)} sx={{ whiteSpace: 'nowrap', gridColumn: { xs: '3 / 4', sm: 'auto' }, minWidth: 0, px: { xs: 0.5, sm: 1 } }}>
+                  New
+                </Button>
+                <IconButton aria-label="Delete milestone" size="small" onClick={() => setL2({ role_rewards: rewards.filter((_, j) => j !== i) })}
+                  sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
                   <Delete fontSize="small" />
                 </IconButton>
                 {next && next.level <= r.level && (
-                  <Typography variant="caption" color="warning.main" sx={{ width: '100%' }}>Levels should increase down the list.</Typography>
+                  <Typography variant="caption" color="warning.main" sx={{ gridColumn: '1 / -1' }}>Levels should increase down the list.</Typography>
                 )}
-              </Stack>
+              </Box>
             );
           })}
           <TextField select size="small" label="When a higher rank is earned" value={l2.role_reward_mode || 'stack'} sx={{ mt: 0.5, mb: 1, minWidth: 260 }}
@@ -281,7 +315,7 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
                   role_rewards: [1, 5, 10, 20, 30, 40, 50, 60, 75, 100]
                     .map((level) => ({ level, role_id: rewardRoles[0]?.id })),
                 })}>
-                Load 10-level starter template
+                Load 10-level template
               </Button>
             )}
           </Stack>
@@ -300,23 +334,26 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
       </Grid>
 
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="members.leveling.voice" title="Voice">
-          <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-            Voice XP is granted every 5 minutes to members actively in voice (AFK channel,
-            deafened members and near-empty channels don't count). Needs XP enabled above.
-          </Typography>
-          <TextField type="number" size="small" margin="dense" fullWidth label="XP per voice minute (0 = off)"
-            value={cfg.voice?.xp_per_minute ?? 0} inputProps={{ min: 0, max: 100 }}
-            onChange={(e) => setVoice({ xp_per_minute: Number(e.target.value) })} />
-          <TextField type="number" size="small" margin="dense" fullWidth label="Minimum people in the channel"
-            value={cfg.voice?.min_humans ?? 2} inputProps={{ min: 1, max: 20 }}
-            onChange={(e) => setVoice({ min_humans: Number(e.target.value) })} />
-          <FormControlLabel control={<Switch checked={!!cfg.voice?.j2c_enabled} onChange={(e) => setVoice({ j2c_enabled: e.target.checked })} />}
-            label="Join-to-create voice rooms" />
-          <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-            Members joining the lobby get their own temporary voice room (deleted when empty).
-            Needs Manage Channels + Move Members.
-          </Typography>
+        <GuildizerCollapsibleCard id="members.leveling.voice" title="Voice"
+          help="Voice XP is given every 5 minutes to members active in voice. The AFK channel, deafened members and near-empty channels don't count. Needs XP turned on above.">
+          <Grid container spacing={1}>
+            <Grid item xs={6}>
+              <TextField type="number" size="small" margin="dense" fullWidth label="XP / minute"
+                value={cfg.voice?.xp_per_minute ?? 0} inputProps={{ min: 0, max: 100 }}
+                helperText="0 = off"
+                onChange={(e) => setVoice({ xp_per_minute: Number(e.target.value) })} />
+            </Grid>
+            <Grid item xs={6}>
+              <TextField type="number" size="small" margin="dense" fullWidth label="Min. people"
+                value={cfg.voice?.min_humans ?? 2} inputProps={{ min: 1, max: 20 }}
+                onChange={(e) => setVoice({ min_humans: Number(e.target.value) })} />
+            </Grid>
+          </Grid>
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            <FormControlLabel sx={{ mr: 0 }} control={<Switch checked={!!cfg.voice?.j2c_enabled} onChange={(e) => setVoice({ j2c_enabled: e.target.checked })} />}
+              label="Join-to-create rooms" />
+            <HelpTip title="Join-to-create rooms">Members who join the lobby get their own temporary voice room, deleted when empty. Needs Manage Channels and Move Members.</HelpTip>
+          </Box>
           <TextField select size="small" margin="dense" fullWidth label="Lobby voice channel"
             value={cfg.voice?.j2c_lobby_channel_id || ''} onChange={(e) => setVoice({ j2c_lobby_channel_id: e.target.value || null })}>
             <MenuItem value="">— pick a voice channel —</MenuItem>
@@ -326,7 +363,7 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
             value={cfg.voice?.j2c_name_template ?? ''} inputProps={{ maxLength: 100 }}
             onChange={(e) => setVoice({ j2c_name_template: e.target.value })}
             helperText="Placeholder: {user}" />
-          <TextField type="number" size="small" margin="dense" fullWidth label="Room user limit (0 = unlimited)"
+          <TextField type="number" size="small" margin="dense" fullWidth label="Room user limit (0 = no limit)"
             value={cfg.voice?.j2c_user_limit ?? 0} inputProps={{ min: 0, max: 99 }}
             onChange={(e) => setVoice({ j2c_user_limit: Number(e.target.value) })} />
         </GuildizerCollapsibleCard>

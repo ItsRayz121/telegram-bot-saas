@@ -2,6 +2,7 @@
 // Discord: an announce channel instead of a group, Discord user ids instead of
 // Telegram ones, and screenshots served from the Discord CDN rather than fetched
 // through the bot. Keep the two files in step; the UX is meant to be identical.
+import { useNavigate } from 'react-router-dom';
 import React, { useState, useEffect, useCallback, useRef, useContext } from 'react';
 import {
   Box, Card, CardContent, Typography, Button, TextField, Grid,
@@ -898,6 +899,7 @@ function TruncatedTitle({ title }) {
 
 function CampaignRow({ c, guildId, channels, isPaid, onChanged, onManage }) {
   const [anchor, setAnchor] = useState(null);
+  const navigate = useNavigate();
   const [editOpen, setEditOpen] = useState(false);
 
   const act = async (action) => {
@@ -964,6 +966,9 @@ function CampaignRow({ c, guildId, channels, isPaid, onChanged, onManage }) {
         <IconButton aria-label="More actions" size="small" onClick={(e) => setAnchor(e.currentTarget)}><MoreVert fontSize="small" /></IconButton>
         <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
           <MenuItem onClick={() => { setAnchor(null); setEditOpen(true); }}>Edit campaign</MenuItem>
+          <MenuItem onClick={() => { setAnchor(null); navigate(`/guildizer/servers/${guildId}?tab=Members&sub=Roles&focus=members.roles.campaign_rewards`); }}>
+            Reward role
+          </MenuItem>
           <Divider />
           {lifecycle.map((l) => (
             <MenuItem key={l.action} onClick={() => act(l.action)}>{l.label}</MenuItem>

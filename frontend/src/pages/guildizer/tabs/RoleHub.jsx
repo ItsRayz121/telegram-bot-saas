@@ -179,7 +179,8 @@ export default function RoleHub({ guildId, onNavigate }) {
         <ApprovalQueue guildId={guildId} kinds={['rank']} roleName={(id) => (data.roles.find((r) => r.id === id) || {}).name || id} />
       </GuildizerCollapsibleCard>
 
-      <GuildizerCollapsibleCard id="members.roles.campaign_rewards" title="Campaign reward roles">
+      <GuildizerCollapsibleCard id="members.roles.campaign_rewards" title="Campaign reward roles"
+        help="A member whose campaign submission is verified gets the role you pick, once, even for multi-task campaigns. Each campaign links back to its settings.">
         <CampaignRoleRewards guildId={guildId} safeRoles={(data.roles || []).filter((r) => r.assignable && !r.everyone)} />
       </GuildizerCollapsibleCard>
 

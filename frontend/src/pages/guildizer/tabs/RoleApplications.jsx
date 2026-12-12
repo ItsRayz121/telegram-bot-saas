@@ -54,9 +54,6 @@ export default function RoleApplications({ guildId, safeRoles }) {
   const options = (safeRoles || []).map((r) => ({ role_id: r.id, label: r.name }));
   return (
     <Box>
-      <Typography variant="body2" color="text.secondary" mb={1}>
-        Roles members can apply for with <b>/applyrole</b> (for example Official Creator). Staff approve or reject below.
-      </Typography>
       <Autocomplete multiple size="small" options={options} getOptionLabel={(o) => o.label}
         isOptionEqualToValue={(a, b) => a.role_id === b.role_id}
         value={(offered || []).map((o) => options.find((x) => x.role_id === o.role_id) || { role_id: o.role_id, label: o.label || o.role_id })}

@@ -7,6 +7,7 @@ import {
 import { Add, Delete, Send } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
+import HelpTip from '../../../components/HelpTip';
 
 const TEXT_TYPES = new Set([0, 5]);
 const MAX_MENUS = 10;
@@ -112,11 +113,13 @@ export default function SelfRolesSubtab({ guildId, channels = [], roles = [] }) 
   return (
     <Grid container spacing={2}>
       <Grid item xs={12}>
-        <Typography variant="body2" color="text.secondary">
-          Members pick their own roles from a posted menu — buttons or reactions. Guildizer's
-          role must sit above any role it assigns; roles with moderation permissions are never
-          self-assignable.
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <Typography variant="body2" color="text.secondary">Role menus members pick from</Typography>
+          <HelpTip title="Self-roles">
+            Members pick their own roles from a posted menu of buttons or reactions. Guildizer&apos;s role must sit above
+            any role it gives; roles with moderation permissions can never be self-assigned.
+          </HelpTip>
+        </Box>
       </Grid>
 
       {menus.some((x) => x.archived) && (
