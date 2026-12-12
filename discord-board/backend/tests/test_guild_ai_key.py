@@ -136,3 +136,18 @@ def test_clearing_the_key_and_kill_switch(world, fake_ai, monkeypatch):
     ai._guild_ai_cache.clear()
     ai.complete("s", "p", guild_id=G)
     assert fake_ai["calls"][-1][0] == "sk-platform"
+
+
+def test_model_choice_never_changes_the_platform_model(world, fake_ai):
+    """A pricier model is only ever used on the server's OWN key, never billed to the platform."""
+    import ai
+    from database import SessionLocal
+    from models import Guild
+    db = SessionLocal()
+    row = db.get(Guild, G2)
+    row.ai_model = "gpt-4.1"
+    row.ai_key_encrypted = None
+    db.commit(); db.close()
+    ai._guild_ai_cache.clear()
+    ai.complete("s", "p", guild_id=G2)
+    assert fake_ai["calls"][-1] == ("sk-platform", "gpt-4o-mini")

@@ -234,8 +234,8 @@ def _verdict(text: str, positive: str) -> str | None:
 
 # --- per-server own key and model (ai_settings_api.py) -------------------------
 
-# OpenAI chat models a server may pick. Only applies to OpenAI calls (an own key,
-# or the platform key when the platform provider is OpenAI).
+# OpenAI chat models a server may pick for its OWN key. The platform key always
+# uses the platform default, so a model choice never changes platform spend.
 ALLOWED_MODELS = ("gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-4.1")
 DEFAULT_GUILD_MODEL = "gpt-4o-mini"
 _GUILD_TTL = 60.0
@@ -303,8 +303,9 @@ def complete(system: str, prompt: str, max_tokens: int | None = None,
             log.warning("own AI key failed for guild %s; using the platform key", guild_id)
     primary = _provider()
     for provider in _provider_chain():
-        result = _attempt(provider, sys_t, prompt_t, mt,
-                          model=guild_model if provider == "openai" else None)
+        # The server's model choice applies to its OWN key only: the platform key
+        # always uses the default model, so no server can raise platform AI spend.
+        result = _attempt(provider, sys_t, prompt_t, mt)
         if result is not None and result.text:
             if provider != primary:
                 log.info("AI rolled up to fallback provider=%s", provider)

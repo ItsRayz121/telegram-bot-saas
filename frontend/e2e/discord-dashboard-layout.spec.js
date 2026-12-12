@@ -10,21 +10,23 @@ const { setup, json, ago } = require('./discord-stubs');
 
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, `gz-layout-${name}-${test.info().project.name}.png`), fullPage: true });
 
-test('header chip instead of the banner; no Raids; no separate Latest moderation card', async ({ page }) => {
+test('slim header; role order flagged on the Roles tab with a ! (details behind it)', async ({ page }) => {
   await setup(page);
   await page.goto('/guildizer/servers/101');
-  const chip = page.getByRole('button', { name: 'Fix role order' });
-  await expect(chip).toBeVisible({ timeout: 20000 });
-  await expect(page.getByText('Guildizer’s role is below 6 of your roles')).toHaveCount(0);
+  await expect(page.getByText('BitgetWallet Pakistan').first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('button', { name: 'Fix role order' })).toHaveCount(0);
+  await expect(page.getByText(/124 members|117 members/)).toHaveCount(0);
   await expect(page.getByText(/Latest moderation · /)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Protection activity/ })).toBeVisible();
   await shot(page, 'automod');
   await page.getByText('Engagement', { exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Raids' })).toHaveCount(0);
-  await chip.click();
-  await expect(page).toHaveURL(/tab=Members&sub=Roles/);
-  await expect(page.getByText('Guildizer’s role is below 6 of your roles')).toBeVisible();
-  await expect(page.getByText('Moderator, BD, Creator and 3 more')).toBeVisible();
+  await page.goto('/guildizer/servers/101?tab=Members&sub=Roles');
+  await expect(page.getByText('Guildizer’s role is below 6 of your roles')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('Moderator, BD, Creator and 3 more')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Issue: Guildizer’s role/ }).click();
+  await expect(page.getByText(/Moderator, BD, Creator and 3 more/)).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.getByText('Award history')).toBeVisible();
   await shot(page, 'roles');
 });
@@ -52,7 +54,8 @@ test('Invite Links, Tickets and Members analytics', async ({ page }) => {
   await expect(page.getByText('Recent joins via invites · 92')).toBeVisible();
   await shot(page, 'invites');
   await page.goto('/guildizer/servers/101?tab=Engagement&sub=Tickets');
-  await expect(page.getByText(/Tickets are off\./)).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('button', { name: /^Ticket system/ })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/Tickets are off\./)).toHaveCount(0);
   await shot(page, 'tickets');
   await page.goto('/guildizer/servers/101?tab=Analytics&sub=Members');
   await expect(page.getByText('Sent a message · all time')).toBeVisible({ timeout: 20000 });

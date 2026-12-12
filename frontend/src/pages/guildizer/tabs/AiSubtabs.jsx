@@ -159,7 +159,8 @@ export function AiProviderCard({ guildId }) {
         <Box sx={{ display: 'grid', gap: 1.5 }}>
           <TextField select size="small" fullWidth label="Model" value={cfg.model || 'gpt-4o-mini'}
             disabled={busy} onChange={(e) => send('put', `/api/guilds/${guildId}/ai-settings`, { model: e.target.value })}
-            InputProps={{ endAdornment: <HelpTip title="Model">Used for OpenAI requests on this server: your own key, or the platform key when the platform runs on OpenAI. Bigger models answer better and cost more.</HelpTip> }}>
+            helperText={own ? null : 'Applies when you use your own key'}
+            InputProps={{ endAdornment: <HelpTip title="Model">The model used with your own OpenAI key. Bigger models answer better and cost more on your key. The platform AI always uses its default model.</HelpTip> }}>
             {(cfg.models || []).map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
           </TextField>
           {own ? (

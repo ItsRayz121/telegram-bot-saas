@@ -32,6 +32,23 @@ async function extraStubs(page) {
     { user_id: '1', username: 'nabiladarya', xp: 640, level: 7 }, { user_id: '2', username: long, xp: 162, level: 2 },
     { user_id: '3', username: 'satoshithe2nd_', xp: 59, level: 1 },
   ] }));
+  const days = Array.from({ length: 14 }, (_, i) => ({ day: new Date(Date.now() - (13 - i) * 864e5).toISOString().slice(0, 10), messages: i * 3, joins: i % 4, leaves: i % 3, mod_actions: i % 5 }));
+  await page.route('**/api/guilds/101/analytics?*', (r) => json(r, {
+    totals: { messages: 120, joins: 20, leaves: 9, actives_today: 4 }, series: days,
+    level_distribution: [{ label: '1-4', members: 113 }, { label: '5-9', members: 1 }, { label: '10-19', members: 0 }],
+  }));
+  await page.route('**/api/guilds/101/ai-settings', (r) => json(r, { has_own_key: false, model: 'gpt-4o-mini', models: ['gpt-4o-mini', 'gpt-4o'], byok_enabled: true, platform_configured: true }));
+  await page.route('**/api/guilds/101/ai-status', (r) => json(r, { provider: 'openai', provider_connected: true, smart_moderation: false, human_like: true, kb_configured: true, counts: { today: 0, week: 0, month: 0, total: 0 }, links: {} }));
+  await page.route('**/api/guilds/101/insights/audit*', (r) => json(r, { total: 243, ai_events: 0, rule_events: 243, by_category: [{ category: 'slow_mode', count: 83 }], most_actioned_members: [{ username: long, count: 20 }], series: [], note: 'Counts cover every tracked member.' }));
+  await page.route('**/api/guilds/101/insights/ai*', (r) => json(r, { requests: 2, tokens_in: 165, tokens_out: 148, moderation_decisions: 0, moderation_removals: 0, moderation_no_action: 0, by_model: [{ model: 'gpt-4o-mini', requests: 2 }], series: [] }));
+  await page.route('**/api/guilds/101/insights/warnings*', (r) => json(r, { total: 0, members_warned: 0, recent: 0, repeat_offenders: 0, from_automod: 0, from_moderators: 0, top_warned: [], series: [] }));
+  await page.route('**/api/guilds/101/warnings*', (r) => json(r, { warnings: [{ id: 1, user_id: '7', username: long, reason: 'spam link', created_at: ago(30) }] }));
+  await page.route('**/api/guilds/101/settings', (r) => json(r, { welcome_enabled: true, welcome_channel_id: '1', welcome_message: 'Welcome {user}!', leave_enabled: false, leave_channel_id: null, leave_message: '', autorole_enabled: false, autorole_ids: [], welcome2: {} }));
+  await page.route('**/api/guilds/101/knowledge', (r) => json(r, { documents: [{ id: 1, title: 'Bitget_Wallet_Agency_Brief_v9_final_version.pdf', kind: 'pdf', chunks: 9, enabled: true, created_at: ago(9000) }] }));
+  await page.route('**/api/guilds/101/knowledge/sources', (r) => json(r, { sources: [], pro: true, enabled: true, max_sources: 10 }));
+  await page.route('**/api/guilds/101/team', (r) => json(r, { enabled: true, direct_enabled: true, your_role: 'owner', members: [], invites: [], invitations: [], direct_invites: [] }));
+  await page.route('**/api/guilds/101/billing', (r) => json(r, { configured: false, is_pro: true, plan: 'enterprise', via_account: true, pricing: { pro: { name: 'Pro', price_usd: 9, period_days: 30, features: ['Smart moderation', 'More campaigns'] } } }));
+  await page.route('**/api/guilds/101/billing/history', (r) => json(r, { history: [] }));
   const ev = (i, category, action, username, detail) => ({ id: i, category, action, username, user_id: String(i), detail, created_at: ago(i * 10) });
   await page.route('**/api/guilds/101/protection/events*', (r) => json(r, { total: 3, events: [
     ev(1, 'slow_mode', 'deleted', 'honyg143', 'Slow mode: 60s between messages (~43s left)'),
@@ -49,8 +66,16 @@ test.describe('Guildizer on a phone', () => {
 
   for (const [tab, sub] of TABS) {
     test(`${tab} › ${sub} never scrolls sideways`, async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(String(e.message || e).slice(0, 200)));
+      page.on('console', (m) => { if (m.type() === 'error' && /TypeError|ReferenceError|is not|Cannot read/.test(m.text())) errors.push(m.text().slice(0, 300)); });
+      test.info().annotations.push({ type: 'errors', description: 'see console' });
+      page.on('close', () => { if (errors.length) console.log(`PAGEERROR ${tab} › ${sub}: ${errors.join(' | ')}`); });
       await page.goto(`/guildizer/servers/101?tab=${encodeURIComponent(tab)}&sub=${encodeURIComponent(sub)}`);
-      await expect(page.getByText('BitgetWallet Pakistan').first()).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('BitgetWallet Pakistan').first().or(page.getByText('Something went wrong'))).toBeVisible({ timeout: 20000 });
+      await page.waitForTimeout(500);
+      const crashed = await page.getByText('Something went wrong').count();
+      expect(crashed, `page crashed: ${errors.join(' | ')}`).toBe(0);
       await page.waitForTimeout(800);
       // Open every collapsed card so hidden content is measured too.
       for (let i = 0; i < 3; i += 1) {
@@ -64,7 +89,7 @@ test.describe('Guildizer on a phone', () => {
         const vw = document.documentElement.clientWidth;
         const out = [];
         for (const el of document.querySelectorAll('main *')) {
-          if (el.closest('[role="tablist"], [data-hscroll]')) continue;
+          if (el.closest('[role="tablist"], [data-hscroll], .MuiTabs-root')) continue;
           const r = el.getBoundingClientRect();
           if (!r.width || !r.height) continue;
           if (r.right > vw + 1) {

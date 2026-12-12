@@ -273,6 +273,8 @@ test('Discord-only account (no password): delete with typed DELETE, every Discor
   await page.route('**/auth/telegizer/unlink', (r) => { order.push(['unlink', r.request().postDataJSON()]); return json(r, { linked: false }); });
   await page.route('**/api/auth/account', (r) => { order.push(['delete', r.request().postDataJSON()]); return json(r, { message: 'ok' }); });
   await page.goto('/settings');
+  // Danger zone starts folded.
+  await page.getByRole('button', { name: 'Danger zone', exact: true }).click({ timeout: 20000 });
   await page.getByRole('button', { name: 'Delete my account' }).click({ timeout: 20000 });
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Your password')).toHaveCount(0);

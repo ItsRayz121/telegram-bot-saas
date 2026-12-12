@@ -359,11 +359,11 @@ function GuildizerServerDetailInner() {
               <Avatar src={guild.icon_url || undefined} variant="rounded" sx={{ width: 32, height: 32, fontWeight: 600, fontSize: 14 }}>
                 {(guild.name || '?').slice(0, 2).toUpperCase()}
               </Avatar>
-              <Typography variant="h6" fontWeight={600} noWrap sx={{ minWidth: 0 }}>{guild.name}</Typography>
+              <Typography variant="h6" fontWeight={600} noWrap sx={{ minWidth: 0, fontSize: { xs: '1.05rem', sm: '1.25rem' } }}>{guild.name}</Typography>
               <Box sx={{ flexGrow: 1, display: 'flex', alignItems: 'center', minWidth: 0 }}>
                 {pulse?.bot_online != null && (
                   <Typography component="span" variant="caption" color="text.secondary" noWrap sx={{ ml: 1 }}>
-                    <BotStatusDot online={pulse.bot_online} />
+                    <BotStatusDot online={pulse.bot_online} compact />
                   </Typography>
                 )}
               </Box>

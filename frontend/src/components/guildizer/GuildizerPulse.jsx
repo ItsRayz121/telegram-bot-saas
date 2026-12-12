@@ -44,7 +44,8 @@ export function describeAction(ev) {
   return `${verb} ${who}${why}`;
 }
 
-export function BotStatusDot({ online }) {
+// compact: on phones only the dot shows (the words stay for screen readers and in the tooltip).
+export function BotStatusDot({ online, compact = false }) {
   if (online === null || online === undefined) return null;
   const color = online ? 'success.main' : 'warning.main';
   return (
@@ -53,7 +54,9 @@ export function BotStatusDot({ online }) {
       : "Guildizer hasn't checked in for a few minutes. Your settings are kept and apply as soon as it's back."}>
       <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, cursor: 'default' }}>
         <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: color }} />
-        {online ? 'Bot online' : 'Bot offline'}
+        <Box component="span" sx={compact ? { position: { xs: 'absolute', sm: 'static' }, width: { xs: 1, sm: 'auto' }, height: { xs: 1, sm: 'auto' }, overflow: 'hidden', clip: { xs: 'rect(0 0 0 0)', sm: 'auto' } } : undefined}>
+          {online ? 'Bot online' : 'Bot offline'}
+        </Box>
       </Box>
     </Tooltip>
   );
