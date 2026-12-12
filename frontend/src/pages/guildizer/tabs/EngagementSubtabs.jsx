@@ -9,6 +9,8 @@ import {
   FormControlLabel, Switch, IconButton, Tooltip, Card, CardContent,
 } from '@mui/material';
 import { RocketLaunch, Send, DeleteOutline, Add } from '@mui/icons-material';
+import HelpTip from '../../../components/HelpTip';
+import { MessagePreview, PreviewPanel } from '../../../components/preview/MessagePreview';
 import guildizerApi from '../../../services/guildizerApi';
 import ReferralDashboard from '../../../components/guildizer/ReferralDashboard';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
@@ -144,6 +146,16 @@ export function InviteLinksSubtab({ guildId }) {
   );
 }
 
+// Small heading that splits a long settings card into named groups.
+function SectionLabel({ children, first = false }) {
+  return (
+    <Typography variant="overline" color="text.secondary"
+      sx={{ display: 'block', lineHeight: 1.6, mt: first ? 0 : 2, mb: 0.25, letterSpacing: 0.6 }}>
+      {children}
+    </Typography>
+  );
+}
+
 // ── Tickets: button → private support thread, transcript on close ─────────────
 const AUTO_CLOSE_CHOICES = [
   { v: 0, label: 'Never' }, { v: 12, label: 'After 12 hours' }, { v: 24, label: 'After 1 day' },
@@ -173,10 +185,10 @@ function TicketTypesEditor({ topics, roles, onChange }) {
   const update = (i, patch) => onChange(topics.map((t, j) => (j === i ? { ...t, ...patch } : t)));
   return (
     <Box sx={{ mt: 1 }}>
-      <Typography variant="subtitle2">Ticket types</Typography>
-      <Typography variant="caption" color="text.secondary" display="block">
-        {topics.length ? 'Each type is its own button on the panel.' : 'Optional: add types to show one button per topic, e.g. Billing, Report a member.'}
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center' }}>
+        <Typography variant="subtitle2">Ticket types</Typography>
+        <HelpTip title="Ticket types">Optional. Each type is its own button on the panel (for example Billing or Report a member), with its own questions and role to ping.</HelpTip>
+      </Box>
       {topics.map((t, i) => (
         <Box key={i} sx={{ pl: 1, my: 1, borderLeft: '3px solid', borderColor: 'divider' }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 1 }} alignItems={{ sm: 'flex-start' }}>
@@ -274,21 +286,19 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
 
       <Grid item xs={12}>
         <FlowSteps sx={{ display: { xs: 'none', sm: 'flex' } }} steps={['Panel posted in a channel', 'Member clicks the button', 'Private thread with your staff', 'Closed → transcript saved']} />
-        {nextStep && (
-          <Alert severity="info" sx={{ mt: 1, py: 0 }}>{nextStep} Open tickets then show up here.</Alert>
-        )}
       </Grid>
 
       <Grid item xs={12}>
         <GuildizerCollapsibleCard
           id="gz.engagement.ticket_system" status={!!cfg.enabled}
           title="Ticket system"
-          help="Members click a button on the panel to open a private support thread. Closing it saves a transcript."
+          help={`Members click a button on the panel to open a private support thread. Closing it saves a transcript.${nextStep ? ` Next: ${nextStep}` : ''}`}
           action={(
             <FormControlLabel sx={{ mr: 0 }} label="Enabled"
               control={<Switch checked={!!cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} />} />
           )}
         >
+          <SectionLabel first>Panel</SectionLabel>
           <TextField select fullWidth size="small" margin="dense" label="Panel channel"
             value={cfg.panel_channel_id || ''} onChange={(e) => set({ panel_channel_id: e.target.value || null })}>
             <MenuItem value="">— pick a channel —</MenuItem>
@@ -307,15 +317,30 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
           )}
           <TicketTypesEditor topics={cfg.topics || []} roles={assignableRoles}
             onChange={(topics) => set({ topics })} />
+          <PreviewPanel label="Preview ticket panel">
+            <MessagePreview platform="discord" syntax="single" kind="ticket panel" botName="Guildizer"
+              text="" embed={{ title: cfg.panel_title || 'Need help?', description: cfg.panel_message || '', color: '#5865F2' }}
+              buttons={[((cfg.topics || []).length ? cfg.topics.map((t) => ({ text: t.label || 'Ticket' })) : [{ text: cfg.button_label || 'Open a ticket' }])]}
+              destination={cfg.panel_channel_id ? `#${(textChannels.find((c) => c.id === cfg.panel_channel_id) || {}).name || 'panel channel'}` : 'The panel channel you pick'} />
+            {cfg.welcome_message && (
+              <Box sx={{ mt: 1.5 }}>
+                <Typography variant="caption" color="text.secondary">Inside a new ticket</Typography>
+                <MessagePreview platform="discord" syntax="single" kind="ticket first message" botName="Guildizer"
+                  text={cfg.welcome_message} destination="The member's private ticket thread" />
+              </Box>
+            )}
+          </PreviewPanel>
+
+          <SectionLabel>Routing</SectionLabel>
           <TextField select fullWidth size="small" margin="dense" label="Support role (pinged into each ticket)"
             value={cfg.support_role_id || ''} onChange={(e) => set({ support_role_id: e.target.value || null })}>
             <MenuItem value="">— none —</MenuItem>
             {assignableRoles.map((r) => <MenuItem key={r.id} value={r.id}>{r.name}</MenuItem>)}
           </TextField>
           <TextField select fullWidth size="small" margin="dense"
-            label="Staff alert channel (new-ticket notification)"
+            label="Staff alert channel"
             value={cfg.alert_channel_id || ''} onChange={(e) => set({ alert_channel_id: e.target.value || null })}
-            helperText="Posts a “New ticket #N opened by …” alert with a jump link, so staff see it even when not watching the thread.">
+            InputProps={{ endAdornment: <HelpTip title="Staff alert channel">Posts “New ticket #N opened by …” with a jump link, so staff see new tickets without watching every thread.</HelpTip> }}>
             <MenuItem value="">— no separate alert —</MenuItem>
             {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
           </TextField>
@@ -324,11 +349,12 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
             <MenuItem value="">— don't keep transcripts —</MenuItem>
             {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
           </TextField>
+          <SectionLabel>Behaviour</SectionLabel>
           <TextField fullWidth multiline minRows={2} size="small" margin="dense"
             label="First message inside a new ticket (optional)"
             value={cfg.welcome_message} inputProps={{ maxLength: 1500 }} onChange={(e) => set({ welcome_message: e.target.value })} />
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 1 }}>
-            <TextField type="number" size="small" margin="dense" label="Max open tickets per member"
+          <Stack direction="row" spacing={1}>
+            <TextField type="number" size="small" margin="dense" label="Max open per member"
               value={cfg.max_open_per_member} inputProps={{ min: 1, max: 10 }}
               onChange={(e) => set({ max_open_per_member: Number(e.target.value) })} sx={{ flex: 1 }} />
             <TextField select size="small" margin="dense" label="Auto-close when quiet"
@@ -337,9 +363,9 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
               {AUTO_CLOSE_CHOICES.map((c) => <MenuItem key={c.v} value={c.v}>{c.label}</MenuItem>)}
             </TextField>
           </Stack>
-          <FormControlLabel sx={{ display: 'flex' }} label={<Typography variant="body2">Send the member a copy of the transcript</Typography>}
+          <FormControlLabel sx={{ display: 'flex' }} label={<Typography variant="body2">DM the member the transcript</Typography>}
             control={<Switch size="small" checked={cfg.dm_transcript !== false} onChange={(e) => set({ dm_transcript: e.target.checked })} />} />
-          <FormControlLabel sx={{ display: 'flex' }} label={<Typography variant="body2">Delete the thread when closed (instead of archiving)</Typography>}
+          <FormControlLabel sx={{ display: 'flex' }} label={<Typography variant="body2">Delete thread on close (not archive)</Typography>}
             control={<Switch size="small" checked={!!cfg.delete_on_close} onChange={(e) => set({ delete_on_close: e.target.checked })} />} />
           <Stack direction="row" spacing={1} alignItems="center" mt={1} flexWrap="wrap" useFlexGap>
             <Button variant="contained" size="small" disabled={busy} onClick={save}>
@@ -449,15 +475,12 @@ export function StarboardSubtab({ guildId, channels = [] }) {
           <GuildizerCollapsibleCard
             id="gz.engagement.starboard" status={!!cfg.enabled}
             title="Starboard"
+            help="When a message collects enough reactions, the bot reposts it to your best-of channel and keeps the count updated."
             action={(
               <FormControlLabel sx={{ mr: 0 }} label="Enabled"
                 control={<Switch checked={!!cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} />} />
             )}
           >
-            <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-              When a message collects enough reactions, the bot reposts it to your
-              best-of channel and keeps the count updated.
-            </Typography>
             <TextField select fullWidth size="small" margin="dense" label="Starboard channel"
               value={cfg.channel_id || ''} onChange={(e) => set({ channel_id: e.target.value || null })}>
               <MenuItem value="">— pick a channel —</MenuItem>
@@ -554,11 +577,8 @@ export function EventsSubtab({ guildId, channels = [] }) {
       {error && <Grid item xs={12}><Alert severity="warning" onClose={() => setError(null)}>{error}</Alert></Grid>}
 
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="gz.engagement.new_server_event" title="New server event">
-          <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-            Creates a native Discord scheduled event members can mark interest in.
-            The bot needs the Manage Events permission.
-          </Typography>
+        <GuildizerCollapsibleCard id="gz.engagement.new_server_event" title="New server event"
+          help="Creates a Discord scheduled event members can mark interest in. The bot needs the Manage Events permission.">
           <TextField fullWidth size="small" margin="dense" label="Event name"
             value={name} inputProps={{ maxLength: 100 }} onChange={(e) => setName(e.target.value)} />
           <TextField fullWidth multiline minRows={2} size="small" margin="dense" label="Description"
@@ -607,8 +627,8 @@ export function EventsSubtab({ guildId, channels = [] }) {
       </Grid>
 
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="gz.engagement.events_list" title="Upcoming & recent">
-          <Typography variant="body2" color="text.secondary" mb={2}>Scheduled events with their status — cancel or remove them here.</Typography>
+        <GuildizerCollapsibleCard id="gz.engagement.events_list" title="Upcoming & recent"
+          help="Scheduled events with their status. Cancel or remove them here.">
           {events.length === 0 && <Typography variant="body2" color="text.secondary">No events yet.</Typography>}
           <List dense>
             {events.map((ev) => (
@@ -685,16 +705,12 @@ export function BoostsSubtab({ guildId, channels = [], roles = [] }) {
           <GuildizerCollapsibleCard
             id="gz.engagement.boost_tracking" status={!!cfg.enabled}
             title="Boost tracking"
+            help="When someone boosts, the bot says thanks, can give an extra reward role (on top of Discord's booster role) and can award bonus XP. The reward role is removed when the boost ends."
             action={(
               <FormControlLabel sx={{ mr: 0 }} label="Enabled"
                 control={<Switch checked={!!cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} />} />
             )}
           >
-            <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-              When someone boosts, the bot says thanks, can grant an extra reward role
-              (on top of Discord's native booster role), and can award bonus XP. The
-              reward role is removed when the boost ends.
-            </Typography>
             <TextField fullWidth multiline minRows={2} size="small" margin="dense" label="Thank-you message"
               value={cfg.message || ''} inputProps={{ maxLength: 1500 }}
               onChange={(e) => set({ message: e.target.value })}

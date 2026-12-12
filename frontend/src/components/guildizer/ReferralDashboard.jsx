@@ -1,27 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Avatar, Box, Button, InputAdornment, MenuItem, Pagination, Select, TextField,
+  Box, Button, InputAdornment, MenuItem, Pagination, Select, TextField,
   ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
 import { EmojiEvents, Groups, PersonAdd, Bolt, Search, Save } from '@mui/icons-material';
 import DailyBars from '../charts/DailyBars';
-import { Kpi, DashPanel, ShareRow, dashCard, initial, pct } from '../charts/DashCards';
+import { Kpi, DashPanel, ShareRow, dashCard, pct } from '../charts/DashCards';
 import GuildizerCollapsibleCard from './GuildizerCollapsibleCard';
 import HelpTip from '../HelpTip';
+import ResponsiveTable from '../ResponsiveTable';
 
 const PAGE = 10;
 const num = (n) => Number(n || 0).toLocaleString();
 const card = dashCard;
 const Panel = DashPanel;
-const ini = initial;
-function Person({ name, size = 28 }) {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-      <Avatar sx={{ width: size, height: size, fontSize: size * 0.45, bgcolor: 'primary.main', flexShrink: 0 }}>{ini(name)}</Avatar>
-      <Typography variant="body2" noWrap>{name || 'unknown'}</Typography>
-    </Box>
-  );
-}
 
 export default function ReferralDashboard({ data, xp, setXp, onSave, saving, saved, xpError }) {
   const [range, setRange] = useState(14);
@@ -64,8 +56,8 @@ export default function ReferralDashboard({ data, xp, setXp, onSave, saving, sav
   const xpInvalid = xp === '' || !Number.isInteger(xpNum) || xpNum < 0 || xpNum > 1000;
 
   return (
-    <Box sx={{ display: 'grid', gap: 2 }}>
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' } }}>
+    <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)' }}>
+      <Box sx={{ display: 'grid', gap: { xs: 1, sm: 2 }, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' } }}>
         <Kpi icon={<Groups />} tone="#3BA55D" label="Referral joins" value={num(total)} hint="Via tracked invites" />
         <Kpi icon={<EmojiEvents />} tone="#4fb3a5" label="Top inviter" value={top ? num(top.joins) : '—'}
           hint={top ? `${top.inviter_name || top.inviter_id} · ${pct(top.joins, total)} of joins` : 'No inviters yet'} />
@@ -75,14 +67,14 @@ export default function ReferralDashboard({ data, xp, setXp, onSave, saving, sav
 
       {/* The one setting on this page: a single slim row, not a whole panel. */}
       <Box sx={{ ...card, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '1 1 220px', minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '1 1 140px', minWidth: 0 }}>
           <Typography fontWeight={600}>Referral reward</Typography>
           <HelpTip title="Referral reward">
             The bot tracks which invite each member joined through and gives the inviter this much XP, once per person.
             Members make their own tracked link with /invitelink.
           </HelpTip>
         </Box>
-        <TextField type="number" size="small" label="XP per referral" value={xp} sx={{ width: 150 }}
+        <TextField type="number" size="small" label="XP per referral" value={xp} sx={{ width: 120 }}
           error={xpInvalid} inputProps={{ min: 0, max: 1000, step: 1 }} onChange={(e) => setXp(e.target.value)} />
         <Button variant="contained" size="small" startIcon={<Save />} disabled={saving || xpInvalid} onClick={onSave}>
           {saving ? 'Saving…' : 'Save'}
@@ -128,27 +120,16 @@ export default function ReferralDashboard({ data, xp, setXp, onSave, saving, sav
             </Select>
           </Box>
         </Box>
-        <Box sx={{ overflowX: 'auto' }}>
-          <Box component="table" sx={{
-            width: '100%', minWidth: 560, borderCollapse: 'collapse',
-            '& th': { textAlign: 'left', fontSize: 12, color: 'text.secondary', fontWeight: 600, p: 1 },
-            '& td': { p: 1, borderTop: 1, borderColor: 'divider' },
-            '& tbody tr:hover': { bgcolor: 'action.hover' },
-          }}>
-            <thead><tr><th>#</th><th>Member</th><th>Invited by</th><th>Invite code</th><th>Joined at</th></tr></thead>
-            <tbody>
-              {shown.map((r, i) => (
-                <tr key={r.id}>
-                  <td><Typography variant="caption" color="text.secondary">{(cur - 1) * PAGE + i + 1}</Typography></td>
-                  <td><Person name={r.joiner_name || r.joiner_id} /></td>
-                  <td>{r.inviter_name ? <Person name={r.inviter_name} /> : <Typography variant="body2" color="text.secondary">unknown</Typography>}</td>
-                  <td>{r.code ? <Box component="code" sx={{ px: 1, py: 0.25, borderRadius: 1, border: 1, borderColor: 'divider', fontSize: 12 }}>{r.code}</Box> : '—'}</td>
-                  <td><Typography variant="body2" noWrap>{r.created_at ? new Date(r.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—'}</Typography></td>
-                </tr>
-              ))}
-            </tbody>
-          </Box>
-        </Box>
+        <ResponsiveTable
+          rows={shown} rowKey="id" empty={null}
+          columns={[
+            { key: 'n', label: '#', hideOnPhone: true, render: (r) => <Typography variant="caption" color="text.secondary">{(cur - 1) * PAGE + shown.indexOf(r) + 1}</Typography> },
+            { key: 'member', label: 'Member', primary: true, render: (r) => r.joiner_name || r.joiner_id },
+            { key: 'inviter', label: 'Invited by', render: (r) => (r.inviter_name || <Typography component="span" variant="body2" color="text.secondary">unknown</Typography>) },
+            { key: 'code', label: 'Invite code', render: (r) => (r.code ? <Box component="code" sx={{ fontSize: 12 }}>{r.code}</Box> : '—') },
+            { key: 'at', label: 'Joined', phoneWide: true, render: (r) => (r.created_at ? new Date(r.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—') },
+          ]}
+        />
         {shown.length === 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
             {recent.length === 0 ? 'No joins via tracked invites yet.' : 'No joins match your search or date range.'}
