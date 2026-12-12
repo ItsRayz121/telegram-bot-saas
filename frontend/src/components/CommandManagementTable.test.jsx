@@ -110,6 +110,8 @@ test('Discord mode: delete-command is disabled with an explanation, access is re
     />,
   );
   expect(el.textContent).toContain('Discord cannot delete slash commands.');
+  // A one-line hint, not a boxed banner.
+  expect([...el.querySelectorAll('.MuiAlert-root')].some((n) => n.textContent.includes('Discord cannot delete'))).toBe(false);
   expect(q(el, 'Delete /xp message').disabled).toBe(true);
   expect(el.textContent.match(/2 channels/g)).toHaveLength(2);
 });

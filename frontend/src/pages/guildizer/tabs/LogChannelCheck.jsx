@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Box, Button, Stack, CircularProgress } from '@mui/material';
+import { Alert, Box, Button, Stack, CircularProgress, Typography } from '@mui/material';
+import { LockOutlined } from '@mui/icons-material';
+import HelpTip from '../../../components/HelpTip';
 import guildizerApi from '../../../services/guildizerApi';
 
 const ERR = {
@@ -55,7 +57,6 @@ export default function LogChannelCheck({ guildId, channelId, onRecheck }) {
           Tip: do it once on the category and every private channel in it is covered.
         </Alert>
       )}
-      {res && !res.public && !res.test && !res.bot?.missing?.length && <Alert severity="success" icon={false} sx={{ py: 0 }}>#{res.channel.name} is not visible to @everyone{res.bot ? ' and Guildizer can post there' : ''}.</Alert>}
       {res?.test?.ok && <Alert severity="success">Test message sent to #{res.channel.name}.</Alert>}
       {res?.test && !res.test.ok && (
         <Alert severity="error">
@@ -64,10 +65,19 @@ export default function LogChannelCheck({ guildId, channelId, onRecheck }) {
             : "Discord rejected the test message."}
         </Alert>
       )}
-      <div>
-        <Button size="small" variant="outlined" disabled={busy} onClick={() => run(true)}
-          startIcon={busy ? <CircularProgress size={14} /> : null}>Send test message</Button>
-      </div>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+        {res && !res.public && !res.bot?.missing?.length && (
+          <Stack direction="row" alignItems="center" spacing={0.5} sx={{ flex: 1, minWidth: 0, color: 'success.main' }}>
+            <LockOutlined sx={{ fontSize: 16 }} />
+            <Typography variant="body2" noWrap>Private{res.bot ? ' · bot can post' : ''}</Typography>
+            <HelpTip kind="info" title="Channel check">
+              {`#${res.channel.name} is hidden from @everyone${res.bot ? ' and Guildizer can post there' : ''}.`}
+            </HelpTip>
+          </Stack>
+        )}
+        <Button size="small" variant="outlined" disabled={busy} onClick={() => run(true)} sx={{ flexShrink: 0, ml: 'auto' }}
+          startIcon={busy ? <CircularProgress size={14} /> : null}>Send test</Button>
+      </Stack>
     </Stack>
   );
 }

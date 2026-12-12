@@ -285,7 +285,10 @@ export default function CommandManagementTable({
         </Alert>
       )}
       {!canDeleteCommand && limits.note && (
-        <Alert severity="info" icon={<InfoOutlined fontSize="small" />} sx={{ mb: 1.5 }}>{limits.note}</Alert>
+        <Stack direction="row" spacing={0.75} alignItems="flex-start" sx={{ mb: 1.25, color: 'text.secondary' }}>
+          <InfoOutlined sx={{ fontSize: 16, mt: '2px', flexShrink: 0 }} />
+          <Typography variant="caption">{limits.note}</Typography>
+        </Stack>
       )}
       {!compact && (
         <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>

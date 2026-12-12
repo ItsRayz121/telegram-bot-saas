@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Typography, Stack, Chip, Button, Alert, CircularProgress, FormControlLabel, Switch, FormGroup, Checkbox,
 } from '@mui/material';
+import HelpTip from '../../../components/HelpTip';
 import guildizerApi from '../../../services/guildizerApi';
 
 const ERR = {
@@ -42,13 +43,20 @@ export default function ApprovalQueue({ guildId, kinds, roleName }) {
   const ranks = kinds.includes('rank');
   return (
     <Box>
-      {!ranks && <Typography variant="subtitle2" fontWeight={600} mb={0.5}>Staff approval</Typography>}
+      {!ranks && (
+        <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.25 }}>
+          <Typography variant="subtitle2" fontWeight={600}>Staff approval</Typography>
+          <HelpTip title="Staff approval">
+            Ticked actions from Warning escalation wait here until a staff member approves them. Unticked actions run
+            right away.
+          </HelpTip>
+        </Box>
+      )}
       {ranks ? (
         <FormControlLabel control={<Switch checked={!!setting.rank_approval} onChange={(e) => save({ rank_approval: e.target.checked })} />}
           label="Level ranks wait for staff approval instead of being granted automatically" />
       ) : (
         <>
-          <Typography variant="body2" color="text.secondary">Hold these Warning Escalation actions until a staff member approves them here. Unticked actions run immediately.</Typography>
           <FormGroup row>
             {kinds.map((k) => (
               <FormControlLabel key={k} label={LABEL[k]}

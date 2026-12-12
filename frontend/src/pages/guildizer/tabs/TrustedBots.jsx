@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Typography, Button, Chip, CircularProgress, Alert, Stack, IconButton, Avatar, Tooltip,
-  Dialog, DialogTitle, DialogContent, DialogActions, TextField, Autocomplete,
+  TextField, Autocomplete, Collapse,
 } from '@mui/material';
 import { Add, Close, SmartToy } from '@mui/icons-material';
 import HelpTip from '../../../components/HelpTip';
@@ -69,10 +69,39 @@ export default function TrustedBots({ guildId, onListChange }) {
             Trusted bots may join without being kicked or flagged by Bot protection. This does not exempt them from anti-nuke, spam, raid or content rules.
           </HelpTip>
         </Stack>
-        <Button size="small" variant="outlined" startIcon={<Add />} onClick={() => { setOpen(true); setDlgErr(null); }}>
-          Add
+        <Button size="small" variant="outlined" startIcon={open ? <Close /> : <Add />}
+          onClick={() => { setOpen((o) => !o); setDlgErr(null); }}>
+          {open ? 'Close' : 'Add'}
         </Button>
       </Stack>
+      {/* Inline add row: search the bots already in the server by name, or paste any bot ID. */}
+      <Collapse in={open} unmountOnExit>
+        <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ mb: 1 }}>
+          <Autocomplete freeSolo size="small" sx={{ flex: 1, minWidth: 0 }} options={options}
+            value={picked} inputValue={input}
+            onInputChange={(_, v) => { setInput(v); if (picked && v !== picked.name) setPicked(null); }}
+            onChange={(_, v) => setPicked(v && typeof v === 'object' ? v : null)}
+            getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)}
+            filterOptions={(opts, { inputValue }) => {
+              const q = inputValue.trim().toLowerCase();
+              return q ? opts.filter((o) => o.name.toLowerCase().includes(q) || (o.username || '').toLowerCase().includes(q) || o.id.includes(q)) : opts;
+            }}
+            renderOption={(p, o) => (
+              <li {...p} key={o.id}>
+                <Avatar src={o.avatar_url} sx={{ width: 22, height: 22, mr: 1 }} alt="" />
+                <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name}</Box>
+              </li>
+            )}
+            renderInput={(p) => (
+              <TextField {...p} autoFocus placeholder="Search by name or paste an ID"
+                inputProps={{ ...p.inputProps, 'aria-label': 'Search a bot by name or ID' }} />
+            )} />
+          <Button variant="contained" disabled={busy || !/^\d{15,21}$/.test(typed)} onClick={() => add(typed)} sx={{ height: 40, flexShrink: 0 }}>
+            {busy ? 'Adding…' : 'Trust'}
+          </Button>
+        </Stack>
+        {dlgErr && <Alert severity="error" sx={{ mb: 1 }}>{dlgErr}</Alert>}
+      </Collapse>
       {err && <Alert severity="warning" sx={{ mb: 1 }}>{err}</Alert>}
       {!data && !err && <CircularProgress size={20} />}
       {data && data.trusted.length === 0 && (
@@ -104,35 +133,6 @@ export default function TrustedBots({ guildId, onListChange }) {
         </Typography>
       )}
 
-      <Dialog open={open} onClose={() => !busy && setOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>Add trusted bot</DialogTitle>
-        <DialogContent>
-          <Autocomplete freeSolo size="small" sx={{ mt: 1 }} options={options}
-            value={picked} inputValue={input}
-            onInputChange={(_, v) => { setInput(v); if (picked && v !== picked.name) setPicked(null); }}
-            onChange={(_, v) => setPicked(v && typeof v === 'object' ? v : null)}
-            getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)}
-            filterOptions={(opts, { inputValue }) => {
-              const q = inputValue.trim().toLowerCase();
-              return q ? opts.filter((o) => o.name.toLowerCase().includes(q) || (o.username || '').toLowerCase().includes(q) || o.id.includes(q)) : opts;
-            }}
-            renderOption={(p, o) => (
-              <li {...p} key={o.id}>
-                <Avatar src={o.avatar_url} sx={{ width: 22, height: 22, mr: 1 }} alt="" />
-                {o.name}<Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{o.id}</Typography>
-              </li>
-            )}
-            renderInput={(p) => <TextField {...p} label="Search by name or paste an ID"
-              helperText="Bots already in this server are listed. Any valid bot ID also works." />} />
-          {dlgErr && <Alert severity="error" sx={{ mt: 1.5 }}>{dlgErr}</Alert>}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
-          <Button variant="contained" disabled={busy || !/^\d{15,21}$/.test(typed)} onClick={() => add(typed)}>
-            {busy ? 'Adding…' : 'Trust bot'}
-          </Button>
-        </DialogActions>
-      </Dialog>
     </Box>
   );
 }

@@ -94,7 +94,7 @@ function WarningLadderCard({ guildId, cfg, setW, setWl }) {
       />
       {view.on && (
         <>
-          <FormControl size="small" sx={{ mb: 1.5, minWidth: 220 }}>
+          <FormControl size="small" fullWidth sx={{ mb: 1.5, pr: '44px' }}>
             <InputLabel>Counting</InputLabel>
             <Select label="Counting" value={mixed ? 'mixed' : win}
               onChange={(e) => {
@@ -204,10 +204,10 @@ const NEW_NUKE_LIMITS = { max_webhook_creates: 5, max_channel_creates: 15, max_r
 const recommendedNewLimits = (an) => (Object.keys(NEW_NUKE_LIMITS).some((k) => an?.[k]) ? {} : NEW_NUKE_LIMITS);
 const CAT_COLOR = { nsfw: 'error', csam: 'error', raid: 'warning', manual_lockdown: 'warning', lockdown_join: 'warning', invite: 'info', link: 'info', anti_nuke: 'error' };
 const ESCALATION_TYPES = [
-  { key: 'ai_kb', label: '🤖 AI knowledge base — escalate when /ask confidence is low' },
-  { key: 'ai_image', label: '🖼️ AI image review — escalate low-confidence image results' },
-  { key: 'automation', label: '⚙️ Automation errors — escalate failed scheduled posts / workflows' },
-  { key: 'command', label: '📌 Unknown commands — escalate unrecognised bot commands' },
+  { key: 'ai_kb', label: 'Unsure /ask answers' },
+  { key: 'ai_image', label: 'Unclear image checks' },
+  { key: 'automation', label: 'Failed scheduled posts and workflows' },
+  { key: 'command', label: 'Unknown bot commands' },
 ];
 
 // Pro gating chip — visual parity with Telegizer's ProBadge.
@@ -275,7 +275,7 @@ export default function ProtectionTab({
   const fmtEventTs = (ts) => new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const seeActivity = () => document.getElementById('gz-protection-activity')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const loadReports = () => guildizerApi.get(`/api/guilds/${guildId}/reports?status=open`)
-    .then(({ data }) => setReports(data.reports)).catch(() => {});
+    .then(({ data }) => setReports(Array.isArray(data?.reports) ? data.reports : [])).catch(() => {});
 
   useEffect(() => {
     guildizerApi.get(`/api/guilds/${guildId}/moderation`)
@@ -533,15 +533,14 @@ export default function ProtectionTab({
                 value={wlText} onChange={(e) => setWlText(e.target.value)} />
 
               <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" fontWeight={600} mb={1}>⚡ Native AutoMod sync</Typography>
-              <Typography variant="body2" color="text.secondary" mb={1}>
-                Discord has its own built-in <strong>AutoMod</strong> that blocks messages at the
-                platform level — before anyone sees them, and <strong>even when Guildizer is offline
-                or rate-limited</strong>. This mirrors your custom blocked-words list (and optionally
-                discord.gg invite links) into that native filter, so your rules keep working as a
-                safety net. Guildizer still does the smarter AI moderation on top; this is belt-and-braces.
-                Needs the <strong>Manage server</strong> permission; syncs within a minute of saving.
-              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                <Typography variant="subtitle2" fontWeight={600}>Native AutoMod sync</Typography>
+                <HelpTip title="Native AutoMod sync">
+                  Copies your blocked words (and optionally discord.gg invites) into Discord&apos;s own AutoMod, which
+                  blocks messages before anyone sees them, even when Guildizer is offline. Needs Manage Server;
+                  syncs within a minute of saving.
+                </HelpTip>
+              </Box>
               <FormControlLabel control={<Switch checked={!!am.native_sync?.enabled} onChange={(e) => setAm('native_sync', { enabled: e.target.checked })} />} label="Mirror the custom blocked words into Discord AutoMod" />
               <FormControlLabel control={<Switch checked={!!am.native_sync?.block_invites} onChange={(e) => setAm('native_sync', { block_invites: e.target.checked })} />} label="Also block discord.gg invite links natively" />
               {channelSelect('Alert channel for blocked messages', am.native_sync?.alert_channel_id, (v) => setAm('native_sync', { alert_channel_id: v }), '— no alerts —')}
@@ -560,19 +559,8 @@ export default function ProtectionTab({
           </GuildizerCollapsibleCard>
 
           {/* 1b ── Anti-Spam / Flood ───────────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.anti_spam_flood" status={!!am.flood?.enabled} title="Anti-spam and flood" sx={{ mb: 2 }}>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                Catches a single member firing off messages too fast. (Coordinated multi-user
-                raids are handled separately under <b>Behavior → Raid Protection</b>.)
-              </Typography>
-
-              <Alert severity="info" icon={false} sx={{ mb: 2 }}>
-                <Typography variant="caption" color="text.secondary">
-                  Flood control catches a single member firing <b>bursts</b>. For a steady
-                  per-message cooldown (Discord's native Slowmode, or smart per-level pacing
-                  across the server), see the <b>Message rate limits</b> card below — they don't conflict.
-                </Typography>
-              </Alert>
+          <GuildizerCollapsibleCard id="gz.moderation.anti_spam_flood" status={!!am.flood?.enabled} title="Anti-spam and flood" sx={{ mb: 2 }}
+            help="Catches one member sending a burst of messages too fast. Raids by many accounts are handled by Raid mode; a steady cooldown between messages is in Message rate limits. They don't conflict.">
 
               <FormControlLabel
                 control={<Switch checked={!!am.flood?.enabled} onChange={(e) => setAm('flood', { enabled: e.target.checked })} />}
@@ -620,32 +608,28 @@ export default function ProtectionTab({
 
               {/* Server-wide Protection — Guildizer bot-managed (reactive). */}
               <Stack direction="row" alignItems="center" justifyContent="space-between">
-                <Typography variant="subtitle2" fontWeight={600}>Server-wide Protection · bot-managed</Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                  <Typography variant="subtitle2" fontWeight={600}>Server-wide pacing</Typography>
+                  <HelpTip title="Server-wide pacing">
+                    Guildizer removes a message that comes too soon after the same member&apos;s last one, in any
+                    channel the bot can read. Unlike Discord&apos;s slowmode it acts after the message is posted, so a
+                    message can be held by a channel cooldown and also removed here. Needs the bot online; admins are
+                    always exempt.
+                  </HelpTip>
+                </Box>
                 <FormControlLabel sx={{ mr: 0 }}
                   control={<Switch checked={!!am.slow_mode?.enabled} onChange={(e) => setAm('slow_mode', { enabled: e.target.checked })} />}
                   label={am.slow_mode?.enabled ? 'On' : 'Off'}
                 />
               </Stack>
-              <Typography variant="body2" color="text.secondary" mb={1}>
-                Guildizer removes a member's message that arrives too soon after their last one —
-                <b> after it was posted</b>, unlike Discord's native block. It covers <b>every channel the
-                bot can read</b>, needs the bot online, and admins are always exempt.
-              </Typography>
+
               {am.slow_mode?.enabled && (
                 <>
                   {(am.slow_mode?.seconds_between_messages ?? 60) > 0 && (
                     <TextField type="number" size="small" fullWidth label="Seconds between messages"
                       value={am.slow_mode?.seconds_between_messages ?? 60} inputProps={{ min: 5, max: 3600 }}
-                      helperText="Minimum wait after a member's previous message, across the whole server."
                       onChange={(e) => setAm('slow_mode', { seconds_between_messages: Math.max(5, Number(e.target.value)) })} />
                   )}
-                  <Alert severity="info" icon={false} sx={{ mt: 1.5 }}>
-                    <Typography variant="caption">
-                      This applies to the <b>whole server</b>, not just the channels above. A message can
-                      be blocked by Discord's channel cooldown <i>and</i> removed here if it is also too
-                      soon after the member's previous one in any channel.
-                    </Typography>
-                  </Alert>
                   <Button size="small" sx={{ mt: 1 }} onClick={() => setSmAdvanced((v) => !v)}>
                     {smAdvanced ? 'Hide advanced' : 'Advanced'}
                   </Button>
@@ -726,21 +710,17 @@ export default function ProtectionTab({
           </GuildizerCollapsibleCard>
 
           {/* 3 ── Raid Mode + Emergency lockdown ───────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.raid_mode" status={!!cfg.rg_enabled} title="Raid mode" sx={{ mb: 2 }}>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                Detects <b>coordinated</b> spam — many distinct accounts tripping the filters or
-                posting identical text in a short burst. It does <b>not</b> lock on raw join rate.
-                Members who join during a raid are auto-restricted until it settles.
-              </Typography>
+          <GuildizerCollapsibleCard id="gz.moderation.raid_mode" status={!!cfg.rg_enabled} title="Raid mode" sx={{ mb: 2 }}
+            help="Detects coordinated spam: many different accounts breaking the filters or posting the same text in a short burst. It does not react to join rate alone. People who join during a raid are restricted until it settles.">
               <FormControlLabel
                 control={<Switch checked={!!cfg.rg_enabled} onChange={(e) => set({ rg_enabled: e.target.checked })} />}
                 label="Enable raid mode"
               />
               <Grid container spacing={2} sx={{ mt: 0.5 }}>
-                <Grid item xs={12} sm={6}>{num('Violators to trigger', 'rg_trigger_violators', 2, 50)}</Grid>
-                <Grid item xs={12} sm={6}>{num('Duplicate-flood threshold', 'rg_duplicate_threshold', 2, 50)}</Grid>
-                <Grid item xs={12} sm={6}>{num('Detection window (seconds)', 'rg_window_seconds', 10, 600)}</Grid>
-                <Grid item xs={12} sm={6}>{num('Lockdown duration (minutes)', 'rg_lockdown_minutes', 1, 1440)}</Grid>
+                <Grid item xs={6}>{num('Violators', 'rg_trigger_violators', 2, 50)}</Grid>
+                <Grid item xs={6}>{num('Same-text posts', 'rg_duplicate_threshold', 2, 50)}</Grid>
+                <Grid item xs={6}>{num('Window (sec)', 'rg_window_seconds', 10, 600)}</Grid>
+                <Grid item xs={6}>{num('Lockdown (min)', 'rg_lockdown_minutes', 1, 1440)}</Grid>
               </Grid>
               <FormControl fullWidth size="small" sx={{ mt: 2 }}>
                 <InputLabel>Lockdown action for joiners</InputLabel>
@@ -756,7 +736,10 @@ export default function ProtectionTab({
               {channelSelect('Announce in channel', cfg.rg_notify_channel_id, (v) => set({ rg_notify_channel_id: v }))}
 
               <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" fontWeight={600} mb={1}>Emergency lockdown</Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+                <Typography variant="subtitle2" fontWeight={600}>Emergency lockdown</Typography>
+                <HelpTip title="Emergency lockdown">Restricts every new member for the chosen time. Use it during an active attack; it works even when raid detection is off.</HelpTip>
+              </Box>
               {cfg.manual_lockdown_active ? (
                 <Alert severity="warning" sx={{ alignItems: 'center' }}
                   action={<Button color="inherit" size="small" onClick={() => lockdown(0)}>Lift now</Button>}>
@@ -765,10 +748,6 @@ export default function ProtectionTab({
                 </Alert>
               ) : (
                 <Box>
-                  <Typography variant="body2" color="text.secondary" mb={1}>
-                    Instantly restrict every new joiner for a set time — use during an active attack.
-                    Works even if raid detection above is off.
-                  </Typography>
                   <Stack direction="row" spacing={1}>
                     <Button variant="contained" color="error" onClick={() => lockdown(30)}>Lock 30 min</Button>
                     <Button variant="outlined" color="error" onClick={() => lockdown(120)}>Lock 2 h</Button>
@@ -779,12 +758,8 @@ export default function ProtectionTab({
           </GuildizerCollapsibleCard>
 
           {/* 4 ── Anti-nuke guard (Discord-native extra) ───────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.anti_nuke_guard" status={!!cfg.anti_nuke?.enabled} title="Anti-nuke guard" sx={{ mb: 2 }}>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                Contains a compromised admin account. Counts risky actions per admin from the
-                audit log; reaching a limit inside the window triggers the response below. Set a
-                limit to 0 to ignore that action.
-              </Typography>
+          <GuildizerCollapsibleCard id="gz.moderation.anti_nuke_guard" status={!!cfg.anti_nuke?.enabled} title="Anti-nuke guard" sx={{ mb: 2 }}
+            help="Contains a hijacked admin account. Counts risky actions per admin from the audit log; reaching a limit inside the window triggers the response. A limit of 0 ignores that action. Needs View Audit Log.">
               {(botAccess?.missing_guild || []).some((m) => m.name === 'View Audit Log') && (
                 <Alert severity="warning" sx={{ mb: 2 }} action={<Button size="small" color="inherit" onClick={refreshAccess}>Check again</Button>}>
                   The guard can’t see anything yet: the bot is missing <b>View Audit Log</b>. In Discord, open
@@ -831,7 +806,7 @@ export default function ProtectionTab({
                 placeholder="123456789, 987654321"
                 value={(cfg.anti_nuke?.whitelist_user_ids || []).join(', ')}
                 onChange={(e) => setAn({ whitelist_user_ids: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
-                helperText="Comma-separated user IDs the guard never acts on. The server owner and the bot are always exempt." />
+                InputProps={{ endAdornment: <HelpTip title="Whitelisted admin IDs">Comma-separated user IDs the guard never acts on. The server owner and the bot are always exempt.</HelpTip> }} />
             <FeatureAlerts items={alertsFor('gz.moderation.anti_nuke_guard')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
@@ -840,7 +815,7 @@ export default function ProtectionTab({
             help="Each message is checked in order: fast rules, then hidden or disguised links, then an optional AI relevance check. The first two layers cost nothing; the AI layer runs only when it is on and an AI key is configured."
             badge={<>
               <Chip
-                label={am.smart_mod?.ai_enabled ? 'AI active' : 'Rule-based · AI optional'}
+                label={am.smart_mod?.ai_enabled ? 'AI' : 'Rules'}
                 size="small"
                 color={am.smart_mod?.ai_enabled ? 'primary' : 'default'}
                 variant="outlined"
@@ -1018,11 +993,8 @@ export default function ProtectionTab({
           </GuildizerCollapsibleCard>
 
           {/* 9b ── Social Replies ──────────────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.social_replies" status={!!cfg.social_replies?.enabled} title="Social replies" sx={{ mt: 2, mb: 2 }}>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                The bot replies warmly when a member says thanks ("that helped!", "you rock").
-                No AI cost — friendly canned responses, with a per-member cooldown.
-              </Typography>
+          <GuildizerCollapsibleCard id="gz.moderation.social_replies" status={!!cfg.social_replies?.enabled} title="Social replies" sx={{ mt: 2, mb: 2 }}
+            help={'The bot answers warmly when a member says thanks ("that helped!", "you rock"). Ready-made replies, no AI cost, with a cooldown per member.'}>
               <FormControlLabel
                 control={<Switch checked={!!cfg.social_replies?.enabled} onChange={(e) => setSr({ enabled: e.target.checked })} />}
                 label="Enable social replies"
@@ -1070,30 +1042,32 @@ export default function ProtectionTab({
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
                   <FormControlLabel sx={{ mr: 0 }}
                     control={<Switch checked={!!cfg.command_permissions?.delete_unauthorized} onChange={(e) => setCp({ delete_unauthorized: e.target.checked })} />}
-                    label="Delete commands from members who can't use them" />
+                    label="Delete unauthorized commands" />
                   <HelpTip title="Delete commands from members who can't use them">
                     When a member runs a moderation command they aren&apos;t allowed to use, the bot deletes their
                     message instead of replying in the channel. The attempt is still in the activity log.
                   </HelpTip>
                 </Box>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1, alignItems: 'center' }}>
-                  <Typography variant="body2" color="text.secondary" sx={{ mr: 0.5 }}>Who can run</Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', mt: 1.5, mb: 0.5 }}>
+                  <Typography variant="body2" color="text.secondary">Who can run</Typography>
+                  <HelpTip title="Who can run">
+                    Admins only (default) keeps the command for staff with the matching permission. Everyone lets any
+                    member run it. For destructive commands prefer Discord&apos;s own per-role permissions
+                    (Server Settings → Integrations → Guildizer), which also hide the command from members.
+                  </HelpTip>
+                </Box>
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
                   {['/warn', '/mute', '/kick', '/ban'].map((cmd) => {
                     const k = cmd.slice(1);
                     const val = (cfg.command_permissions?.per_command || {})[k] || 'admins_only';
                     return (
-                      <TextField key={cmd} select size="small" label={cmd} value={val} sx={{ width: 140 }}
+                      <TextField key={cmd} select size="small" label={cmd} value={val} fullWidth
                         onChange={(e) => setCp({ per_command: { ...(cfg.command_permissions?.per_command || {}), [k]: e.target.value } })}>
                         <MenuItem value="admins_only">Admins only</MenuItem>
                         {(k === 'warn' || k === 'mute') && <MenuItem value="everyone">Everyone</MenuItem>}
                       </TextField>
                     );
                   })}
-                  <HelpTip title="Who can run">
-                    Admins only (default) keeps the command for staff with the matching permission. Everyone lets any
-                    member run it. For destructive commands prefer Discord&apos;s own per-role permissions
-                    (Server Settings → Integrations → Guildizer), which also hide the command from members.
-                  </HelpTip>
                 </Box>
               </Box>
             )} />
@@ -1109,11 +1083,8 @@ export default function ProtectionTab({
                 {eventsLoading ? 'Refreshing…' : 'Refresh'}
               </Button>
             )}
+            help="What the bot did at join time and during raids: restricting or banning bots, raid lockdowns and anti-nuke actions. These don't appear in the normal moderation log."
           >
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                What the bot did at <b>join time</b> and during raids — restricting/banning bots,
-                locking down raids and containing nukes. These never appear in the normal moderation log.
-              </Typography>
               {events.length === 0 ? (
                 <Typography variant="body2" color="text.disabled">
                   {eventsLoading ? 'Loading…' : 'No protection events yet.'}
@@ -1121,21 +1092,21 @@ export default function ProtectionTab({
               ) : (
                 <Box sx={{ display: 'flex', flexDirection: 'column' }}>
                   {events.map((e) => (
-                    <Box key={e.id} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
-                      <Chip size="small" label={CAT_LABEL[e.category] || e.category} color={CAT_COLOR[e.category] || 'default'} variant="outlined" sx={{ mt: 0.25 }} />
-                      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                        <Typography variant="body2" fontWeight={600} noWrap>
+                    <Box key={e.id} sx={{ py: 0.75, borderBottom: '1px solid', borderColor: 'divider', minWidth: 0 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                        <Chip size="small" label={CAT_LABEL[e.category] || e.category} color={CAT_COLOR[e.category] || 'default'} variant="outlined" sx={{ flexShrink: 0 }} />
+                        <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>
                           {e.action}{e.username ? ` — ${e.username}` : ''}
                         </Typography>
-                        {e.detail && (
-                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word' }}>
-                            {e.detail}
-                          </Typography>
-                        )}
+                        <Typography variant="caption" color="text.disabled" title={new Date(e.created_at).toLocaleString()} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                          {relativeTime(e.created_at)}
+                        </Typography>
                       </Box>
-                      <Typography variant="caption" color="text.disabled" sx={{ whiteSpace: 'nowrap' }}>
-                        {new Date(e.created_at).toLocaleString()}
-                      </Typography>
+                      {e.detail && (
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word', mt: 0.25 }}>
+                          {e.detail}
+                        </Typography>
+                      )}
                     </Box>
                   ))}
                 </Box>
@@ -1199,11 +1170,8 @@ export default function ProtectionTab({
           </Grid>
 
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.mod_action_log" status={!!cfg.mod_log?.enabled} title="Mod-action log">
-              <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-                Mirror every moderation action — automod removals plus /warn, /mute, /kick, /ban,
-                /tempban, /unban and /purge — into a private channel as an embed.
-              </Typography>
+            <GuildizerCollapsibleCard id="gz.moderation.mod_action_log" status={!!cfg.mod_log?.enabled} title="Mod-action log"
+              help="Posts every moderation action (AutoMod removals plus /warn, /mute, /kick, /ban, /tempban, /unban and /purge) to a private channel.">
               <FormControlLabel
                 control={<Switch checked={!!cfg.mod_log?.enabled} onChange={(e) => setMl({ enabled: e.target.checked })} />}
                 label="Enable the mod-action log channel"
@@ -1251,14 +1219,11 @@ export default function ProtectionTab({
           </Grid>
 
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.critical_alerts" status={!!cfg.admin_alerts?.enabled} title="Critical alerts">
-              <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-                One channel for the high-signal safety events, so you don't have to watch the full
-                mod-log. Pick which events should ping here.
-              </Typography>
+            <GuildizerCollapsibleCard id="gz.moderation.critical_alerts" status={!!cfg.admin_alerts?.enabled} title="Critical alerts"
+              help="One channel for the important safety events, so you don't have to watch the whole mod-log. Pick which events post here.">
               <FormControlLabel
                 control={<Switch checked={!!cfg.admin_alerts?.enabled} onChange={(e) => setAa({ enabled: e.target.checked })} />}
-                label="Enable a consolidated critical-alerts channel"
+                label="Send critical alerts to a channel"
               />
               {!cfg.admin_alerts?.enabled && offerPrivate(null) && (
                 <PrivateLogChannel guildId={guildId} section="admin_alerts" onCreated={privateChannelCreated('admin_alerts')} />
@@ -1297,14 +1262,12 @@ export default function ProtectionTab({
       {section === 'reports' && (
         <Grid container spacing={1.5}>
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.reports_settings" status={cfg.reports?.enabled !== false} title="Reports settings">
-              <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-                Members use /report to flag messages or members. Reports land here and (optionally) in a channel.
-              </Typography>
+            <GuildizerCollapsibleCard id="gz.moderation.reports_settings" status={cfg.reports?.enabled !== false} title="Reports settings"
+              help="Members use /report (or Report Message) to flag a message or member. Reports show under Open reports and, if you pick one, in a channel.">
               <FormControlLabel
                 control={<Switch checked={cfg.reports?.enabled !== false}
                   onChange={(e) => setRp({ enabled: e.target.checked })} />}
-                label="Enable the /report command and Report Message action"
+                label="Allow member reports"
               />
               {cfg.reports?.enabled !== false &&
                 channelSelect('Alert channel for new reports', cfg.reports?.alert_channel_id,
@@ -1348,12 +1311,9 @@ export default function ProtectionTab({
       {section === 'verification' && (
         <Grid container spacing={1.5}>
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.members.join_verification_captcha" status={!!cfg.verification?.enabled} title="Join verification (captcha)">
-              <FormControlLabel control={<Switch checked={!!cfg.verification?.enabled} onChange={(e) => setV({ enabled: e.target.checked })} />} label="Require new members to verify before they can see the server" />
-              <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-                On first use the bot creates an Unverified role and a #verify channel, and hides
-                other channels from unverified members. Needs Manage Roles + Manage Channels.
-              </Typography>
+            <GuildizerCollapsibleCard id="gz.members.join_verification_captcha" status={!!cfg.verification?.enabled} title="Join verification"
+              help="New members verify before they can see the server. On first use the bot creates an Unverified role and a #verify channel, and hides other channels from unverified members. Needs Manage Roles and Manage Channels.">
+              <FormControlLabel control={<Switch checked={!!cfg.verification?.enabled} onChange={(e) => setV({ enabled: e.target.checked })} />} label="Require verification" />
               <TextField select size="small" margin="dense" fullWidth label="Challenge type"
                 value={cfg.verification?.method || 'button'} onChange={(e) => setV({ method: e.target.value })}>
                 <MenuItem value="button">Button click</MenuItem>
@@ -1361,17 +1321,22 @@ export default function ProtectionTab({
                 <MenuItem value="word">Type a word</MenuItem>
               </TextField>
               <TextField select size="small" margin="dense" fullWidth label="When to verify"
-                value={cfg.verification?.verify_on || 'join'} onChange={(e) => setV({ verify_on: e.target.value })}
-                helperText="On join gates everyone immediately. On first message lets people lurk, and only challenges them when they first speak.">
-                <MenuItem value="join">On join</MenuItem>
-                <MenuItem value="first_message">On first message</MenuItem>
+                value={cfg.verification?.verify_on || 'join'} onChange={(e) => setV({ verify_on: e.target.value })}>
+                <MenuItem value="join">On join (right away)</MenuItem>
+                <MenuItem value="first_message">On first message (can read first)</MenuItem>
               </TextField>
-              <TextField type="number" size="small" margin="dense" fullWidth label="Timeout (seconds)"
-                value={cfg.verification?.timeout_seconds ?? 300} inputProps={{ min: 60, max: 3600 }}
-                onChange={(e) => setV({ timeout_seconds: Number(e.target.value) })} />
-              <TextField type="number" size="small" margin="dense" fullWidth label="Max attempts"
-                value={cfg.verification?.max_attempts ?? 3} inputProps={{ min: 1, max: 10 }}
-                onChange={(e) => setV({ max_attempts: Number(e.target.value) })} />
+              <Grid container spacing={1}>
+                <Grid item xs={6}>
+                  <TextField type="number" size="small" margin="dense" fullWidth label="Timeout (sec)"
+                    value={cfg.verification?.timeout_seconds ?? 300} inputProps={{ min: 60, max: 3600 }}
+                    onChange={(e) => setV({ timeout_seconds: Number(e.target.value) })} />
+                </Grid>
+                <Grid item xs={6}>
+                  <TextField type="number" size="small" margin="dense" fullWidth label="Max attempts"
+                    value={cfg.verification?.max_attempts ?? 3} inputProps={{ min: 1, max: 10 }}
+                    onChange={(e) => setV({ max_attempts: Number(e.target.value) })} />
+                </Grid>
+              </Grid>
               <TextField select size="small" margin="dense" fullWidth label="On timeout"
                 value={cfg.verification?.on_timeout || 'kick'} onChange={(e) => setV({ on_timeout: e.target.value })}>
                 <MenuItem value="kick">Kick the member</MenuItem>
@@ -1397,19 +1362,15 @@ export default function ProtectionTab({
       {section === 'escalation' && (
         <Grid container spacing={1.5}>
           <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.escalation_alerts" title="Escalation alerts">
-              <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-                Escalation pings your staff when the bot can't handle something on its own — a
-                low-confidence /ask answer, an unclear image, a failed automation, or an unknown
-                command. Pick where the alerts go, then choose which situations escalate.
-              </Typography>
+            <GuildizerCollapsibleCard id="gz.moderation.escalation_alerts" title="Escalation alerts"
+              help="Pings your staff when the bot can't handle something on its own: a low-confidence /ask answer, an unclear image, a failed automation or an unknown command. Pick the channel, then which situations escalate.">
               <TextField select size="small" margin="dense" fullWidth label="Alert channel"
                 value={cfg.escalation?.alert_channel_id || ''} onChange={(e) => setEsc({ alert_channel_id: e.target.value || null })}>
                 <MenuItem value="">- none -</MenuItem>
                 {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
               </TextField>
 
-              <Typography variant="subtitle2" fontWeight={600} mt={2}>Escalate when the bot can't handle it</Typography>
+              <Typography variant="subtitle2" fontWeight={600} mt={2}>Escalate</Typography>
               {ESCALATION_TYPES.map(({ key, label }) => (
                 <FormControlLabel key={key} sx={{ display: 'flex' }} control={(
                   <Checkbox size="small" checked={(cfg.escalation?.types || []).includes(key)}
@@ -1421,20 +1382,22 @@ export default function ProtectionTab({
                 )} label={<Typography variant="body2">{label}</Typography>} />
               ))}
 
-              <Typography variant="subtitle2" fontWeight={600} mt={2}>Learn from staff answers</Typography>
-              <FormControlLabel control={<Switch checked={!!cfg.escalation?.learn_from_replies} onChange={(e) => setEsc({ learn_from_replies: e.target.checked })} />}
-                label="When staff reply to an alert here, save the question and answer to the knowledge base" />
-              <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
-                Only replies made in the alert channel above by someone with Manage Messages count. Duplicates and
-                very short or link-only answers are skipped, and your plan&apos;s document limit still applies.
-              </Typography>
-
-              <Typography variant="subtitle2" fontWeight={600} mt={2}>Optional — frustration detection</Typography>
-              <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
-                Separately, ping staff when a member's message contains certain words (e.g. they
-                sound upset). Leave off if you only want the bot-can't-handle-it alerts above.
-              </Typography>
-              <FormControlLabel control={<Switch checked={!!cfg.escalation?.enabled} onChange={(e) => setEsc({ enabled: e.target.checked })} />} label="Alert admins when members sound frustrated" />
+              <Box sx={{ display: 'flex', alignItems: 'center', mt: 1.5 }}>
+                <FormControlLabel sx={{ mr: 0 }} control={<Switch checked={!!cfg.escalation?.learn_from_replies} onChange={(e) => setEsc({ learn_from_replies: e.target.checked })} />}
+                  label="Learn from staff answers" />
+                <HelpTip title="Learn from staff answers">
+                  When staff reply to an alert in the alert channel, the question and answer are saved to the knowledge
+                  base. Only replies from people with Manage Messages count; duplicates and very short or link-only
+                  answers are skipped, and your plan&apos;s document limit still applies.
+                </HelpTip>
+              </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                <FormControlLabel sx={{ mr: 0 }} control={<Switch checked={!!cfg.escalation?.enabled} onChange={(e) => setEsc({ enabled: e.target.checked })} />} label="Frustration alerts" />
+                <HelpTip title="Frustration alerts">
+                  Pings staff when a member&apos;s message contains words you list (for example they sound upset). Separate
+                  from the alerts above; leave off if you only want those.
+                </HelpTip>
+              </Box>
               {cfg.escalation?.enabled && (
                 <TextField size="small" margin="dense" fullWidth label="Trigger keywords"
                   placeholder="refund, scam, not working"
