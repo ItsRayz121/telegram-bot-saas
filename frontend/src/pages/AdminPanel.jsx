@@ -22,6 +22,7 @@ import { ADMIN_CATEGORIES, findAdminItem } from '../config/adminNav';
 import BlogAdminTab from './admin/BlogAdminTab';
 import SpamListAdminTab from './admin/SpamListAdminTab';
 import SupportInboxTab from './admin/SupportInboxTab';
+import HelpTip from '../components/HelpTip';
 import GrowthAnalytics from './admin/GrowthAnalytics';
 import { ManagedMembersPanel, PlatformCharts, Tile } from './admin/PlatformOverview';
 import { useAdmin } from '../contexts/AdminContext';
@@ -5061,20 +5062,19 @@ function ProofMetricsTab({ onAdminError, canManage, onNavigate }) {
         </Alert>
       )}
 
-      <Alert severity="info" sx={{ mb: 2 }}
-        action={(
-          <Stack direction="row" spacing={0.5}>
-            <Button color="inherit" size="small" endIcon={<OpenInNew fontSize="small" />}
-              href="/#proof" target="_blank" rel="noopener noreferrer">Landing page</Button>
-            <Button color="inherit" size="small" endIcon={<OpenInNew fontSize="small" />}
-              href={PUBLIC_PROOF_URL} target="_blank" rel="noopener noreferrer">Public JSON</Button>
-          </Stack>
-        )}>
-        <strong>Where visitors see these:</strong> metrics switched to <em>Public</em> are served without login at{' '}
-        <code>/api/platform/proof</code>, and the landing page section <strong>&quot;Real groups. Real numbers.&quot;</strong> only
-        shows a counter when its metric is <em>Public</em> (see the &quot;Landing counter&quot; column). Switch a metric to Private and
-        Save to hide that counter for visitors.
-      </Alert>
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
+        <Typography variant="body2" color="text.secondary" fontWeight={600}>Where visitors see these</Typography>
+        <HelpTip title="Where visitors see these">
+          Metrics switched to Public are served without login at /api/platform/proof, and the landing page
+          section &quot;Real groups. Real numbers.&quot; only shows a counter when its metric is Public. Switch a
+          metric to Private and Save to hide that counter for visitors.
+        </HelpTip>
+        <Box sx={{ flex: 1 }} />
+        <Button size="small" variant="outlined" endIcon={<OpenInNew fontSize="small" />}
+          href="/#proof" target="_blank" rel="noopener noreferrer">Landing page</Button>
+        <Button size="small" variant="outlined" endIcon={<OpenInNew fontSize="small" />}
+          href={PUBLIC_PROOF_URL} target="_blank" rel="noopener noreferrer">Public JSON</Button>
+      </Stack>
 
       <Typography variant="subtitle2" color="text.secondary" fontWeight={600} mb={1}>
         Reach {onNavigate ? '· click a tile to open it' : ''}
@@ -5099,10 +5099,10 @@ function ProofMetricsTab({ onAdminError, canManage, onNavigate }) {
         <Grid item xs={12} md={8}>
           <Card variant="outlined" sx={{ height: '100%', borderRadius: 2 }}>
             <CardContent>
-              <Typography variant="subtitle2" fontWeight={600}>What the bots did</Typography>
-              <Typography variant="caption" color="text.secondary" display="block">
-                Actions by type · click a bar to see the rows behind it
-              </Typography>
+              <Stack direction="row" alignItems="center" spacing={0.5}>
+                <Typography variant="subtitle2" fontWeight={600}>What the bots did</Typography>
+                <HelpTip title="What the bots did">Actions by type. Tap a bar to see the rows behind it. Green bars are public metrics, grey are private.</HelpTip>
+              </Stack>
               <Box sx={{ height: 280, mt: 1 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={actionData} margin={{ top: 8, right: 16, left: -10, bottom: 0 }}>
@@ -5117,10 +5117,6 @@ function ProofMetricsTab({ onAdminError, canManage, onNavigate }) {
                   </BarChart>
                 </ResponsiveContainer>
               </Box>
-              <Stack direction="row" spacing={2} mt={0.5}>
-                <Typography variant="caption" sx={{ color: '#4cc38a' }}>■ Public</Typography>
-                <Typography variant="caption" sx={{ color: '#909299' }}>■ Private</Typography>
-              </Stack>
             </CardContent>
           </Card>
         </Grid>
@@ -5165,10 +5161,10 @@ function ProofMetricsTab({ onAdminError, canManage, onNavigate }) {
         <Grid item xs={12} lg={7}>
           <Card variant="outlined" sx={{ height: '100%', borderRadius: 2 }}>
             <CardContent>
-              <Typography variant="subtitle2" fontWeight={600}>Every metric, current value</Typography>
-              <Typography variant="caption" color="text.secondary" display="block">
-                Green = public, grey = private · square-root scale so small numbers stay visible · click a bar for its rows
-              </Typography>
+              <Stack direction="row" alignItems="center" spacing={0.5}>
+                <Typography variant="subtitle2" fontWeight={600}>Every metric, current value</Typography>
+                <HelpTip title="Every metric, current value">Green is public, grey is private. The scale is square-root so small numbers stay visible. Tap a bar for its rows.</HelpTip>
+              </Stack>
               <Box sx={{ height: 340, mt: 1 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={allData} margin={{ top: 8, right: 16, left: -10, bottom: 0 }}>
@@ -5189,10 +5185,10 @@ function ProofMetricsTab({ onAdminError, canManage, onNavigate }) {
         <Grid item xs={12} lg={5}>
           <Card variant="outlined" sx={{ height: '100%', borderRadius: 2 }}>
             <CardContent>
-              <Typography variant="subtitle2" fontWeight={600}>Change in the last 7 days</Typography>
-              <Typography variant="caption" color="text.secondary" display="block">
-                Real rows added since last week · metrics without a time axis are left out
-              </Typography>
+              <Stack direction="row" alignItems="center" spacing={0.5}>
+                <Typography variant="subtitle2" fontWeight={600}>Change in the last 7 days</Typography>
+                <HelpTip title="Change in the last 7 days">Real rows added since last week. Metrics without a time axis are left out.</HelpTip>
+              </Stack>
               <Box sx={{ height: 340, mt: 1 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={weekData} margin={{ top: 8, right: 16, left: -10, bottom: 0 }}>
@@ -5211,11 +5207,13 @@ function ProofMetricsTab({ onAdminError, canManage, onNavigate }) {
 
       <Card variant="outlined" sx={{ mb: 2, borderRadius: 2 }}>
         <CardContent>
-          <Typography variant="subtitle2" fontWeight={600}>Who can see what</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" mb={1.5}>
-            {canManage ? 'Flip a switch, then press "Save public flags" at the top.' : 'Only a Super Admin can change these.'}
-            {' '}A green tag shows the landing-page counter a metric drives.
-          </Typography>
+          <Stack direction="row" alignItems="center" spacing={0.5} mb={1.5}>
+            <Typography variant="subtitle2" fontWeight={600}>Who can see what</Typography>
+            <HelpTip title="Who can see what">
+              {canManage ? 'Flip a switch, then press "Save public flags" at the top.' : 'Only a Super Admin can change these.'}
+              {' '}A green tag shows the landing-page counter a metric drives.
+            </HelpTip>
+          </Stack>
           <Grid container spacing={1}>
             {(data?.metrics || []).map((m) => (
               <Grid item xs={12} sm={6} md={4} lg={3} key={m.key}>
@@ -5258,7 +5256,6 @@ function ProofMetricsTab({ onAdminError, canManage, onNavigate }) {
       {!canManage && <Alert severity="info">Only a Super Admin can change which metrics are public.</Alert>}
       <Typography variant="caption" color="text.disabled" display="block" mt={1}>
         Generated {data?.generated_at ? fmtDateTime(data.generated_at) : '—'} · updated {data?.generated_at ? fmtRelative(data.generated_at) : '—'}.
-        All values are live DB reads — hover any card's ⓘ for its source table.
       </Typography>
     </Box>
   );

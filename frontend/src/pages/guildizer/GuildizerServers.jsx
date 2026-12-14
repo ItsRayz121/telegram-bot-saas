@@ -10,10 +10,11 @@ import {
 import {
   Forum, Add, AdminPanelSettings, SmartToy, Redeem, CardGiftcard,
   CheckCircle, Settings, Refresh, BarChart, LinkOff, Security, HelpOutline,
-  ExpandMore, ExpandLess, Groups, ArrowBack, Shield, Lock, Search, Close,
+  Groups, Shield, Lock, Search, Close,
   Delete, Code,
 } from '@mui/icons-material';
 import HelpTip from '../../components/HelpTip';
+import AppPlatformSwitch from '../../components/AppPlatformSwitch';
 import guildizerApi, {
   guildizerLoginUrl, guildizerNotifications, guildListCache, linkAfterConnect,
 } from '../../services/guildizerApi';
@@ -189,6 +190,7 @@ export default function GuildizerServers() {
       <Box sx={{ mx: -3, mt: -2.5, mb: 2 }}>
         <AnnouncementBanner api={guildizerNotifications} />
       </Box>
+      <AppPlatformSwitch section="communities" active="discord" />
       {/* Page header */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
         <Forum color="primary" />
@@ -374,39 +376,12 @@ function OfficialBotCard({ connected, installedCount, inviteUrl, fullAccess, onM
 //    clicks "Manage Servers" on the hero card (mirrors Telegizer's Manage Groups) ──
 export function ManageServersView({
   visibleGuilds, inviteUrl, fullAccess = true, refreshing, guideOpen,
-  onToggleGuide, onRefresh, onBack, navigate, onViewPerms, onUnlink,
+  onToggleGuide, onRefresh, navigate, onViewPerms, onUnlink,
 }) {
   return (
     <>
-      {/* Scope banner */}
-      <Alert
-        severity="info"
-        icon={<Groups fontSize="small" />}
-        sx={{ mb: 2, borderRadius: 2, alignItems: 'center' }}
-        action={
-          <Button size="small" startIcon={<ArrowBack />} onClick={onBack}>
-            Back
-          </Button>
-        }
-      >
-        Showing the servers where <strong>Guildizer is installed</strong>.
-      </Alert>
-
-      {/* Compact toolbar row: refresh + collapsible guide + Add to a server */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-        <IconButton aria-label="Refresh" size="small" onClick={onRefresh} disabled={refreshing}>
-          {refreshing ? <CircularProgress size={16} /> : <Refresh fontSize="small" />}
-        </IconButton>
-        <Button
-          size="small"
-          variant="text"
-          startIcon={<HelpOutline fontSize="small" />}
-          endIcon={guideOpen ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
-          onClick={onToggleGuide}
-          sx={{ color: 'text.secondary', textTransform: 'none', fontSize: '0.8rem' }}
-        >
-          How to link a server?
-        </Button>
+      {/* Toolbar: add on the left, guide "?" and refresh on the right */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 2 }}>
         {inviteUrl && (
           <AddGuildizerButton
             size="small"
@@ -414,11 +389,23 @@ export function ManageServersView({
             startIcon={<Add fontSize="small" />}
             href={inviteUrl}
             fullAccess={fullAccess}
-            sx={{ ml: 'auto' }}
           >
             Add to a server
           </AddGuildizerButton>
         )}
+        <Box sx={{ flex: 1 }} />
+        <IconButton
+          aria-label="How to link a server?"
+          aria-expanded={guideOpen}
+          size="small"
+          onClick={onToggleGuide}
+          color={guideOpen ? 'primary' : 'default'}
+        >
+          <HelpOutline fontSize="small" />
+        </IconButton>
+        <IconButton aria-label="Refresh" size="small" onClick={onRefresh} disabled={refreshing}>
+          {refreshing ? <CircularProgress size={16} /> : <Refresh fontSize="small" />}
+        </IconButton>
       </Box>
 
       {/* Collapsible guide */}

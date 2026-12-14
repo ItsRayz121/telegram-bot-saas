@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import AppPlatformSwitch from '../../components/AppPlatformSwitch';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Box, Typography, Button, Card, CardContent, Grid, Avatar, Chip, Stack,
@@ -100,6 +101,7 @@ export default function GuildizerBots() {
 
   return (
     <Box sx={{ maxWidth: 1100, mx: 'auto', px: { xs: 2, md: 3 }, py: 3 }}>
+      {!botId && <AppPlatformSwitch section="bots" active="discord" />}
       {loading ? <BotsSkeleton /> : error && bots.length === 0 ? (
         <Alert severity="warning" action={<Button color="inherit" size="small" onClick={() => { setLoading(true); reload(); }}>Retry</Button>}>
           {error}

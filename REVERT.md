@@ -5331,7 +5331,7 @@ git push origin main
 - `discord-board/backend/tests/test_command_cleanup.py`: defaults, legacy `per_command` values, saved choice wins, invalid values rejected, a client that omits `access` keeps the saved one, per-server isolation, kill switch.
 - Discord itself still hides moderation commands from members until the owner allows them in Server Settings › Integrations › Guildizer; the dashboard says so on the row.
 
-## `(this commit: "feat(guildizer): tidier Engagement, AI and Analytics pages")` — member avatars stored with message XP
+## `0f0fce1` — member avatars stored with message XP
 **Date:** 2026-12-14 · **Risk:** low · **Touches:** hot path (message XP writes one more column)
 
 ### What changed
@@ -5341,7 +5341,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 0f0fce1
 git push origin main
 ```
 

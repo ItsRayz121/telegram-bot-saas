@@ -12,6 +12,7 @@ import {
 import { hub } from '../services/api';
 import BotTokenConnectModal from '../components/shared/BotTokenConnectModal';
 import { PALETTE } from '../theme';
+import HelpTip from '../components/HelpTip';
 
 /** Centralized feature gate — mirrors backend MAX_CUSTOM_BOTS config. */
 export function canUseCustomBots(plan) {
@@ -69,12 +70,11 @@ export default function HubLanding() {
               <Typography variant="h5" fontWeight={600} letterSpacing="-0.02em">
                 Echo — AI Assistant Layer
               </Typography>
-              <Box className="ai-pulse-dot" />
+              <HelpTip title="Echo">
+                Works alongside Telegizer's moderation and automation. Extracts tasks, meetings,
+                and reminders from your group conversations — so nothing important gets missed.
+              </HelpTip>
             </Box>
-            <Typography variant="body2" color="text.secondary">
-              Works alongside Telegizer's moderation and automation. Extracts tasks, meetings,
-              and reminders from your group conversations — so nothing important gets missed.
-            </Typography>
           </Box>
         </Box>
       </Box>
@@ -253,18 +253,20 @@ function OfficialBotCard({ bot, onManage }) {
           )}
         </Box>
 
-        <Box sx={{ mt: 2.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Box sx={{ mt: 2.5, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
           <Button
             variant="outlined"
             size="small"
             startIcon={<GroupAdd />}
             onClick={() => navigate('/ark/official/settings')}
+            sx={{ minHeight: 36, whiteSpace: 'nowrap' }}
           >
             Add to group
           </Button>
           <Button
-            variant="contained"
+            variant="outlined"
             size="small"
+            sx={{ minHeight: 36, whiteSpace: 'nowrap' }}
             startIcon={<Settings />}
             onClick={onManage}
           >

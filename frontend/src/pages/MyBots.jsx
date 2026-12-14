@@ -15,7 +15,9 @@ import { toast } from 'react-toastify';
 import { tokenFormatHint } from '../utils/botToken';
 import { customBots, telegramGroups as telegramGroupsApi } from '../services/api';
 import TopNav from '../components/TopNav';
-import PlanGate from '../components/PlanGate';
+import PlanGate, { userMeetsPlan } from '../components/PlanGate';
+import AppPlatformSwitch from '../components/AppPlatformSwitch';
+import HelpTip from '../components/HelpTip';
 import UpsellModal from '../components/UpsellModal';
 import CustomBotLifecycleBanner from '../components/CustomBotLifecycleBanner';
 
@@ -181,7 +183,11 @@ export default function MyBots() {
 
   const user = _getUser();
 
+  // Without Pro the gate replaces the page, so the platform switch sits above it.
+  const gated = !userMeetsPlan(user.subscription_tier, 'pro');
   return (
+    <>
+    {gated && <Box sx={{ px: 2, pt: 2 }}><AppPlatformSwitch section="bots" active="telegram" /></Box>}
     <PlanGate plan="pro" userTier={user.subscription_tier} feature="Custom Bots">
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <TopNav hasSidebar
@@ -196,15 +202,11 @@ export default function MyBots() {
         }
       />
 
-      <Container maxWidth="lg" sx={{ py: 4 }}>
+      <Container maxWidth="lg" sx={{ py: { xs: 2.5, md: 4 } }}>
+        <AppPlatformSwitch section="bots" active="telegram" />
         {/* Page header */}
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 4 }}>
-          <Box>
-            <Typography variant="h4" fontWeight={600}>My bots</Typography>
-            <Typography variant="body2" color="text.secondary" mt={0.5}>
-              Official shared bot + any custom bots you connect
-            </Typography>
-          </Box>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+          <Typography variant="h4" fontWeight={600}>My bots</Typography>
           <IconButton aria-label="Refresh" onClick={load} disabled={loading}><Refresh /></IconButton>
         </Box>
 
@@ -222,13 +224,13 @@ export default function MyBots() {
                 <Typography variant="h6" fontWeight={600}>@{BOT_USERNAME}</Typography>
                 <Chip label="Always active" color="success" size="small" />
                 <Chip label="Shared" variant="outlined" size="small" />
+                <HelpTip title="Official Telegizer bot">
+                  One shared bot serving all your linked groups. Automod, verification, custom commands — all managed from your dashboard.
+                </HelpTip>
               </Box>
             </Box>
 
             <Box sx={{ minWidth: 0 }}>
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  One shared bot serving all your linked groups. Automod, verification, custom commands — all managed from your dashboard.
-                </Typography>
 
                 {/* Stats row */}
                 <Grid container spacing={1.5} sx={{ mb: 2 }}>
@@ -569,6 +571,7 @@ export default function MyBots() {
       />
     </Box>
     </PlanGate>
+    </>
   );
 }
 

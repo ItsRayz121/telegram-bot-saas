@@ -89,13 +89,10 @@ export default function GuildizerManageServers() {
       </Box>
 
       {/* Page header */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2 }}>
         <Groups color="primary" />
         <Typography variant="h5" fontWeight={600}>Manage servers</Typography>
       </Box>
-      <Typography variant="body2" color="text.secondary" mb={3}>
-        Servers where Guildizer is installed — open <b>Settings</b> to configure each one.
-      </Typography>
 
       {state.error && (
         <Alert
@@ -125,7 +122,6 @@ export default function GuildizerManageServers() {
           guideOpen={guideOpen}
           onToggleGuide={() => setGuideOpen((o) => !o)}
           onRefresh={() => load({ silent: true })}
-          onBack={() => navigate('/guildizer')}
           navigate={navigate}
           onViewPerms={setPermsModalGuild}
           onUnlink={setUnlinkTarget}

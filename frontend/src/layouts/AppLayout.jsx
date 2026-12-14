@@ -18,16 +18,19 @@ import ChatWidget from '../components/ChatWidget';
 import { notifications as notificationsApi } from '../services/api';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { clickableProps } from '../utils/a11y';
+import { PLATFORM_PATHS, lastPlatform } from '../components/AppPlatformSwitch';
 
 export default function AppLayout({ children }) {
   const assistantName = useAssistantName();
   const BOTTOM_NAV_ITEMS = [
     { label: 'Home',         icon: <Home />,         path: '/dashboard' },
-    { label: 'Groups',       icon: <Groups />,        path: '/groups' },
-    { label: 'My Bots',      icon: <SmartToy />,      path: '/custom-bots' },
+    // Communities and Bots cover Telegram and Discord; each opens the platform picked last.
+    { label: 'Communities',  icon: <Groups />,        section: 'communities', match: ['/groups', '/guildizer'], not: ['/guildizer/bots'] },
+    { label: 'Bots',         icon: <SmartToy />,      section: 'bots', match: ['/custom-bots', '/guildizer/bots'] },
     { label: assistantName,  icon: <Psychology />,    path: '/ark' },
     { label: 'Account',      icon: <AccountCircle />, path: '/settings' },
   ];
+  const itemPath = (item) => item.path || PLATFORM_PATHS[item.section][lastPlatform()];
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   // Phone keyboard up: hide the top bar and bottom nav so the field being typed in has room.
@@ -77,8 +80,9 @@ export default function AppLayout({ children }) {
   };
 
   // Map current path to the matching bottom nav index (or -1 for none)
-  const bottomNavValue = BOTTOM_NAV_ITEMS.findIndex(
-    (item) => pathname === item.path || pathname.startsWith(item.path + '/')
+  const under = (base) => pathname === base || pathname.startsWith(base + '/');
+  const bottomNavValue = BOTTOM_NAV_ITEMS.findIndex((item) =>
+    (item.match || [item.path]).some(under) && !(item.not || []).some(under)
   );
 
   return (
@@ -203,13 +207,13 @@ export default function AppLayout({ children }) {
               component="nav"
               aria-label="Primary"
               value={bottomNavValue === -1 ? false : bottomNavValue}
-              onChange={(_, newValue) => navigate(BOTTOM_NAV_ITEMS[newValue].path)}
+              onChange={(_, newValue) => navigate(itemPath(BOTTOM_NAV_ITEMS[newValue]))}
               showLabels
               sx={{ height: 56 }}
             >
               {BOTTOM_NAV_ITEMS.map((item, idx) => (
                 <BottomNavigationAction
-                  key={item.path}
+                  key={item.label}
                   aria-current={bottomNavValue === idx ? 'page' : undefined}
                   label={item.label}
                   icon={item.icon}

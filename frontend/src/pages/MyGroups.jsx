@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import AppPlatformSwitch from '../components/AppPlatformSwitch';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box, Container, Typography, Button, Card, CardContent,
@@ -10,7 +11,7 @@ import {
 import {
   Add, Groups, CheckCircle, LinkOff, Settings, Refresh,
   OpenInNew, Warning, Lock, Security, Cancel, BarChart,
-  HelpOutline, ExpandMore, ExpandLess, ArrowBack,
+  HelpOutline, ArrowBack,
   Shield, AutoAwesome, PeopleAlt,
 } from '@mui/icons-material';
 import { toast } from 'react-toastify';
@@ -300,36 +301,41 @@ export default function MyGroups() {
           </Alert>
         )}
 
-        {/* Compact toolbar row: refresh + collapsible guide + Link Group */}
-        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5, mb: 2 }}>
-          <IconButton aria-label="Refresh" size="small" onClick={load} disabled={loading}>
-            <Refresh fontSize="small" />
-          </IconButton>
-          <Button
-            size="small"
-            variant="text"
-            startIcon={<HelpOutline fontSize="small" />}
-            endIcon={guideOpen ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
-            onClick={() => setGuideOpen(o => !o)}
-            sx={{ whiteSpace: 'nowrap', color: 'text.secondary', textTransform: 'none', fontSize: '0.8rem' }}
-          >
-            How to link a group?
-          </Button>
+        {botTypeFilter !== 'official' && <AppPlatformSwitch section="communities" active="telegram" />}
+
+        {/* Toolbar: share-a-bot on the left, guide "?" and refresh on the right,
+            then the two ways to add a group as equal-width buttons. */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
           <Button
             size="small"
             variant="text"
             startIcon={<PeopleAlt fontSize="small" />}
             onClick={() => setBotPickerOpen(true)}
-            sx={{ whiteSpace: 'nowrap', ml: { sm: 'auto' }, textTransform: 'none', fontSize: '0.8rem' }}
+            sx={{ whiteSpace: 'nowrap', textTransform: 'none', fontSize: '0.8rem' }}
           >
             Share a whole bot
           </Button>
+          <Box sx={{ flex: 1 }} />
+          <IconButton
+            aria-label="How to link a group?"
+            aria-expanded={guideOpen}
+            size="small"
+            onClick={() => setGuideOpen(o => !o)}
+            color={guideOpen ? 'primary' : 'default'}
+          >
+            <HelpOutline fontSize="small" />
+          </IconButton>
+          <IconButton aria-label="Refresh" size="small" onClick={load} disabled={loading}>
+            <Refresh fontSize="small" />
+          </IconButton>
+        </Box>
+        <Box sx={{ display: 'grid', gridTemplateColumns: botTypeFilter !== 'official' ? '1fr 1fr' : '1fr', gap: 1, mb: 2 }}>
           <Button
             size="small"
-            variant="text"
+            variant="outlined"
             startIcon={<PeopleAlt fontSize="small" />}
             onClick={() => setJoinCodeOpen(true)}
-            sx={{ whiteSpace: 'nowrap', textTransform: 'none', fontSize: '0.8rem' }}
+            sx={{ whiteSpace: 'nowrap', minHeight: 36 }}
           >
             Join with access code
           </Button>
@@ -339,7 +345,7 @@ export default function MyGroups() {
               variant="outlined"
               startIcon={<Add fontSize="small" />}
               onClick={() => setLinkOpen(true)}
-              sx={{ whiteSpace: 'nowrap' }}
+              sx={{ whiteSpace: 'nowrap', minHeight: 36 }}
             >
               Link group
             </Button>

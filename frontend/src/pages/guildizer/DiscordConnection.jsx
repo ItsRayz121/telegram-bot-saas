@@ -4,11 +4,11 @@ import { toast } from 'react-toastify';
 import {
   Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography,
 } from '@mui/material';
-import { Forum, LinkOff } from '@mui/icons-material';
+import { Add, Forum, LinkOff } from '@mui/icons-material';
 import guildizerApi, {
   activeDiscordAccount, guildListCache, guildizerLinkedAccounts, guildizerLoginUrl, guildizerMakePrimary, guildizerUnlinkAccount,
 } from '../../services/guildizerApi';
-import DiscordAccount from './DiscordAccount';
+import DiscordAccount, { SwitchAccountDialog } from './DiscordAccount';
 import AccountGroups from '../../components/AccountGroups';
 
 // Discord row of Settings > Connections: Connect / Switch / Disconnect, same as Telegram.
@@ -18,6 +18,7 @@ export default function DiscordConnection() {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [accounts, setAccounts] = useState([]);
+  const [addOpen, setAddOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -112,11 +113,15 @@ export default function DiscordConnection() {
         </Box>
       )}
       <Box sx={{ display: 'flex', gap: 1, mt: 1.5, flexWrap: 'wrap' }}>
+        <Button size="small" variant="outlined" startIcon={<Add />} onClick={() => setAddOpen(true)}>
+          Add another Discord account
+        </Button>
         <Button size="small" variant="outlined" onClick={() => navigate('/guildizer')}>Open Discord servers</Button>
         <Button size="small" variant="outlined" color="error" startIcon={<LinkOff />} onClick={() => setConfirm(true)}>
           Disconnect Discord
         </Button>
       </Box>
+      <SwitchAccountDialog open={addOpen} onClose={() => setAddOpen(false)} me={state.me} />
       <Dialog open={confirm} onClose={() => setConfirm(false)} maxWidth="xs" fullWidth>
         <DialogTitle>Disconnect Discord?</DialogTitle>
         <DialogContent>

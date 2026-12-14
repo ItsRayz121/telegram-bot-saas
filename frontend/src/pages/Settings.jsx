@@ -288,7 +288,6 @@ function TelegramConnectSection({ user, onUserRefresh }) {
   });
   const [loading, setLoading] = React.useState(false);
   const [connecting, setConnecting] = React.useState(false);
-  const [disconnectOpen, setDisconnectOpen] = React.useState(false);
   const pollRef = React.useRef(null);
 
   const stopPolling = () => {
@@ -337,61 +336,8 @@ function TelegramConnectSection({ user, onUserRefresh }) {
     }
   };
 
-  const handleDisconnect = async () => {
-    try {
-      await telegramAccount.disconnect();
-      setStatus({ connected: false, telegram_username: null, telegram_first_name: null, connected_at: null });
-      setDisconnectOpen(false);
-      toast.success('Telegram disconnected');
-      await onUserRefresh();
-    } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to disconnect');
-    }
-  };
-
-  if (status.connected) {
-    return (
-      <Box>
-        <Alert severity="success" icon={<CheckCircle />} sx={{ mb: 2 }}>
-          Telegram account connected
-          {status.telegram_first_name && <strong> {status.telegram_first_name}</strong>}
-          {status.telegram_username && <span style={{ color: 'inherit', opacity: 0.75 }}> (@{status.telegram_username})</span>}.
-          {status.connected_at && (
-            <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-              Since {new Date(status.connected_at).toLocaleDateString()}
-            </Typography>
-          )}
-        </Alert>
-        <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-          <Typography variant="caption" color="text.secondary">Groups and bots</Typography>
-          <HelpTip kind="info" title="Telegram groups">Groups you add with @telegizer_bot are linked to your account automatically. Custom bots are connected in the Telegram app.</HelpTip>
-        </Box>
-        <Button
-          variant="outlined"
-          color="error"
-          startIcon={<LinkOff />}
-          onClick={() => setDisconnectOpen(true)}
-          size="small"
-        >
-          Disconnect Telegram
-        </Button>
-
-        <Dialog open={disconnectOpen} onClose={() => setDisconnectOpen(false)} maxWidth="xs" fullWidth>
-          <DialogTitle fontWeight={600}>Disconnect Telegram?</DialogTitle>
-          <DialogContent>
-            <Typography variant="body2">
-              This will unlink your Telegram identity. Groups won't auto-link anymore and
-              you won't be able to submit bot tokens via the Telegram app until you reconnect.
-            </Typography>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setDisconnectOpen(false)}>Cancel</Button>
-            <Button variant="contained" color="error" onClick={handleDisconnect}>Disconnect</Button>
-          </DialogActions>
-        </Dialog>
-      </Box>
-    );
-  }
+  // Connected: the "Your Telegram accounts" list below shows who is linked and how to unlink.
+  if (status.connected) return null;
 
   return (
     <Box>
@@ -446,10 +392,10 @@ export function SignInMethods({ user, discord = null }) {
   );
 }
 
-function LinkedTelegramAccountsSection({ connected = true }) {
+function LinkedTelegramAccountsSection({ connected = true, onUserRefresh }) {
   const [accounts, setAccounts] = React.useState([]);
-  const [otherGroups, setOtherGroups] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
+  const [unlinkTarget, setUnlinkTarget] = React.useState(null);
   const [addingCode, setAddingCode] = React.useState(false);
 
   const load = React.useCallback(async () => {
@@ -457,7 +403,6 @@ function LinkedTelegramAccountsSection({ connected = true }) {
     try {
       const r = await telegramAccount.listLinkedAccounts();
       setAccounts(r.data.accounts || []);
-      setOtherGroups(r.data.other_groups || []);
     } catch { /* ignore */ }
     finally { setLoading(false); }
   }, []);
@@ -491,13 +436,23 @@ function LinkedTelegramAccountsSection({ connected = true }) {
     }
   };
 
-  const handleRemove = async (id) => {
+  // An account without a row id is the sign-in Telegram stored on the user itself:
+  // unlinking it is the old "Disconnect Telegram".
+  const handleRemove = async (acct) => {
     try {
-      await telegramAccount.removeLinkedAccount(id);
-      setAccounts(prev => prev.filter(a => a.id !== id));
+      if (acct.id) {
+        await telegramAccount.removeLinkedAccount(acct.id);
+        setAccounts(prev => prev.filter(a => a.id !== acct.id));
+      } else {
+        await telegramAccount.disconnect();
+        if (onUserRefresh) await onUserRefresh();
+        else load();
+      }
       toast.success('Account unlinked');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to unlink');
+    } finally {
+      setUnlinkTarget(null);
     }
   };
 
@@ -519,7 +474,7 @@ function LinkedTelegramAccountsSection({ connected = true }) {
     <Box sx={{ mt: 2 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
         <Typography variant="subtitle2" fontWeight={600}>Your Telegram accounts</Typography>
-        <HelpTip kind="info" title="Telegram accounts">Every Telegram account you linked and the groups each one added. All groups show up in one dashboard.</HelpTip>
+        <HelpTip kind="info" title="Telegram accounts">Every Telegram account you linked and the groups each one added. All groups show up in one dashboard. Groups you add with @telegizer_bot link to your account automatically; custom bots are connected in the Telegram app.</HelpTip>
       </Box>
 
       {accounts.length > 0 && (
@@ -559,9 +514,9 @@ function LinkedTelegramAccountsSection({ connected = true }) {
                   </Tooltip>
                 )}
                 {acct.is_primary && <Star fontSize="small" sx={{ color: 'warning.main', mt: 0.5 }} />}
-                {acct.id && (
+                {(acct.id || acct.is_primary) && (
                   <Tooltip title="Unlink">
-                    <IconButton size="small" color="error" onClick={() => handleRemove(acct.id)}>
+                    <IconButton size="small" color="error" aria-label="Unlink" onClick={() => setUnlinkTarget(acct)}>
                       <Delete fontSize="small" />
                     </IconButton>
                   </Tooltip>
@@ -570,15 +525,6 @@ function LinkedTelegramAccountsSection({ connected = true }) {
             </ListItem>
           ))}
         </List>
-      )}
-
-      {otherGroups.length > 0 && (
-        <Box sx={{ mb: 2 }}>
-          <Typography variant="caption" color="text.secondary" component="div">
-            Added another way (custom bot, a teammate, or before we recorded who added it)
-          </Typography>
-          <AccountGroups items={otherGroups} noun="group" />
-        </Box>
       )}
 
       <Button
@@ -590,6 +536,19 @@ function LinkedTelegramAccountsSection({ connected = true }) {
       >
         {addingCode ? 'Waiting for confirmation…' : 'Add Telegram account'}
       </Button>
+
+      <Dialog open={!!unlinkTarget} onClose={() => setUnlinkTarget(null)} maxWidth="xs" fullWidth>
+        <DialogTitle fontWeight={600}>Unlink this Telegram account?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            Groups it added stay linked. New groups it adds won't link on their own until you add it again.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setUnlinkTarget(null)}>Cancel</Button>
+          <Button variant="contained" color="error" onClick={() => handleRemove(unlinkTarget)}>Unlink</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }
@@ -1245,7 +1204,7 @@ export default function Settings() {
             <Typography variant="subtitle2" fontWeight={600} mb={1}>Telegram</Typography>
             <TelegramConnectSection user={user} onUserRefresh={fetchUser} />
             {/* Keyed so connecting/disconnecting above reloads the list. */}
-            <LinkedTelegramAccountsSection key={user.telegram_connected ? 'on' : 'off'} connected={!!user.telegram_connected} />
+            <LinkedTelegramAccountsSection key={user.telegram_connected ? 'on' : 'off'} connected={!!user.telegram_connected} onUserRefresh={fetchUser} />
           </Box>
           <Divider sx={{ my: 2.5 }} />
           <Box id="discord">
