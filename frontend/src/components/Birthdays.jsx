@@ -14,17 +14,21 @@ const daysText = (n) => (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} day
  *   usage   how a member saves their date, for the intro line
  *   target  { ready(form), fields(form, set) }: where it is posted, plus what only this platform has
  */
-export default function Birthdays({ api, place, usage, target }) {
+export const birthdaysHelp = (usage) => `${usage ? `${usage} ` : ''}The bot congratulates them once a year, with one message for everyone born that day. The birth year is never asked for.`;
+
+export default function Birthdays({ api, place, usage, target, bare = false }) {
   const tab = useSettingsTab(api, "Couldn't save the settings");
   const { data, form, set } = tab;
   if (!data?.settings) return <TabPlaceholder tab={tab} name="birthdays" />;
 
   return (
     <Box>
-      <Typography variant="h6" component="h2" fontWeight={600}>Birthdays</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        {usage} The bot congratulates them once a year, with one message for everyone born that day. The birth year is never asked for.
-      </Typography>
+      {!bare && (
+        <>
+          <Typography variant="h6" component="h2" fontWeight={600}>Birthdays</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{birthdaysHelp(usage)}</Typography>
+        </>
+      )}
       {data.kill_switch && <Alert severity="warning" sx={{ mb: 2 }}>Birthdays are paused for maintenance.</Alert>}
 
       <Stack spacing={2} useFlexGap sx={{ maxWidth: 480 }}>

@@ -39,7 +39,7 @@ import {
   EventsSubtab,
 } from './tabs/EngagementSubtabs';
 import { KnowledgeBaseSubtab } from './tabs/AiSubtabs';
-import LiveCounters from '../../components/guildizer/LiveCounters';
+import LiveCounters, { LIVE_COUNTERS_HELP } from '../../components/guildizer/LiveCounters';
 import SelfRolesSubtab from './tabs/SelfRolesSubtab';
 import {
   LeaderboardSubtab, AuditLogSubtab, WarningsSubtab, DigestSubtab, AIActivitySubtab,
@@ -487,7 +487,11 @@ function GuildizerServerDetailInner() {
             {key === 'Engagement/Giveaways' && <GiveawaysSubtab guildId={guildId} channels={channels} roles={roles} />}
             {key === 'Engagement/Suggestions' && <SuggestionsSubtab guildId={guildId} channels={channels} />}
             {key === 'Engagement/Birthdays' && <BirthdaysSubtab guildId={guildId} channels={channels} roles={roles} />}
-            {key === 'Engagement/Counters' && <Card><CardContent><LiveCounters guildId={guildId} roles={roles} /></CardContent></Card>}
+            {key === 'Engagement/Counters' && (
+              <GuildizerCollapsibleCard id="gz.engagement.live_counters" title="Live counters" help={LIVE_COUNTERS_HELP} defaultOpen sx={{ mt: 0 }}>
+                <LiveCounters guildId={guildId} roles={roles} />
+              </GuildizerCollapsibleCard>
+            )}
             {key === 'Engagement/Tickets' && <TicketsSubtab guildId={guildId} channels={channels} roles={roles} />}
             {key === 'Engagement/Starboard' && <StarboardSubtab guildId={guildId} channels={channels} />}
             {key === 'Engagement/Boosts' && <BoostsSubtab guildId={guildId} channels={channels} roles={roles} />}
@@ -581,17 +585,13 @@ function BackupsCard({ guildId }) {
     <GuildizerCollapsibleCard
       id="settings.overview.server_backups"
       title="Server backups"
+      help="Snapshots roles, channels and permission overwrites (up to 5 kept). Restore re-applies drifted settings and recreates deleted items; it never deletes anything. Useful after a nuke or a bad config change."
       action={(
         <Button size="small" variant="contained" disabled={busy || inFlight} onClick={create}>
           Back up now
         </Button>
       )}
     >
-        <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-          Snapshots roles, channels and permission overwrites (up to 5 kept). Restore
-          re-applies drifted settings and recreates deleted items — it never deletes
-          anything. Useful after a nuke or a bad config change.
-        </Typography>
         {error && <Alert severity="warning" sx={{ mb: 1 }} onClose={() => setError(null)}>{error}</Alert>}
         {(backups || []).length === 0 && backups !== null
           && <Typography variant="body2" color="text.secondary">No backups yet.</Typography>}

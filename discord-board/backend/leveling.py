@@ -23,16 +23,21 @@ def xp_for_level(level: int) -> int:
     return max(0, (level - 1) * 100)
 
 
-def get_or_create_member(db, guild_id: int, user_id: int, username: str | None = None) -> Member:
+def get_or_create_member(db, guild_id: int, user_id: int, username: str | None = None,
+                         avatar_hash: str | None = None) -> Member:
     m = db.get(Member, {"guild_id": guild_id, "user_id": user_id})
     if m is None:
-        m = Member(guild_id=guild_id, user_id=user_id, username=username, xp=0, level=1)
+        m = Member(guild_id=guild_id, user_id=user_id, username=username, xp=0, level=1,
+                   avatar_hash=avatar_hash)
         db.add(m)
         # Flush so a follow-up get() in the same (autoflush-off) session finds it
         # rather than creating a duplicate primary key.
         db.flush()
-    elif username and m.username != username:
-        m.username = username
+    else:
+        if username and m.username != username:
+            m.username = username
+        if avatar_hash and m.avatar_hash != avatar_hash:
+            m.avatar_hash = avatar_hash
     return m
 
 
@@ -57,7 +62,7 @@ def add_xp(db, guild_id: int, user_id: int, amount: int, username=None, reason="
     return m, leveled_up, new_level
 
 
-def award_message_xp(db, guild_id: int, user_id: int, username, cfg: dict):
+def award_message_xp(db, guild_id: int, user_id: int, username, cfg: dict, avatar_hash: str | None = None):
     """Award message XP if the per-user cooldown has elapsed.
     Returns (leveled_up, new_level) or None if skipped. Caller commits."""
     amount = int(cfg.get("xp_per_message", 10) or 0)
@@ -65,7 +70,7 @@ def award_message_xp(db, guild_id: int, user_id: int, username, cfg: dict):
         return None
     cooldown = int(cfg.get("xp_cooldown_seconds", 60) or 0)
 
-    m = get_or_create_member(db, guild_id, user_id, username)
+    m = get_or_create_member(db, guild_id, user_id, username, avatar_hash)
     now = datetime.utcnow()
     if m.last_xp_at and (now - m.last_xp_at).total_seconds() < cooldown:
         m.messages = (m.messages or 0) + 1   # still count the message

@@ -128,6 +128,7 @@ export function AiProviderCard({ guildId }) {
   const [st, setSt] = useState(null);
   const [cfg, setCfg] = useState(null);
   const [key, setKey] = useState('');
+  const [keyOpen, setKeyOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
@@ -140,7 +141,7 @@ export function AiProviderCard({ guildId }) {
     setBusy(true); setErr(null);
     try {
       const { data } = await guildizerApi[method](url, body);
-      setCfg(data); setKey('');
+      setCfg(data); setKey(''); setKeyOpen(false);
     } catch (e) { setErr(KEY_ERR[e?.response?.data?.error] || "Couldn't save. Try again."); }
     setBusy(false);
   }
@@ -157,12 +158,17 @@ export function AiProviderCard({ guildId }) {
       )}>
       {cfg && (
         <Box sx={{ display: 'grid', gap: 1.5 }}>
-          <TextField select size="small" fullWidth label="Model" value={cfg.model || 'gpt-4o-mini'}
-            disabled={busy} onChange={(e) => send('put', `/api/guilds/${guildId}/ai-settings`, { model: e.target.value })}
-            helperText={own ? null : 'Applies when you use your own key'}
-            InputProps={{ endAdornment: <HelpTip title="Model">The model used with your own OpenAI key. Bigger models answer better and cost more on your key. The platform AI always uses its default model.</HelpTip> }}>
-            {(cfg.models || []).map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
-          </TextField>
+          {/* The "?" sits beside the field, not inside it, so it never covers the dropdown arrow. */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <TextField select size="small" fullWidth label="Model" value={cfg.model || 'gpt-4o-mini'}
+              disabled={busy} onChange={(e) => send('put', `/api/guilds/${guildId}/ai-settings`, { model: e.target.value })}>
+              {(cfg.models || []).map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
+            </TextField>
+            <HelpTip title="Model">
+              The model used with your own OpenAI key. Bigger models answer better and cost more on your key. The platform
+              AI always uses its default model, so this applies only when you use your own key.
+            </HelpTip>
+          </Box>
           {own ? (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
               <Key sx={{ fontSize: 18, color: 'success.main' }} />
@@ -170,13 +176,20 @@ export function AiProviderCard({ guildId }) {
               <Button size="small" color="error" disabled={busy}
                 onClick={() => send('delete', `/api/guilds/${guildId}/ai-settings/key`)}>Remove</Button>
             </Box>
+          ) : !keyOpen ? (
+            // The key field only appears once the owner chooses to use their own key.
+            <Button variant="outlined" size="small" startIcon={<Key />} sx={{ justifySelf: 'start' }} onClick={() => setKeyOpen(true)}>
+              Use my key
+            </Button>
           ) : (
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
-              <TextField size="small" fullWidth type="password" placeholder="sk-… (optional)" value={key}
+              <TextField size="small" fullWidth type="password" placeholder="sk-…" value={key} autoFocus
                 autoComplete="off" onChange={(e) => setKey(e.target.value)}
                 inputProps={{ 'aria-label': 'Your OpenAI API key' }} />
-              <Button variant="outlined" size="small" sx={{ height: 40, flexShrink: 0 }} disabled={busy || !key.trim()}
-                onClick={() => send('put', `/api/guilds/${guildId}/ai-settings`, { api_key: key.trim() })}>Use my key</Button>
+              <Button variant="contained" size="small" sx={{ height: 40, flexShrink: 0 }} disabled={busy || !key.trim()}
+                onClick={() => send('put', `/api/guilds/${guildId}/ai-settings`, { api_key: key.trim() })}>Save key</Button>
+              <Button size="small" color="inherit" sx={{ height: 40, flexShrink: 0, minWidth: 0 }} disabled={busy}
+                onClick={() => { setKeyOpen(false); setKey(''); setErr(null); }}>Cancel</Button>
             </Box>
           )}
           {cfg.byok_enabled === false && cfg.has_own_key && (
@@ -346,6 +359,11 @@ function ReplyPersonalityCard({ guildId }) {
   }, [guildId]);
 
   const set = (patch) => setCfg((c) => ({ ...c, ...patch }));
+  // Open when instructions are already saved; otherwise only after the owner picks the option.
+  const [customOpen, setCustomOpen] = useState(false);
+  const hadText = !!cfg?.custom_instructions;
+  useEffect(() => { if (hadText) setCustomOpen(true); }, [hadText]);
+  const customOn = customOpen || !!(cfg?.custom_instructions || '').trim();
 
   async function save() {
     setSaving(true); setError(null);
@@ -382,13 +400,30 @@ function ReplyPersonalityCard({ guildId }) {
             </Grid>
           );
         })}
+        {/* Custom instructions: a sixth option, the same size as the presets. Its box opens only when chosen. */}
+        <Grid item xs={12} sm={6}>
+          <Card variant="outlined" sx={{ borderColor: customOn ? 'primary.main' : 'divider', borderWidth: customOn ? 2 : 1, display: 'flex', alignItems: 'center' }}>
+            <CardActionArea onClick={() => setCustomOpen((o) => !o)} aria-expanded={customOpen} sx={{ px: 1.25, py: 1, flex: 1, minWidth: 0 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                {customOn && <CheckCircle color="primary" sx={{ fontSize: 16, flexShrink: 0 }} />}
+                <Typography variant="body2" fontWeight={customOn ? 600 : 500} noWrap>Custom instructions</Typography>
+              </Box>
+            </CardActionArea>
+            <HelpTip title="Custom instructions" sx={{ mr: 0.5 }}>
+              Your own rules, added to every knowledge-base answer on top of the personality you picked. For example:
+              always reply in English and Spanish.
+            </HelpTip>
+          </Card>
+        </Grid>
       </Grid>
-      <TextField multiline minRows={2} size="small" margin="dense" fullWidth
-        label="Custom instructions"
-        placeholder={'e.g. Always reply in English and Spanish\nNever recommend competitor tools\nLink to docs.example.com when relevant'}
-        value={cfg.custom_instructions || ''} inputProps={{ maxLength: 1200 }}
-        onChange={(e) => set({ custom_instructions: e.target.value })}
-        helperText={`${(cfg.custom_instructions || '').length}/1200 · added to every knowledge-base answer`} />
+      {customOpen && (
+        <TextField multiline minRows={2} size="small" margin="dense" fullWidth autoFocus
+          label="Custom instructions"
+          placeholder={'e.g. Always reply in English and Spanish\nNever recommend competitor tools\nLink to docs.example.com when relevant'}
+          value={cfg.custom_instructions || ''} inputProps={{ maxLength: 1200 }}
+          onChange={(e) => set({ custom_instructions: e.target.value })}
+          helperText={`${(cfg.custom_instructions || '').length}/1200`} />
+      )}
       {error && <Alert severity="error" sx={{ mt: 1, py: 0 }}>{error}</Alert>}
       <Button variant="contained" size="small" sx={{ mt: 1 }} onClick={save} disabled={saving}>
         {saving ? 'Saving…' : 'Save changes'}

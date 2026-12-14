@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert, Avatar, Box, Button, Chip, Stack, Typography,
 } from '@mui/material';
+import HelpTip from '../HelpTip';
 import {
   SAMPLE_VALUES, fillTemplate, lengthNotes, parseDiscordInline, parseDiscordMarkdown, parseTelegramHtml, parseTelegramMarkdown,
 } from './previewText';
@@ -257,11 +258,13 @@ export function MessagePreview({
           )}
         </Box>
       ) : null}
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-        {len.length.toLocaleString()} characters.{' '}
-        {syntax !== 'none' && 'Underlined values are samples, not real member data. '}
-        Buttons, links and mentions are not clickable here. The final look can differ slightly between apps and devices.
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', mt: 0.5 }}>
+        <Typography variant="caption" color="text.secondary">{len.length.toLocaleString()} characters</Typography>
+        <HelpTip title="About this preview">
+          {syntax !== 'none' && 'Underlined values are samples, not real member data. '}
+          Buttons, links and mentions are not clickable here. The final look can differ slightly between apps and devices.
+        </HelpTip>
+      </Box>
     </Box>
   );
 }

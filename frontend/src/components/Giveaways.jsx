@@ -30,7 +30,7 @@ export function minutesFor(form, now = Date.now()) {
  *   target     { empty, ready(form), fields(form, set), text(giveaway) }: where it is posted
  *   billingUrl the upgrade page
  */
-export default function Giveaways({ api, place, target, billingUrl }) {
+export default function Giveaways({ api, place, target, billingUrl, bare = false }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const [form, setForm] = useState(null);
@@ -98,9 +98,10 @@ export default function Giveaways({ api, place, target, billingUrl }) {
     <Box>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap', mb: 2 }}>
         <Box sx={{ flex: '1 1 220px', minWidth: 0 }}>
-          <Typography variant="h6" component="h2" fontWeight={600}>Giveaways</Typography>
+          {/* bare: the page's card already shows the title and the explanation (behind its "?"). */}
+          {!bare && <Typography variant="h6" component="h2" fontWeight={600}>Giveaways</Typography>}
           <Typography variant="body2" color="text.secondary">
-            Members press one button to enter. The bot picks the winners when the time is up. {running.length} of {limit} running.
+            {bare ? '' : 'Members press one button to enter. The bot picks the winners when the time is up. '}{running.length} of {limit} running.
           </Typography>
         </Box>
         <Button variant="contained" startIcon={<Add />} disabled={full}

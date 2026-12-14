@@ -106,6 +106,8 @@ _HEAL_COLUMNS = [
     ("campaign_submissions", "notify_error", "VARCHAR(255)"),
     # First-message verification: member passed the captcha once
     ("members", "verified", "BOOLEAN"),
+    # Discord avatar hash, refreshed when the member earns message XP (members list / leaderboard)
+    ("members", "avatar_hash", "VARCHAR(64)"),
     # Notification preferences (sound / web push opt-in / per-category mute)
     ("users", "notification_prefs", "JSON"),
     ("users", "session_epoch", "INTEGER"),

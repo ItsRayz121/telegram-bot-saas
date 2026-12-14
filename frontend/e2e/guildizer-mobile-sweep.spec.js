@@ -13,7 +13,8 @@ const TABS = [
   ['Moderation', 'AutoMod'], ['Moderation', 'Behavior'], ['Moderation', 'Reports'],
   ['Members', 'Verification'], ['Members', 'Welcome'], ['Members', 'XP & Roles'], ['Members', 'Self-roles'], ['Members', 'Roles'],
   ['Engagement', 'Invite Links'], ['Engagement', 'Campaigns'], ['Engagement', 'Tickets'], ['Engagement', 'Starboard'],
-  ['Engagement', 'Boosts'], ['Engagement', 'Events'],
+  ['Engagement', 'Boosts'], ['Engagement', 'Events'], ['Engagement', 'Giveaways'], ['Engagement', 'Suggestions'],
+  ['Engagement', 'Birthdays'], ['Engagement', 'Counters'],
   ['AI & Integrations', 'Knowledge Base'], ['AI & Integrations', 'Escalation'],
   ['Automation', 'Scheduler'], ['Automation', 'Auto Reply'], ['Automation', 'Polls'], ['Automation', 'Forwarding'],
   ['Automation', 'Workflows'], ['Automation', 'Webhooks'], ['Automation', 'Threads'],
@@ -49,6 +50,10 @@ async function extraStubs(page) {
   await page.route('**/api/guilds/101/team', (r) => json(r, { enabled: true, direct_enabled: true, your_role: 'owner', members: [], invites: [], invitations: [], direct_invites: [] }));
   await page.route('**/api/guilds/101/billing', (r) => json(r, { configured: false, is_pro: true, plan: 'enterprise', via_account: true, pricing: { pro: { name: 'Pro', price_usd: 9, period_days: 30, features: ['Smart moderation', 'More campaigns'] } } }));
   await page.route('**/api/guilds/101/billing/history', (r) => json(r, { history: [] }));
+  await page.route('**/api/guilds/101/giveaways', (r) => json(r, { giveaways: [{ id: 1, status: 'active', prize: 'Nitro', winner_count: 1, entries: 12, ends_at: ago(-600), channel_id: '1', role_id: '' }], limit: 3 }));
+  await page.route('**/api/guilds/101/suggestions', (r) => json(r, { settings: { enabled: true, channel_id: '1' }, suggestions: [] }));
+  await page.route('**/api/guilds/101/birthdays', (r) => json(r, { settings: { enabled: true, channel_id: '1', role_id: '', hour: 9, message: '' }, timezone: 'UTC', default_message: 'Happy birthday {names}!', upcoming: [], total: 0 }));
+  await page.route('**/api/guilds/101/counters', (r) => json(r, { counters: [], limit: 3 }));
   const crow = (command, access, extra = {}) => ({ command, module: 'Moderation', access, delete_command: false, delete_reply: true, seconds: 30, enabled: true, configured: false, ...extra });
   await page.route('**/api/guilds/101/command-table', (r) => json(r, {
     commands: [crow('/warn', 'admins'), crow('/ban', 'everyone'), crow('/kick', 'admins'), crow('/rank', 'everyone'), crow('/leaderboard', 'admins'), crow('/ask', 'everyone')],

@@ -5331,6 +5331,31 @@ git push origin main
 - `discord-board/backend/tests/test_command_cleanup.py`: defaults, legacy `per_command` values, saved choice wins, invalid values rejected, a client that omits `access` keeps the saved one, per-server isolation, kill switch.
 - Discord itself still hides moderation commands from members until the owner allows them in Server Settings › Integrations › Guildizer; the dashboard says so on the row.
 
+## `(this commit: "feat(guildizer): tidier Engagement, AI and Analytics pages")` — member avatars stored with message XP
+**Date:** 2026-12-14 · **Risk:** low · **Touches:** hot path (message XP writes one more column)
+
+### What changed
+- New nullable column `members.avatar_hash` (added by the startup self-heal, additive only).
+- When a member earns message XP, the bot also stores their Discord avatar hash. The members list and leaderboard show the avatar (Discord's default avatar when none is known).
+- Everything else in this commit is dashboard layout only (Engagement, AI, Analytics, Settings cards).
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ XP awards stop writing the avatar; the dashboard shows letters instead of avatars again.
+- ⚠️ The `members.avatar_hash` column and its values stay (harmless; old code ignores them). Drop with `ALTER TABLE members DROP COLUMN avatar_hash;` only if you want it gone.
+
+### Kill switch
+- None needed: a failure to read the avatar returns None and XP is awarded as before (`_avatar_key` never raises).
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_member_avatar.py`: hash stored and refreshed, animated avatars stay animated, an unknown avatar never wipes a known one, default avatar URL when none is known.
+- Full Guildizer backend suite passes (666 tests).
+
 ## Template — copy this for the next change
 
 ```markdown

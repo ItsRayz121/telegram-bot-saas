@@ -93,6 +93,15 @@ from models import BotHealthEvent, CustomBot, Guild, GuildSettings, Member
 log = logging.getLogger("guildizer.core")
 
 
+def _avatar_key(user) -> str | None:
+    """The user's own avatar hash (not a server-specific one), for the members list; None if unset."""
+    try:
+        av = getattr(user, "avatar", None)
+        return str(av.key)[:64] if av is not None else None
+    except Exception:  # noqa: BLE001 - never let a display detail break XP
+        return None
+
+
 def ladder_protected(guild, member) -> str | None:
     """Why the automatic warning ladder must not act on this member, else None. Mirrors the
     manual-command check (_check_target) and also exempts staff with Administrator."""
@@ -1725,7 +1734,8 @@ class CoreMixin:
         if not cfg or not cfg.get("levels_enabled"):
             return False
         result = await asyncio.to_thread(
-            self._do_award_xp, message.guild.id, message.author.id, str(message.author), cfg
+            self._do_award_xp, message.guild.id, message.author.id, str(message.author), cfg,
+            _avatar_key(message.author),
         )
         if result is None:
             return True
@@ -3260,10 +3270,10 @@ class CoreMixin:
             SessionLocal.remove()
 
     @staticmethod
-    def _do_award_xp(guild_id, user_id, username, cfg):
+    def _do_award_xp(guild_id, user_id, username, cfg, avatar_hash=None):
         db = SessionLocal()
         try:
-            res = leveling.award_message_xp(db, guild_id, user_id, username, cfg)
+            res = leveling.award_message_xp(db, guild_id, user_id, username, cfg, avatar_hash)
             db.commit()
             return res
         except Exception:  # noqa: BLE001

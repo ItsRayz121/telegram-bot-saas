@@ -8,7 +8,7 @@ import {
   Box, Card, CardContent, Typography, Chip, CircularProgress, Alert,
   IconButton, TextField, InputAdornment, Stack, Button, Menu, MenuItem, Divider,
   Table, TableHead, TableBody, TableRow, TableCell, Collapse, ToggleButtonGroup,
-  ToggleButton, Tooltip, Paper, useTheme,
+  ToggleButton, Tooltip, Paper, useTheme, Avatar,
 } from '@mui/material';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import HelpTip from '../../../components/HelpTip';
@@ -176,7 +176,7 @@ export function LeaderboardSubtab({ guildId }) {
             <Button size="small" color={hideRemoved ? 'error' : 'inherit'} variant={hideRemoved ? 'contained' : 'outlined'}
               aria-pressed={hideRemoved} onClick={() => setHideRemoved((v) => !v)}>Hide removed ({removedCount})</Button>
           )}
-          <Button size="small" startIcon={<Download />} onClick={exportCsv} disabled={!board.length || exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
+          <Button size="small" variant="outlined" startIcon={<Download />} onClick={exportCsv} disabled={!board.length || exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
         </Stack>
       </Stack>
       <TextField size="small" fullWidth placeholder="Search name, username, Discord ID, wallet…" value={query}
@@ -194,6 +194,7 @@ export function LeaderboardSubtab({ guildId }) {
             name: m.username || m.user_id,
             xp: (periodXp ? m.xp_period : m.xp) || 0,
             removed: m.removed,
+            avatar: m.avatar_url,
             detail: [`Level ${m.level}`, m.role || null].filter(Boolean).join(' · '),
             action: <ModActionMenu guildId={guildId} userId={m.user_id} username={m.username} reason="Leaderboard action" onActed={load} />,
           }))}
@@ -206,6 +207,7 @@ export function LeaderboardSubtab({ guildId }) {
                 <Typography sx={{ width: 28, textAlign: 'center', fontWeight: 600, flexShrink: 0 }}>
                   {m.rank === 1 ? '🥇' : m.rank === 2 ? '🥈' : m.rank === 3 ? '🥉' : m.rank}
                 </Typography>
+                <Avatar src={m.avatar_url || undefined} alt="" sx={{ width: 30, height: 30, fontSize: 13, flexShrink: 0 }}>{(m.username || '?')[0].toUpperCase()}</Avatar>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
                     <Typography variant="body2" fontWeight={600} noWrap>{m.username || m.user_id}</Typography>
@@ -236,7 +238,7 @@ export function LeaderboardSubtab({ guildId }) {
                 return (
                   <TableRow key={m.user_id} hover>
                     <TableCell sx={{ fontWeight: 600 }}>{medal}</TableCell>
-                    <TableCell><Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}><Typography variant="body2" fontWeight={600} noWrap>{m.username || m.user_id}</Typography><RemovedBadge removed={m.removed} /></Box></TableCell>
+                    <TableCell><Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}><Avatar src={m.avatar_url || undefined} alt="" sx={{ width: 26, height: 26, fontSize: 12 }}>{(m.username || '?')[0].toUpperCase()}</Avatar><Typography variant="body2" fontWeight={600} noWrap>{m.username || m.user_id}</Typography><RemovedBadge removed={m.removed} /></Box></TableCell>
                     <TableCell align="right" sx={{ color: 'primary.main', fontWeight: 600 }}>{((periodXp ? m.xp_period : m.xp) || 0).toLocaleString()}</TableCell>
                     <TableCell align="right">{m.level}</TableCell>
                     <TableCell>{m.role ? <Chip size="small" variant="outlined" label={m.role} /> : '—'}</TableCell>
@@ -561,8 +563,10 @@ export function DigestSubtab({ guildId, channels = [] }) {
   const textChannels = channels.filter((c) => TEXT_TYPES.has(c.type));
   return (
     <>
-      <DigestCard guildId={guildId} channels={textChannels} />
-      <DigestPreview guildId={guildId} />
+      {/* The preview sits inside the digest card. */}
+      <DigestCard guildId={guildId} channels={textChannels}>
+        <DigestPreview guildId={guildId} />
+      </DigestCard>
     </>
   );
 }

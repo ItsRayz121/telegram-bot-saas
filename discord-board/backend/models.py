@@ -509,6 +509,16 @@ class Member(Base):
     # Left / removed from the server (healed columns, display only): 'left' | 'kicked' | 'banned'
     removed_at = Column(DateTime, nullable=True)
     removed_reason = Column(String(20), nullable=True)
+    # Discord avatar hash (healed column), kept fresh by message XP; None = default avatar
+    avatar_hash = Column(String(64), nullable=True)
+
+    def avatar_url(self, size: int = 64) -> str:
+        """Discord CDN URL for this member's avatar (the default one when none is known)."""
+        uid = int(self.user_id or 0)
+        if self.avatar_hash:
+            ext = "gif" if self.avatar_hash.startswith("a_") else "png"
+            return f"https://cdn.discordapp.com/avatars/{uid}/{self.avatar_hash}.{ext}?size={size}"
+        return f"https://cdn.discordapp.com/embed/avatars/{(uid >> 22) % 6}.png"
 
     def removed_info(self):
         """{status, at} while the member is out of the server, else None. Activity after
@@ -530,6 +540,7 @@ class Member(Base):
             "wallet": self.wallet,
             "admin_notes": self.admin_notes,
             "voice_minutes": self.voice_minutes or 0,
+            "avatar_url": self.avatar_url(),
         }
 
 

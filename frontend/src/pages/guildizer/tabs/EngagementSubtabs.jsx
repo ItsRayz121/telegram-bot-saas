@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Box, Grid, Typography, TextField, MenuItem, Button, Chip,
   CircularProgress, Alert, List, ListItem, ListItemText, Stack,
-  FormControlLabel, Switch, IconButton, Tooltip, Card, CardContent,
+  FormControlLabel, Switch, IconButton, Tooltip,
 } from '@mui/material';
 import { RocketLaunch, Send, DeleteOutline, Add } from '@mui/icons-material';
 import HelpTip from '../../../components/HelpTip';
@@ -15,8 +15,8 @@ import guildizerApi from '../../../services/guildizerApi';
 import ReferralDashboard from '../../../components/guildizer/ReferralDashboard';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import Giveaways from '../../../components/Giveaways';
-import Suggestions from '../../../components/Suggestions';
-import Birthdays from '../../../components/Birthdays';
+import Suggestions, { SUGGESTIONS_HELP } from '../../../components/Suggestions';
+import Birthdays, { birthdaysHelp } from '../../../components/Birthdays';
 import TimezoneSelect from '../../../components/TimezoneSelect';
 import { FlowSteps } from '../../../components/FlowEmptyState';
 
@@ -40,12 +40,12 @@ export function SuggestionsSubtab({ guildId, channels = [] }) {
     return { get: () => guildizerApi.get(url), save: (body) => guildizerApi.put(url, body), decide: (id, body) => guildizerApi.post(`${url}/${id}`, body) };
   }, [guildId]);
   return (
-    <Card><CardContent>
-      <Suggestions api={api} place="server" target={{
+    <GuildizerCollapsibleCard id="gz.engagement.suggestions" title="Suggestions" help={SUGGESTIONS_HELP} defaultOpen>
+      <Suggestions bare api={api} place="server" target={{
         ready: (form) => !!form.channel_id,
         fields: (form, set) => <PostIn channels={channels} form={form} set={set} />,
       }} />
-    </CardContent></Card>
+    </GuildizerCollapsibleCard>
   );
 }
 
@@ -55,8 +55,9 @@ export function BirthdaysSubtab({ guildId, channels = [], roles = [] }) {
     return { get: () => guildizerApi.get(url), save: (body) => guildizerApi.put(url, body) };
   }, [guildId]);
   return (
-    <Card><CardContent>
-      <Birthdays api={api} place="server" usage="Members use /birthday and choose their day and month." target={{
+    <GuildizerCollapsibleCard id="gz.engagement.birthdays" title="Birthdays" defaultOpen
+      help={birthdaysHelp('Members use /birthday and choose their day and month.')}>
+      <Birthdays bare api={api} place="server" usage="Members use /birthday and choose their day and month." target={{
         ready: (form) => !!form.channel_id,
         fields: (form, set) => (
           <>
@@ -71,7 +72,7 @@ export function BirthdaysSubtab({ guildId, channels = [], roles = [] }) {
           </>
         ),
       }} />
-    </CardContent></Card>
+    </GuildizerCollapsibleCard>
   );
 }
 
@@ -102,9 +103,10 @@ export function GiveawaysSubtab({ guildId, channels = [], roles = [] }) {
     ),
   };
   return (
-    <Card><CardContent>
-      <Giveaways api={api} place="server" target={target} billingUrl={`/guildizer/servers/${guildId}?tab=Settings&sub=Billing`} />
-    </CardContent></Card>
+    <GuildizerCollapsibleCard id="gz.engagement.giveaways" title="Giveaways" defaultOpen
+      help="Members press one button to enter. The bot picks the winners when the time is up.">
+      <Giveaways bare api={api} place="server" target={target} billingUrl={`/guildizer/servers/${guildId}?tab=Settings&sub=Billing`} />
+    </GuildizerCollapsibleCard>
   );
 }
 
@@ -393,7 +395,7 @@ export function TicketsSubtab({ guildId, channels = [], roles = [] }) {
           defaultOpen
         >
           {(!cfg.open || cfg.open.length === 0) &&
-            <Typography variant="body2" color="text.secondary">No open tickets. {cfg.counter > 0 ? `${cfg.counter} handled so far.` : 'When a member opens one from the panel, it shows here.'}</Typography>}
+            <Typography variant="body2" color="text.secondary">No open tickets{cfg.counter > 0 ? ` · ${cfg.counter} handled` : ''}.</Typography>}
           <List dense>
             {(cfg.open || []).map((t) => (
               <ListItem key={t.thread_id} disableGutters
@@ -713,23 +715,35 @@ export function BoostsSubtab({ guildId, channels = [], roles = [] }) {
           >
             <TextField fullWidth multiline minRows={2} size="small" margin="dense" label="Thank-you message"
               value={cfg.message || ''} inputProps={{ maxLength: 1500 }}
-              onChange={(e) => set({ message: e.target.value })}
-              helperText="Placeholders: {user} {server} {count}" />
+              onChange={(e) => set({ message: e.target.value })} />
+            {/* Tap a placeholder to add it to the message. */}
+            <Stack direction="row" spacing={0.75} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 0.5 }}>
+              {['{user}', '{server}', '{count}'].map((ph) => (
+                <Chip key={ph} size="small" variant="outlined" label={ph} aria-label={`Add ${ph} to the message`}
+                  onClick={() => set({ message: `${cfg.message || ''}${cfg.message && !/\s$/.test(cfg.message) ? ' ' : ''}${ph}` })}
+                  sx={{ fontFamily: 'monospace', cursor: 'pointer' }} />
+              ))}
+              <HelpTip title="Placeholders">{'{user}'} is the booster, {'{server}'} your server name and {'{count}'} the server&apos;s boost count. Tap one to add it.</HelpTip>
+            </Stack>
             <TextField select fullWidth size="small" margin="dense" label="Post in channel"
               value={cfg.channel_id || ''} onChange={(e) => set({ channel_id: e.target.value || null })}>
               <MenuItem value="">— system channel —</MenuItem>
               {textChannels.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
             </TextField>
-            <TextField select fullWidth size="small" margin="dense" label="Extra reward role"
-              value={cfg.role_id || ''} onChange={(e) => set({ role_id: e.target.value || null })}
-              helperText="Roles with moderation/management permissions are never granted.">
-              <MenuItem value="">— none —</MenuItem>
-              {roles.map((r) => <MenuItem key={r.id} value={r.id}>@ {r.name}</MenuItem>)}
-            </TextField>
-            <TextField type="number" size="small" margin="dense" fullWidth label="XP bonus per boost (0 = off)"
-              value={cfg.xp_bonus ?? 0} inputProps={{ min: 0, max: 10000 }}
-              onChange={(e) => set({ xp_bonus: Number(e.target.value) })}
-              helperText="Needs leveling enabled (Members → XP & Roles)." />
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <TextField select fullWidth size="small" margin="dense" label="Extra reward role"
+                value={cfg.role_id || ''} onChange={(e) => set({ role_id: e.target.value || null })}>
+                <MenuItem value="">— none —</MenuItem>
+                {roles.map((r) => <MenuItem key={r.id} value={r.id}>@ {r.name}</MenuItem>)}
+              </TextField>
+              <HelpTip title="Extra reward role">Given on top of Discord&apos;s booster role and removed when the boost ends. Roles with moderation or management permissions are never given.</HelpTip>
+            </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <TextField type="number" size="small" margin="dense" fullWidth label="XP bonus per boost (0 = off)"
+                value={cfg.xp_bonus ?? 0} inputProps={{ min: 0, max: 10000 }}
+                onChange={(e) => set({ xp_bonus: Number(e.target.value) })} />
+              <HelpTip title="XP bonus">Needs leveling on (Members › XP &amp; Roles).</HelpTip>
+            </Box>
             <Button variant="contained" size="small" sx={{ mt: 1 }} disabled={busy} onClick={save}>
               {saved ? 'Saved ✓' : 'Save'}
             </Button>

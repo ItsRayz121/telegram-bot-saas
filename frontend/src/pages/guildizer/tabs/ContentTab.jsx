@@ -7,6 +7,7 @@ import {
 import { Delete, Add, Send, Edit as EditIcon, StopCircle } from '@mui/icons-material';
 import { MessagePreview, PreviewPanel } from '../../../components/preview/MessagePreview';
 import guildizerApi from '../../../services/guildizerApi';
+import HelpTip from '../../../components/HelpTip';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 
 const TEXT_TYPES = new Set([0, 5]);
@@ -59,7 +60,7 @@ export default function ContentTab({ guildId, channels = [] }) {
   );
 }
 
-export function DigestCard({ guildId, channels }) {
+export function DigestCard({ guildId, channels, children = null }) {
   const [cfg, setCfg] = useState(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);  // { ok, text }
@@ -103,10 +104,8 @@ export function DigestCard({ guildId, channels }) {
   const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const cadence = cfg.cadence || 'daily';
   return (
-    <GuildizerCollapsibleCard id="members.content.activity_digest" status={!!cfg.enabled} title="Activity digest">
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-        Posts an activity summary on your chosen cadence (AI-polished when an AI key is configured).
-      </Typography>
+    <GuildizerCollapsibleCard id="members.content.activity_digest" status={!!cfg.enabled} title="Activity digest"
+      help="Posts an activity summary on your chosen cadence (AI-polished when an AI key is configured).">
       <FormControlLabel control={<Switch checked={!!cfg.enabled}
         onChange={(e) => set({ enabled: e.target.checked })} />} label="Enable activity digest" />
       <TextField select fullWidth size="small" margin="dense" label="Channel"
@@ -128,9 +127,13 @@ export function DigestCard({ guildId, channels }) {
       <TextField type="number" fullWidth size="small" margin="dense" label="Post after (hour, 0–23, in the zone below)"
         value={cfg.hour_utc ?? 18} inputProps={{ min: 0, max: 23 }}
         onChange={(e) => set({ hour_utc: Number(e.target.value) })} />
-      <TextField fullWidth size="small" margin="dense" label="Time zone" value={cfg.tz || 'UTC'}
-        helperText={`Your browser's zone: ${browserTz}. Use an IANA name such as Asia/Karachi or America/New_York.`}
-        onChange={(e) => set({ tz: e.target.value })} />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+        <TextField fullWidth size="small" margin="dense" label="Time zone" value={cfg.tz || 'UTC'}
+          onChange={(e) => set({ tz: e.target.value })} />
+        <HelpTip title="Time zone">
+          Your browser&apos;s zone is {browserTz}. Use a name like Asia/Karachi or America/New_York.
+        </HelpTip>
+      </Box>
       {msg && <Alert severity={msg.ok ? 'success' : 'error'} sx={{ mt: 1, py: 0 }}>{msg.text}</Alert>}
       {cfg.last_error && <Alert severity="warning" sx={{ mt: 1, py: 0 }}>Last post failed: {cfg.last_error}</Alert>}
       <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
@@ -141,6 +144,7 @@ export function DigestCard({ guildId, channels }) {
           Send now
         </Button>
       </Stack>
+      {children}
     </GuildizerCollapsibleCard>
   );
 }

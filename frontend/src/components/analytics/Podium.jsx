@@ -14,7 +14,7 @@ const STEP = [56, 40, 28];
  * Top-three podium card, shared by the Telegram and Discord leaderboards.
  *
  * entries: up to three items, already ranked, each
- *   { key, name, xp, detail?, profile?, removed?, action? }
+ *   { key, name, xp, detail?, profile?, removed?, action?, avatar? }
  */
 export default function Podium({ entries, label = 'Top contributors' }) {
   if (!entries?.length) return null;
@@ -48,7 +48,7 @@ export default function Podium({ entries, label = 'Top contributors' }) {
                   '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
                 }}
               >
-                <Avatar sx={{
+                <Avatar src={e.avatar || undefined} alt="" sx={{
                   width: size, height: size, fontSize: size * 0.42, bgcolor: 'primary.dark', color: 'primary.contrastText',
                   border: '3px solid', borderColor: MEDAL[i],
                 }}

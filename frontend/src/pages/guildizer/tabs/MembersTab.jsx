@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Card, CardContent, Typography, TextField, MenuItem, CircularProgress,
   Alert, Stack, Chip, IconButton, Collapse, Button, Table, TableHead, TableBody, FormControlLabel, Switch,
-  TableRow, TableCell, ToggleButtonGroup, ToggleButton, InputAdornment, Paper, useTheme,
+  TableRow, TableCell, ToggleButtonGroup, ToggleButton, InputAdornment, Paper, useTheme, Avatar,
 } from '@mui/material';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { ExpandMore, ExpandLess, Download, Search } from '@mui/icons-material';
+import { ExpandMore, ExpandLess, Download, Search, Add } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import { downloadCsv } from './csv';
 import InsightsStrip from '../../../components/guildizer/InsightsStrip';
@@ -174,33 +174,36 @@ export default function MembersTab({ guildId }) {
 
 const shortWallet = (w) => (w && w.length > 14 ? `${w.slice(0, 6)}…${w.slice(-4)}` : w);
 
-// Phone layout: name and ID on top, the numbers and chips in one wrapping row,
-// notes and wallet behind the chevron. Nothing is cut off and nothing scrolls sideways.
+// Phone layout, compact: avatar, name and ID on one line; XP, level and status chips right under
+// it. Wallet and admin notes stay hidden until "Add wallet" / "Add note" (or the chevron) is used.
 function MemberCard({ guildId, member, periodXp, xpLabel, onSaved }) {
   const [open, setOpen] = useState(false);
   const xp = periodXp ? (member.xp_period ?? 0) : member.xp;
   return (
-    <Paper variant="outlined" data-testid="member-card" sx={{ p: 1.25, borderRadius: 2 }}>
+    <Paper variant="outlined" data-testid="member-card" sx={{ p: 1, borderRadius: 2 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+        <Avatar src={member.avatar_url || undefined} alt="" sx={{ width: 32, height: 32, fontSize: 14 }}>
+          {(member.username || '?')[0].toUpperCase()}
+        </Avatar>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
-            <Typography variant="body2" fontWeight={600} noWrap>{member.username || member.user_id}</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }}>
+            <Typography variant="body2" fontWeight={600} noWrap sx={{ minWidth: 0, flexShrink: 1 }}>{member.username || member.user_id}</Typography>
+            <Typography variant="caption" color="text.disabled" noWrap sx={{ minWidth: 0, flexShrink: 2 }}>{member.user_id}</Typography>
             <RemovedBadge removed={member.removed} />
           </Box>
-          <Typography variant="caption" color="text.secondary" noWrap display="block">{member.user_id}</Typography>
+          <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mt: 0.25, '& .MuiChip-root': { height: 20, fontSize: 11.5 } }}>
+            <Chip size="small" label={`${(xp || 0).toLocaleString()} ${xpLabel}`} />
+            <Chip size="small" variant="outlined" label={`Lv ${member.level}`} />
+            {member.warnings > 0 && <Chip size="small" color="warning" label={`${member.warnings} warn`} />}
+            <Chip size="small" variant="outlined" color={member.verified ? 'success' : 'default'} label={member.verified ? 'Verified' : 'Unverified'} />
+            {member.role && <Chip size="small" variant="outlined" label={member.role} />}
+            {member.wallet && <Chip size="small" variant="outlined" color="info" label={shortWallet(member.wallet)} sx={{ fontFamily: 'monospace' }} />}
+          </Stack>
         </Box>
         <IconButton size="small" aria-label={open ? 'Hide details' : 'Show details'} onClick={() => setOpen((v) => !v)}>
           {open ? <ExpandLess /> : <ExpandMore />}
         </IconButton>
       </Box>
-      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
-        <Chip size="small" label={`${(xp || 0).toLocaleString()} ${xpLabel}`} />
-        <Chip size="small" variant="outlined" label={`Lv ${member.level}`} />
-        {member.warnings > 0 && <Chip size="small" color="warning" label={`${member.warnings} warn`} />}
-        <Chip size="small" variant="outlined" color={member.verified ? 'success' : 'default'} label={member.verified ? 'Verified' : 'Unverified'} />
-        {member.role && <Chip size="small" variant="outlined" label={member.role} />}
-        {member.wallet && <Chip size="small" variant="outlined" color="info" label={shortWallet(member.wallet)} sx={{ fontFamily: 'monospace' }} />}
-      </Stack>
       <Collapse in={open} unmountOnExit>
         <MemberDetails guildId={guildId} member={member} onSaved={onSaved} />
       </Collapse>
@@ -211,7 +214,11 @@ function MemberCard({ guildId, member, periodXp, xpLabel, onSaved }) {
 function MemberDetails({ guildId, member, onSaved }) {
   const [notes, setNotes] = useState(member.admin_notes || '');
   const [wallet, setWallet] = useState(member.wallet || '');
+  // Empty fields stay folded behind a small "Add" button so the details stay short.
+  const [showWallet, setShowWallet] = useState(!!member.wallet);
+  const [showNotes, setShowNotes] = useState(!!member.admin_notes);
   const [busy, setBusy] = useState(false);
+  const dirty = notes !== (member.admin_notes || '') || wallet !== (member.wallet || '');
 
   async function save() {
     setBusy(true);
@@ -223,16 +230,28 @@ function MemberDetails({ guildId, member, onSaved }) {
   }
 
   return (
-    <Box sx={{ py: 1.5 }}>
-      <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
+    <Box sx={{ pt: 1, pb: 0.5 }}>
+      <Typography variant="caption" color="text.secondary" display="block" mb={0.75}>
         {member.messages} messages · {member.voice_minutes || 0} voice min · last seen {member.last_seen ? new Date(member.last_seen).toLocaleString() : 'never'}
       </Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems="stretch">
-        <TextField size="small" label="Wallet address" value={wallet} inputProps={{ maxLength: 120 }}
-          onChange={(e) => setWallet(e.target.value)} sx={{ minWidth: { sm: 240 } }} />
-        <TextField fullWidth multiline minRows={1} size="small" label="Admin notes"
-          value={notes} inputProps={{ maxLength: 2000 }} onChange={(e) => setNotes(e.target.value)} />
-        <Button size="small" variant="outlined" disabled={busy} onClick={save}>Save</Button>
+      {(showWallet || showNotes) && (
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems="stretch" sx={{ mb: 0.75 }}>
+          {showWallet && (
+            <TextField size="small" label="Wallet address" value={wallet} inputProps={{ maxLength: 120 }} autoFocus={!member.wallet}
+              onChange={(e) => setWallet(e.target.value)} sx={{ minWidth: { sm: 240 } }} />
+          )}
+          {showNotes && (
+            <TextField fullWidth multiline minRows={1} size="small" label="Admin notes" autoFocus={!member.admin_notes && !showWallet}
+              value={notes} inputProps={{ maxLength: 2000 }} onChange={(e) => setNotes(e.target.value)} />
+          )}
+        </Stack>
+      )}
+      <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+        {!showWallet && <Button size="small" startIcon={<Add />} onClick={() => setShowWallet(true)}>Add wallet</Button>}
+        {!showNotes && <Button size="small" startIcon={<Add />} onClick={() => setShowNotes(true)}>Add note</Button>}
+        {(showWallet || showNotes) && (
+          <Button size="small" variant="outlined" disabled={busy || !dirty} onClick={save}>Save</Button>
+        )}
       </Stack>
     </Box>
   );
@@ -245,11 +264,18 @@ function MemberRow({ guildId, member, periodXp, onSaved }) {
     <>
       <TableRow hover sx={{ '& > td': { borderBottom: open ? 'none' : undefined } }}>
         <TableCell>
-          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
-            <Typography variant="body2" fontWeight={600} noWrap>{member.username || member.user_id}</Typography>
-            <RemovedBadge removed={member.removed} />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+            <Avatar src={member.avatar_url || undefined} alt="" sx={{ width: 28, height: 28, fontSize: 13 }}>
+              {(member.username || '?')[0].toUpperCase()}
+            </Avatar>
+            <Box sx={{ minWidth: 0 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                <Typography variant="body2" fontWeight={600} noWrap>{member.username || member.user_id}</Typography>
+                <RemovedBadge removed={member.removed} />
+              </Box>
+              <Typography variant="caption" color="text.secondary">{member.user_id}</Typography>
+            </Box>
           </Box>
-          <Typography variant="caption" color="text.secondary">{member.user_id}</Typography>
         </TableCell>
         <TableCell align="right">{(xp || 0).toLocaleString()}</TableCell>
         <TableCell align="right">{member.level}</TableCell>

@@ -32,8 +32,10 @@ describe('MessagePreview', () => {
     expect(text).toContain('<img src=x onerror=alert(1)>'); // untrusted markup stays literal text
     expect(el.querySelector('img')).toBeNull();
     expect(el.querySelector('a[href], [role="button"], input, textarea')).toBeNull(); // no links or fields
-    // the only control is the harmless "show source text" toggle: preview buttons / mentions are not controls
-    expect([...el.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Show source text']);
+    // the only controls are the "show source text" toggle and the "?" about the preview:
+    // preview buttons / mentions are not controls
+    expect([...el.querySelectorAll('button')].map((b) => b.textContent || b.getAttribute('aria-label')))
+      .toEqual(['Show source text', 'Help: About this preview']);
     expect(text).toContain('Claim reward');                 // the button is shown, but inert
     unmount();
     vi.useRealTimers();

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Grid, Card, CardContent, Typography, CircularProgress, Alert,
-  ToggleButtonGroup, ToggleButton, Stack, Dialog, DialogTitle, DialogContent, List, ListItem,
-  ListItemText, Chip, IconButton,
+  ToggleButtonGroup, ToggleButton, Stack,
+  Chip, IconButton,
 } from '@mui/material';
 import { Close } from '@mui/icons-material';
 import { shortDay } from '../../../components/charts/DailyBars';
@@ -70,7 +70,9 @@ export default function AnalyticsTab({ guildId, server = null }) {
       <Grid item xs={12} md={6}>
         <BarsCard id="analytics.overview.leaves" title="Leaves per day" series={data.series} field="leaves" label="Leaves" color="#ED4245"
           help="Tap a bar to see who left that day."
-          onBarClick={(day) => setLeftDay(day)} />
+          onBarClick={(day) => setLeftDay((cur) => (cur === day ? null : day))}>
+          <LeftOnDay guildId={guildId} day={leftDay} onClose={() => setLeftDay(null)} />
+        </BarsCard>
       </Grid>
       <Grid item xs={12} md={6}>
         <BarsCard id="analytics.overview.mod" title="Moderation actions per day" series={data.series} field="mod_actions" label="Mod actions" color="#FAA61A" />
@@ -88,7 +90,6 @@ export default function AnalyticsTab({ guildId, server = null }) {
           </Box>
         </GuildizerCollapsibleCard>
       </Grid>
-      <LeftOnDay guildId={guildId} day={leftDay} onClose={() => setLeftDay(null)} />
     </Grid>
   );
 }
@@ -108,34 +109,33 @@ function LeftOnDay({ guildId, day, onClose }) {
   }, [guildId, day]);
   const STATUS = { left: ['Left', 'default'], kicked: ['Kicked', 'warning'], banned: ['Banned', 'error'] };
   return (
-    <Dialog open={!!day} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle sx={{ display: 'flex', alignItems: 'center', pr: 1 }}>
-        <Box sx={{ flex: 1 }}>Left on {day ? shortDay(day) : ''}</Box>
-        <IconButton aria-label="Close" onClick={onClose}><Close /></IconButton>
-      </DialogTitle>
-      <DialogContent dividers>
-        {rows === null && <Box sx={{ display: 'grid', placeItems: 'center', py: 2 }}><CircularProgress size={22} /></Box>}
-        {rows === false && <Alert severity="warning">Could not load the list.</Alert>}
+    // Inline under the chart (no pop-up): who left, at what time, and how.
+    !day ? null : (
+      <Box data-testid="left-on-day" sx={{ mt: 1.5, pt: 1, borderTop: 1, borderColor: 'divider' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <Typography variant="subtitle2" sx={{ flex: 1 }}>Left on {shortDay(day)}</Typography>
+          <IconButton size="small" aria-label="Close" onClick={onClose}><Close fontSize="small" /></IconButton>
+        </Box>
+        {rows === null && <Box sx={{ display: 'grid', placeItems: 'center', py: 1.5 }}><CircularProgress size={20} /></Box>}
+        {rows === false && <Alert severity="warning" sx={{ py: 0 }}>Could not load the list.</Alert>}
         {rows && rows.length === 0 && (
-          <Typography variant="body2" color="text.secondary">No tracked members left that day (people who never chatted aren't tracked).</Typography>
+          <Typography variant="body2" color="text.secondary">No tracked members left that day (people who never chatted aren&apos;t tracked).</Typography>
         )}
-        {rows && rows.length > 0 && (
-          <List dense disablePadding>
-            {rows.map((m) => {
-              const [label, color] = STATUS[m.status] || STATUS.left;
-              return (
-                <ListItem key={m.user_id} disableGutters
-                  secondaryAction={<Chip size="small" variant="outlined" color={color} label={label} />}>
-                  <ListItemText primary={m.username || m.user_id}
-                    secondary={new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    primaryTypographyProps={{ noWrap: true }} sx={{ pr: 9 }} />
-                </ListItem>
-              );
-            })}
-          </List>
-        )}
-      </DialogContent>
-    </Dialog>
+        {rows && rows.map((m) => {
+          const [label, color] = STATUS[m.status] || STATUS.left;
+          return (
+            <Box key={m.user_id} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.5, minWidth: 0 }}>
+              <Typography variant="body2" noWrap sx={{ minWidth: 0 }}>{m.username || m.user_id}</Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
+                {new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </Typography>
+              <Box sx={{ flex: 1 }} />
+              <Chip size="small" variant="outlined" color={color} label={label} sx={{ flexShrink: 0 }} />
+            </Box>
+          );
+        })}
+      </Box>
+    )
   );
 }
 
@@ -160,7 +160,7 @@ function StatCard({ label, value }) {
   );
 }
 
-function BarsCard({ id, title, series, field, color, label, help, onBarClick }) {
+function BarsCard({ id, title, series, field, color, label, help, onBarClick, children }) {
   const total = (series || []).reduce((a, d) => a + (Number(d[field]) || 0), 0);
   const avg = series && series.length ? total / series.length : 0;
   return (
@@ -169,6 +169,7 @@ function BarsCard({ id, title, series, field, color, label, help, onBarClick }) 
         Total {total.toLocaleString()} · Avg {avg.toFixed(1)}/day
       </Typography>
       <DailyBars series={series} dateKey="day" keys={[{ key: field, label: label || title, color }]} onBarClick={onBarClick} />
+      {children}
     </GuildizerCollapsibleCard>
   );
 }

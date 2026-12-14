@@ -53,7 +53,9 @@ export function TabPlaceholder({ tab, name }) {
  *   place   'group' | 'server'
  *   target  { ready(form), fields(form, set) }: where they are posted
  */
-export default function Suggestions({ api, place, target }) {
+export const SUGGESTIONS_HELP = 'Members write /suggest and their idea. The bot posts it with vote buttons, and you approve or decline it here. Links are refused, and each person can send 5 a day.';
+
+export default function Suggestions({ api, place, target, bare = false }) {
   const tab = useSettingsTab(api, "Couldn't save the settings");
   const { data, form, set } = tab;
   const [asking, setAsking] = useState(null);      // { s, decision, reply }
@@ -87,10 +89,12 @@ export default function Suggestions({ api, place, target }) {
 
   return (
     <Box>
-      <Typography variant="h6" component="h2" fontWeight={600}>Suggestions</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Members write /suggest and their idea. The bot posts it with vote buttons, and you approve or decline it here. Links are refused, and each person can send 5 a day.
-      </Typography>
+      {!bare && (
+        <>
+          <Typography variant="h6" component="h2" fontWeight={600}>Suggestions</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{SUGGESTIONS_HELP}</Typography>
+        </>
+      )}
       {data.kill_switch && <Alert severity="warning" sx={{ mb: 2 }}>Suggestions are paused for maintenance.</Alert>}
 
       <Stack spacing={2} useFlexGap sx={{ maxWidth: 480 }}>

@@ -8,7 +8,6 @@ import DailyBars from '../charts/DailyBars';
 import { Kpi, DashPanel, ShareRow, dashCard, pct } from '../charts/DashCards';
 import GuildizerCollapsibleCard from './GuildizerCollapsibleCard';
 import HelpTip from '../HelpTip';
-import ResponsiveTable from '../ResponsiveTable';
 
 const PAGE = 10;
 const num = (n) => Number(n || 0).toLocaleString();
@@ -110,8 +109,8 @@ export default function ReferralDashboard({ data, xp, setXp, onSave, saving, sav
       <GuildizerCollapsibleCard id="gz.engagement.invites.recent_joins" title={`Recent joins via invites · ${num(total)}`}
         help="The latest members to join and which invite brought them in." sx={{ mt: 0 }}>
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mb: 1.5 }}>
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <TextField size="small" placeholder="Search member or inviter…" value={q}
+          <Box sx={{ display: 'flex', gap: 1, width: '100%' }}>
+            <TextField size="small" placeholder="Search member or inviter…" value={q} sx={{ flex: 1, minWidth: 0 }}
               onChange={(e) => { setQ(e.target.value); setPage(1); }}
               InputProps={{ startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }} />
             <Select size="small" value={tableRange} onChange={(e) => { setTableRange(e.target.value); setPage(1); }} inputProps={{ 'aria-label': 'Date range' }}>
@@ -120,16 +119,24 @@ export default function ReferralDashboard({ data, xp, setXp, onSave, saving, sav
             </Select>
           </Box>
         </Box>
-        <ResponsiveTable
-          rows={shown} rowKey="id" empty={null}
-          columns={[
-            { key: 'n', label: '#', hideOnPhone: true, render: (r) => <Typography variant="caption" color="text.secondary">{(cur - 1) * PAGE + shown.indexOf(r) + 1}</Typography> },
-            { key: 'member', label: 'Member', primary: true, render: (r) => r.joiner_name || r.joiner_id },
-            { key: 'inviter', label: 'Invited by', render: (r) => (r.inviter_name || <Typography component="span" variant="body2" color="text.secondary">unknown</Typography>) },
-            { key: 'code', label: 'Invite code', render: (r) => (r.code ? <Box component="code" sx={{ fontSize: 12 }}>{r.code}</Box> : '—') },
-            { key: 'at', label: 'Joined', phoneWide: true, render: (r) => (r.created_at ? new Date(r.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—') },
-          ]}
-        />
+        {/* Two short lines per join: member and date, then who invited them and with which code. */}
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          {shown.map((r) => (
+            <Box component="li" key={r.id} data-testid="join-row"
+              sx={{ py: 0.75, borderBottom: '1px solid', borderColor: 'divider', '&:last-of-type': { borderBottom: 0 }, minWidth: 0 }}>
+              <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }}>
+                <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{r.joiner_name || r.joiner_id}</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}
+                  title={r.created_at ? new Date(r.created_at).toLocaleString() : undefined}>
+                  {r.created_at ? new Date(r.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'}
+                </Typography>
+              </Box>
+              <Typography variant="caption" color="text.secondary" noWrap display="block">
+                by {r.inviter_name || 'unknown'}{r.code ? <> · <Box component="code" sx={{ fontSize: 11.5 }}>{r.code}</Box></> : null}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
         {shown.length === 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
             {recent.length === 0 ? 'No joins via tracked invites yet.' : 'No joins match your search or date range.'}

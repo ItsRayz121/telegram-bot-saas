@@ -13,6 +13,8 @@ const errText = (e, fallback) => e?.response?.data?.message || e?.response?.data
 const nameOf = (c) => `${c.label}: ${Number(c.value || 0).toLocaleString('en-US')}`;
 
 /** Locked voice channels whose name shows a live number (backend counters.py). */
+export const LIVE_COUNTERS_HELP = 'Locked voice channels at the top of your server that show a number, such as members or boosts. They update every 10 minutes.';
+
 export default function LiveCounters({ guildId, roles = [] }) {
   const url = `/api/guilds/${guildId}/counters`;
   const [data, setData] = useState(null);
@@ -64,13 +66,10 @@ export default function LiveCounters({ guildId, roles = [] }) {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap', mb: 2 }}>
-        <Box sx={{ flex: '1 1 220px', minWidth: 0 }}>
-          <Typography variant="h6" component="h2" fontWeight={600}>Live counters</Typography>
-          <Typography variant="body2" color="text.secondary">
-            Locked voice channels at the top of your server that show a number. They update every 10 minutes. {data.counters.length} of {data.limit} used.
-          </Typography>
-        </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mb: 2 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 160px', minWidth: 0 }}>
+          {data.counters.length} of {data.limit} used
+        </Typography>
         <Button variant="contained" startIcon={<Add />} disabled={data.counters.length >= data.limit}
           onClick={() => { setFormError(''); setForm({ kind: 'members', role_id: '', label: '' }); }}>Add counter</Button>
       </Box>
