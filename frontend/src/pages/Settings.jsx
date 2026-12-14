@@ -289,6 +289,10 @@ function TelegramConnectSection({ user, onUserRefresh }) {
   const [loading, setLoading] = React.useState(false);
   const [connecting, setConnecting] = React.useState(false);
   const pollRef = React.useRef(null);
+  // Follow the account: unlinking the last Telegram account below brings "Connect Telegram" back.
+  React.useEffect(() => {
+    setStatus((s) => ({ ...s, connected: !!user.telegram_connected }));
+  }, [user.telegram_connected]);
 
   const stopPolling = () => {
     if (pollRef.current) {
@@ -436,18 +440,19 @@ function LinkedTelegramAccountsSection({ connected = true, onUserRefresh }) {
     }
   };
 
-  // An account without a row id is the sign-in Telegram stored on the user itself:
-  // unlinking it is the old "Disconnect Telegram".
+  // An account without a row id is the sign-in Telegram stored on the user itself;
+  // it has its own endpoint so the other linked accounts stay.
   const handleRemove = async (acct) => {
     try {
       if (acct.id) {
         await telegramAccount.removeLinkedAccount(acct.id);
         setAccounts(prev => prev.filter(a => a.id !== acct.id));
       } else {
-        await telegramAccount.disconnect();
-        if (onUserRefresh) await onUserRefresh();
-        else load();
+        await telegramAccount.removeSignInAccount();
       }
+      // The sign-in account may have changed (or gone): refresh the user, then the list.
+      if (onUserRefresh) await onUserRefresh();
+      load();
       toast.success('Account unlinked');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to unlink');

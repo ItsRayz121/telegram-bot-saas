@@ -95,8 +95,22 @@ def telegizer_user_id() -> int | None:
     except (requests.RequestException, ValueError, TypeError):
         ttl = _FAIL_TTL
         uid = _recent_good(key, now)
+    _prune(now)
     _cache[key] = (now + ttl, uid)
     return uid
+
+
+_PRUNE_AT = 2000   # entries; one per login token, and tokens rotate, so sweep now and then
+
+
+def _prune(now: float) -> None:
+    """Drop expired entries so the per-token caches can't grow for the life of the process."""
+    if len(_cache) > _PRUNE_AT:
+        for k in [k for k, (exp, _) in _cache.items() if exp <= now]:
+            _cache.pop(k, None)
+    if len(_good) > _PRUNE_AT:
+        for k in [k for k, (at, _) in _good.items() if now - at >= _STALE_OK]:
+            _good.pop(k, None)
 
 
 def _recent_good(key: str, now: float) -> int | None:

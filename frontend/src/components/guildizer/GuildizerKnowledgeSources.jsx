@@ -35,7 +35,9 @@ function SyncErrorText({ text }) {
  * Nothing is fetched until you press Sync now or choose a schedule; Manual is the
  * default. Pro feature (also enforced by the server).
  */
-export default function GuildizerKnowledgeSources({ guildId }) {
+// showAdd: show the "add a link" form (the Knowledge base card opens it from its Add menu).
+// onAdded: called after a source is added. With no form and no sources, nothing renders.
+export default function GuildizerKnowledgeSources({ guildId, showAdd = true, onAdded, onCancel }) {
   const [state, setState] = useState({ loading: true, sources: [], pro: true, enabled: true, max: 10 });
   const [url, setUrl] = useState('');
   const [adding, setAdding] = useState(false);
@@ -63,6 +65,7 @@ export default function GuildizerKnowledgeSources({ guildId }) {
       await guildizerApi.post(base, { url });
       setUrl('');
       await load();
+      onAdded?.();
     } catch (e) { toast.error(err(e, 'Could not add that source.')); }
     setAdding(false);
   }
@@ -90,7 +93,8 @@ export default function GuildizerKnowledgeSources({ guildId }) {
     try { await guildizerApi.delete(`${base}/${src.id}`); await load(); } catch (e) { toast.error(err(e, 'Could not remove it.')); }
   }
 
-  if (state.loading) return <Box sx={{ display: 'grid', placeItems: 'center', py: 2 }}><CircularProgress size={22} /></Box>;
+  if (state.loading) return showAdd ? <Box sx={{ display: 'grid', placeItems: 'center', py: 2 }}><CircularProgress size={22} /></Box> : null;
+  if (!showAdd && state.sources.length === 0) return null;
 
   return (
     <Box>
@@ -101,9 +105,10 @@ export default function GuildizerKnowledgeSources({ guildId }) {
           Sync now or pick a schedule. Answers say which source they come from, and an older version can be restored.
         </HelpTip>
       </Box>
-      {!state.pro && <Alert severity="info" sx={{ mb: 1.5 }}>External sources are a Pro feature.</Alert>}
+      {showAdd && !state.pro && <Alert severity="info" sx={{ mb: 1.5 }}>External sources are a Pro feature.</Alert>}
       {!state.enabled && <Alert severity="warning" sx={{ mb: 1.5 }}>Source syncing is temporarily paused by the platform.</Alert>}
 
+      {showAdd && (
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} mb={1.5}>
         <TextField size="small" fullWidth label="Website, X or YouTube link" value={url}
           placeholder="https://example.com/docs or https://x.com/yourproject"
@@ -112,7 +117,9 @@ export default function GuildizerKnowledgeSources({ guildId }) {
           disabled={adding || !url.trim() || !state.pro || state.sources.length >= state.max}>
           Add source
         </Button>
+        {onCancel && <Button color="inherit" onClick={onCancel}>Cancel</Button>}
       </Stack>
+      )}
 
       {state.sources.length === 0 && (
         <Typography variant="body2" color="text.secondary">No external sources yet.</Typography>

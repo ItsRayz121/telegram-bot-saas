@@ -129,8 +129,11 @@ const DISCORD_INLINE = [
 export function linkChannelNames(text, channels = []) {
   const names = new Set((channels || []).map((c) => String(c?.name || '').toLowerCase()).filter(Boolean));
   if (!text || !names.size) return text;
-  return String(text).replace(/(^|[\s(\[,;:!?])#([\w-]{1,100})/g, (all, pre, name) => (
-    names.has(name.toLowerCase()) ? `${pre}<#name:${name}>` : all));
+  // Same rule as the bot: not after a letter/digit or < & / #, and never inside `code`, links
+  // or an existing <mention>. (No regex lookbehind: older iPhone Safari can't parse it.)
+  return String(text).split(/(`[^`]*`|https?:\/\/\S+|<[^>]+>)/).map((part, i) => (i % 2 ? part
+    : part.replace(/(^|[^\w<&/#])#([\w-]{1,100})/g, (all, pre, name) => (
+      names.has(name.toLowerCase()) ? `${pre}<#name:${name}>` : all)))).join('');
 }
 
 export function parseDiscordInline(input) {

@@ -85,4 +85,10 @@ describe('linkChannelNames', () => {
     expect(nodes.map((n) => n.v)).toEqual(['#Verify-First', '#announcement']);
     expect(linkChannelNames('# Rules', [{ name: 'rules' }])).toBe('# Rules');
   });
+
+  test('matches the bot: bold and quotes link, code and words do not', () => {
+    const ch = [{ name: 'rules' }];
+    expect(linkChannelNames('Read **#rules** and "#rules"', ch)).toBe('Read **<#name:rules>** and "<#name:rules>"');
+    expect(linkChannelNames('Type `#rules` or a#rules', ch)).toBe('Type `#rules` or a#rules');
+  });
 });

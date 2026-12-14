@@ -163,7 +163,9 @@ def _signals(entry_or_none, user_id):
     q = SpamSignal.query.filter(SpamSignal.telegram_user_id == str(user_id),
                                 SpamSignal.kind.in_(COUNTING), SpamSignal.created_at >= since)
     if entry_or_none is not None and entry_or_none.reviewed_at and entry_or_none.status != "confirmed":
-        q = q.filter(SpamSignal.created_at > entry_or_none.reviewed_at)  # after a clear, only what came since
+        # After a clear, only what came since. >= not >: a report filed in the same clock tick as
+        # the review is new (Windows clocks often return the same time for calls ms apart).
+        q = q.filter(SpamSignal.created_at >= entry_or_none.reviewed_at)
     return q.all()
 
 

@@ -7,8 +7,9 @@ import guildizerApi from '../../services/guildizerApi';
 import GuildizerCollapsibleCard from './GuildizerCollapsibleCard';
 import CommandManagementTable, { useCommandTable } from '../CommandManagementTable';
 
-// Opening these to everyone shows a warning on the row.
-const GZ_DANGEROUS = ['/warn', '/removewarning', '/mute', '/unmute', '/kick', '/ban', '/unban', '/tempban', '/purge'];
+// Discord hides these from members without the matching permission (default_permissions), so
+// opening one to everyone shows a note on the row saying where to allow it.
+const GZ_DANGEROUS = ['/warn', '/warnings', '/removewarning', '/mute', '/unmute', '/kick', '/ban', '/unban', '/tempban', '/purge', '/auditlog'];
 
 export const GZ_LEVELING_COMMANDS = ['/rank', '/leaderboard'];
 export const GZ_MOD_COMMANDS = ['/warn', '/warnings', '/removewarning', '/mute', '/unmute', '/kick', '/ban', '/unban',

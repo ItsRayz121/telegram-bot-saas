@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box, Typography, Tabs, Tab, Grid, Avatar, Stack,
   List, ListItem, ListItemText, Chip, CircularProgress, Alert, Button,
-  IconButton, Tooltip, Card, CardContent,
+  IconButton, Tooltip,
 } from '@mui/material';
 import {
   ArrowBack, Save, Schedule, Shield, People, Forum as ForumIcon,

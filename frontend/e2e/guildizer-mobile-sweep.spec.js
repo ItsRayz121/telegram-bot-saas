@@ -133,4 +133,24 @@ test.describe('Guildizer on a phone', () => {
       expect(offenders, offenders.join('\n')).toEqual([]);
     });
   }
+
+  test('Knowledge base: Add offers a link or a text entry, one form at a time', async ({ page }) => {
+    await page.goto('/guildizer/servers/101?tab=AI%20%26%20Integrations&sub=Knowledge%20Base');
+    const card = page.locator('main .MuiAccordionSummary-root').filter({ hasText: 'Knowledge base' }).first();
+    await expect(card).toBeVisible({ timeout: 20000 });
+    if ((await card.getAttribute('aria-expanded')) === 'false') await card.click();
+    await expect(page.getByRole('button', { name: 'Upload file' })).toBeVisible();
+    await expect(page.getByLabel('Website, X or YouTube link')).toHaveCount(0);
+    await expect(page.getByLabel('Title')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Text entry' }).click();
+    await expect(page.getByLabel('Title')).toBeVisible();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Website, X or YouTube link' }).click();
+    await expect(page.getByLabel('Website, X or YouTube link')).toBeVisible();
+    await expect(page.getByLabel('Title')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByLabel('Website, X or YouTube link')).toHaveCount(0);
+    await page.screenshot({ path: path.join(OUT, 'kb-add-menu.png') });
+  });
 });

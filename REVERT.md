@@ -5356,6 +5356,27 @@ git push origin main
 - `discord-board/backend/tests/test_member_avatar.py`: hash stored and refreshed, animated avatars stay animated, an unknown avatar never wipes a known one, default avatar URL when none is known.
 - Full Guildizer backend suite passes (666 tests).
 
+## `(this commit: "fix: review round")` — unlinking the sign-in Telegram account keeps the others
+**Date:** 2026-12-14 · **Risk:** low · **Touches:** data deletion (Telegram account links)
+
+### What changed
+- New `DELETE /api/account/telegram-accounts/sign-in`: unlinks only the Telegram account stored on the user. Other linked accounts stay and the oldest becomes primary. It refuses when Telegram is the only way to sign in (same rule as the old Disconnect Telegram).
+- Account settings uses it for the account listed without an id. Before this fix, that row's Unlink (added in 10bdaba) called the old disconnect endpoint, which removed **every** linked Telegram account.
+- Spam list: after an admin clears someone, a report filed in the same clock tick as the clear now counts (`>=` instead of `>` on the review time). Before, it could be dropped and the person stayed "cleared".
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+A revert brings back the 10bdaba behaviour (that row's Unlink removes all linked Telegram accounts). Prefer leaving this in.
+
+### What a revert does NOT undo
+- Unlinked accounts stay unlinked; the user links them again with "Add Telegram account". Groups they added stay linked either way.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_telegram_sign_in_unlink.py`: other accounts stay and the oldest becomes primary; the last one unlinks fully; never removes the only way to sign in.
+
 ## Template — copy this for the next change
 
 ```markdown

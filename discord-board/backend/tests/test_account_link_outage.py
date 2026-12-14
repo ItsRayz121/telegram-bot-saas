@@ -60,3 +60,17 @@ def test_logged_out_token_is_not_kept(monkeypatch):
     import account_link
     account_link._cache.clear()
     assert _ids(monkeypatch, [_Resp(200, 42), _Resp(401)], [0.0, 5000.0]) == [42, None]
+
+
+def test_caches_drop_expired_entries():
+    import time as _t
+    import account_link as al
+    now = _t.time()
+    al._cache.clear(); al._good.clear()
+    for i in range(al._PRUNE_AT + 5):
+        al._cache[f"old{i}"] = (now - 1, 1)
+        al._good[f"old{i}"] = (now - al._STALE_OK - 1, 1)
+    al._cache["live"] = (now + 60, 2)
+    al._good["live"] = (now, 2)
+    al._prune(now)
+    assert list(al._cache) == ["live"] and list(al._good) == ["live"]

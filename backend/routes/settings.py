@@ -2055,6 +2055,51 @@ def remove_telegram_account(account_id):
     return jsonify({"message": "Telegram account unlinked"})
 
 
+@settings_bp.route("/account/telegram-accounts/sign-in", methods=["DELETE"])
+@jwt_required()
+@rate_limit(requests_per_minute=20)
+def remove_sign_in_telegram_account():
+    """Unlink only the Telegram account stored on the user itself (the one listed with
+    no id). Other linked accounts stay; the oldest of them becomes the primary."""
+    user = User.query.get(get_jwt_identity())
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    if not user.telegram_user_id:
+        return jsonify({"error": "No Telegram account connected"}), 400
+    others = UserTelegramAccount.query.filter(
+        UserTelegramAccount.user_id == user.id,
+        UserTelegramAccount.telegram_user_id != user.telegram_user_id,
+    ).order_by(UserTelegramAccount.linked_at).all()
+    # Same guard as Disconnect Telegram: never remove someone's only way to sign in.
+    if not others and (not user.email or not user.password_hash):
+        return jsonify({
+            "error": "Cannot unlink Telegram: it is your only login method. "
+                     "Add an email and password first via 'Protect your account'.",
+            "code": "TELEGRAM_ONLY_ACCOUNT",
+        }), 400
+    # A junction row for this same Telegram id (if any) goes too.
+    UserTelegramAccount.query.filter_by(user_id=user.id, telegram_user_id=user.telegram_user_id).delete()
+    if others:
+        nxt = others[0]
+        for a in others:
+            a.is_primary = a.id == nxt.id
+        user.telegram_user_id = nxt.telegram_user_id
+        user.telegram_username = nxt.telegram_username
+        user.telegram_first_name = nxt.telegram_first_name
+    else:
+        user.telegram_user_id = None
+        user.telegram_username = None
+        user.telegram_first_name = None
+        user.telegram_connected_at = None
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error("remove_sign_in_telegram_account error: %s", exc)
+        return jsonify({"error": "Could not unlink account"}), 500
+    return jsonify({"message": "Telegram account unlinked"})
+
+
 @settings_bp.route("/account/telegram-accounts/<int:account_id>/set-primary", methods=["POST"])
 @jwt_required()
 @rate_limit(requests_per_minute=20)

@@ -1105,6 +1105,8 @@ export const telegramAccount = {
   listLinkedAccounts: () => api.get('/api/account/telegram-accounts'),
   addLinkedAccount: (data) => api.post('/api/account/telegram-accounts', data),
   removeLinkedAccount: (id) => api.delete(`/api/account/telegram-accounts/${id}`),
+  // The account stored on the user itself (listed with no id): unlinks only that one.
+  removeSignInAccount: () => api.delete('/api/account/telegram-accounts/sign-in'),
   setPrimaryAccount: (id) => api.post(`/api/account/telegram-accounts/${id}/set-primary`),
 };
 

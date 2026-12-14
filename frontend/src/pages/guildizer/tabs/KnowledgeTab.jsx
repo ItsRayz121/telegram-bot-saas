@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box, Typography, TextField, CircularProgress, Alert,
   List, ListItem, ListItemText, Stack, Switch, IconButton, Button, Collapse,
-  Chip, LinearProgress, Divider,
+  Chip, LinearProgress, Divider, Menu, MenuItem, ListItemIcon,
 } from '@mui/material';
 import {
-  Delete, Add, ExpandMore, ExpandLess, UploadFile, Description,
+  Delete, Add, ExpandMore, ExpandLess, UploadFile, Description, Link as LinkIcon, Notes,
 } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
@@ -21,6 +21,9 @@ export default function KnowledgeTab({ guildId }) {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [busy, setBusy] = useState(false);
+  // Add menu: null | 'source' (website / X / YouTube link) | 'text' (a typed entry)
+  const [addAnchor, setAddAnchor] = useState(null);
+  const [adding, setAdding] = useState(null);
 
   // Upload state
   const fileRef = useRef(null);
@@ -42,7 +45,7 @@ export default function KnowledgeTab({ guildId }) {
     setBusy(true);
     try {
       await guildizerApi.post(`/api/guilds/${guildId}/knowledge`, { title, content });
-      setTitle(''); setContent('');
+      setTitle(''); setContent(''); setAdding(null);
       await load();
     } catch { setError('Could not save the document.'); }
     setBusy(false);
@@ -91,11 +94,9 @@ export default function KnowledgeTab({ guildId }) {
 
   return (
     <GuildizerCollapsibleCard id="ai.knowledge_base" title="Knowledge base"
-      help="The AI answers /ask (and automatic replies) from your own FAQ, rules and guides instead of guessing. Upload files or paste short entries. Text is extracted and indexed; without an OpenAI key it still answers by keyword search.">
+      help="The AI answers /ask (and automatic replies) from your own FAQ, rules and guides instead of guessing. Upload a file (PDF, DOCX, TXT or MD, up to 5 MB), or use Add for a website, X or YouTube link or a typed entry. Text is extracted and indexed; without an OpenAI key it still answers by keyword search.">
       {error && <Alert severity="warning" sx={{ mb: 1 }} onClose={() => setError(null)}>{error}</Alert>}
 
-      {/* ── Upload documents ─────────────────────────────────────────────── */}
-      <Typography variant="caption" color="text.secondary" display="block" mb={1}>PDF, DOCX, TXT, MD · up to 5 MB each</Typography>
       {uploading && (
         <Box sx={{ mb: 1.5 }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
@@ -108,27 +109,47 @@ export default function KnowledgeTab({ guildId }) {
       )}
       <input type="file" ref={fileRef} style={{ display: 'none' }}
         accept=".pdf,.txt,.md,.docx" onChange={upload} />
-      <Button variant="outlined" startIcon={<UploadFile />} disabled={uploading}
-        onClick={() => fileRef.current?.click()}>
-        {uploading ? (stage || 'Processing…') : 'Upload document'}
-      </Button>
+      <Stack direction="row" spacing={1}>
+        <Button variant="outlined" startIcon={<UploadFile />} disabled={uploading} sx={{ flex: 1 }}
+          onClick={() => fileRef.current?.click()}>
+          {uploading ? (stage || 'Processing…') : 'Upload file'}
+        </Button>
+        <Button variant="outlined" startIcon={<Add />} endIcon={<ExpandMore />} sx={{ flex: 1 }}
+          aria-haspopup="menu" aria-expanded={!!addAnchor} onClick={(e) => setAddAnchor(e.currentTarget)}>
+          Add
+        </Button>
+      </Stack>
+      <Menu anchorEl={addAnchor} open={!!addAnchor} onClose={() => setAddAnchor(null)}>
+        <MenuItem onClick={() => { setAdding('source'); setAddAnchor(null); }}>
+          <ListItemIcon><LinkIcon fontSize="small" /></ListItemIcon>Website, X or YouTube link
+        </MenuItem>
+        <MenuItem onClick={() => { setAdding('text'); setAddAnchor(null); }}>
+          <ListItemIcon><Notes fontSize="small" /></ListItemIcon>Text entry
+        </MenuItem>
+      </Menu>
 
-      <Divider sx={{ my: 2 }} />
+      {/* Only the chosen form shows; sources already added are listed either way. */}
+      <Box sx={{ mt: 2 }}>
+        <GuildizerKnowledgeSources guildId={guildId} showAdd={adding === 'source'}
+          onAdded={() => setAdding(null)} onCancel={() => setAdding(null)} />
+      </Box>
 
-      <GuildizerKnowledgeSources guildId={guildId} />
-
-      <Divider sx={{ my: 2 }} />
-
-      {/* ── Manual FAQ entry ─────────────────────────────────────────────── */}
-      <Typography variant="subtitle2" fontWeight={600} mb={0.5}>Add a text entry</Typography>
-      <TextField fullWidth size="small" margin="dense" label="Title" value={title}
-        inputProps={{ maxLength: 200 }} onChange={(e) => setTitle(e.target.value)} />
-      <TextField fullWidth multiline minRows={3} size="small" margin="dense" label="Content"
-        value={content} inputProps={{ maxLength: 8000 }} onChange={(e) => setContent(e.target.value)} />
-      <Button startIcon={<Add />} variant="contained" size="small" sx={{ mt: 1 }}
-        disabled={busy || !title.trim() || !content.trim()} onClick={add}>
-        Add document
-      </Button>
+      {adding === 'text' && (
+        <Box sx={{ mt: 2 }}>
+          <Typography variant="subtitle2" fontWeight={600} mb={0.5}>Add a text entry</Typography>
+          <TextField fullWidth size="small" margin="dense" label="Title" value={title} autoFocus
+            inputProps={{ maxLength: 200 }} onChange={(e) => setTitle(e.target.value)} />
+          <TextField fullWidth multiline minRows={3} size="small" margin="dense" label="Content"
+            value={content} inputProps={{ maxLength: 8000 }} onChange={(e) => setContent(e.target.value)} />
+          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+            <Button startIcon={<Add />} variant="contained" size="small"
+              disabled={busy || !title.trim() || !content.trim()} onClick={add}>
+              Add entry
+            </Button>
+            <Button size="small" color="inherit" onClick={() => setAdding(null)}>Cancel</Button>
+          </Stack>
+        </Box>
+      )}
 
       <Divider sx={{ my: 2 }} />
       <KnowledgeTryBox guildId={guildId} />

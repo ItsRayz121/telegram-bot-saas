@@ -361,6 +361,9 @@ function ReplyPersonalityCard({ guildId }) {
   const set = (patch) => setCfg((c) => ({ ...c, ...patch }));
   // Open when instructions are already saved; otherwise only after the owner picks the option.
   const [customOpen, setCustomOpen] = useState(false);
+  // Focus the box only when the owner opens it, never when saved text opens it on load
+  // (on a phone that would pop the keyboard the moment the tab appears).
+  const [customTapped, setCustomTapped] = useState(false);
   const hadText = !!cfg?.custom_instructions;
   useEffect(() => { if (hadText) setCustomOpen(true); }, [hadText]);
   const customOn = customOpen || !!(cfg?.custom_instructions || '').trim();
@@ -403,7 +406,7 @@ function ReplyPersonalityCard({ guildId }) {
         {/* Custom instructions: a sixth option, the same size as the presets. Its box opens only when chosen. */}
         <Grid item xs={12} sm={6}>
           <Card variant="outlined" sx={{ borderColor: customOn ? 'primary.main' : 'divider', borderWidth: customOn ? 2 : 1, display: 'flex', alignItems: 'center' }}>
-            <CardActionArea onClick={() => setCustomOpen((o) => !o)} aria-expanded={customOpen} sx={{ px: 1.25, py: 1, flex: 1, minWidth: 0 }}>
+            <CardActionArea onClick={() => { setCustomTapped(true); setCustomOpen((o) => !o); }} aria-expanded={customOpen} sx={{ px: 1.25, py: 1, flex: 1, minWidth: 0 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
                 {customOn && <CheckCircle color="primary" sx={{ fontSize: 16, flexShrink: 0 }} />}
                 <Typography variant="body2" fontWeight={customOn ? 600 : 500} noWrap>Custom instructions</Typography>
@@ -417,7 +420,7 @@ function ReplyPersonalityCard({ guildId }) {
         </Grid>
       </Grid>
       {customOpen && (
-        <TextField multiline minRows={2} size="small" margin="dense" fullWidth autoFocus
+        <TextField multiline minRows={2} size="small" margin="dense" fullWidth autoFocus={customTapped}
           label="Custom instructions"
           placeholder={'e.g. Always reply in English and Spanish\nNever recommend competitor tools\nLink to docs.example.com when relevant'}
           value={cfg.custom_instructions || ''} inputProps={{ maxLength: 1200 }}
