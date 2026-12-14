@@ -5304,6 +5304,33 @@ git push origin main
 - `discord-board/backend/tests/test_guild_ai_key.py`: key stored encrypted and never returned, strangers can't read or set it, used only for its own server, a failing own key falls back to the platform key and then rests, the own-key client has a short timeout and no retries, model allow-list enforced (stale values use the default), kill switch and key removal return to the platform key.
 - `discord-board/backend/tests/test_plan_bridge.py`: network error and 5xx keep the last good tier; 401 still fails closed.
 
+## `(this commit: "feat(guildizer): every command picks who can run it")` — Discord commands: Everyone / Admins only per command
+**Date:** 2026-12-14 · **Risk:** medium · **Touches:** hot path (every slash command checks it)
+
+### What changed
+- Each Guildizer command row (Command management) has a "Who can run" choice: Everyone or Admins only. Saved in `guild_settings.extra.command_table[<cmd>].access`.
+- Moderation commands (/warn … /auditlog) now read that choice. Everyone lets any member run them; Admins only keeps the command's own Discord permission (Ban Members for /ban, …). The rule that a member can't act on someone with an equal or higher role is unchanged.
+- Any other command set to Admins only answers "Only server admins can use this command here." to members without Administrator or Manage Server.
+- The old /warn /mute /kick /ban grid is gone from the dashboard; its saved values are still read until a row is saved.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Moderation commands go back to the old rules (only /warn and /mute could be opened to everyone); other commands are open to everyone again.
+- ⚠️ Warnings, mutes, kicks and bans members ran while a command was open to everyone are NOT undone.
+- ⚠️ The saved `access` values stay in `command_table` (harmless; the old code ignores them).
+
+### Kill switch
+- `COMMAND_ACCESS_ENABLED=0` on the Discord Bot worker: every "who can run" choice is ignored and the defaults apply (moderation = their own Discord permission, everything else = everyone). Takes effect on the next command, no deploy.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_command_cleanup.py`: defaults, legacy `per_command` values, saved choice wins, invalid values rejected, a client that omits `access` keeps the saved one, per-server isolation, kill switch.
+- Discord itself still hides moderation commands from members until the owner allows them in Server Settings › Integrations › Guildizer; the dashboard says so on the row.
+
 ## Template — copy this for the next change
 
 ```markdown

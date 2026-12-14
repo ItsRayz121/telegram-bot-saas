@@ -7,6 +7,9 @@ import guildizerApi from '../../services/guildizerApi';
 import GuildizerCollapsibleCard from './GuildizerCollapsibleCard';
 import CommandManagementTable, { useCommandTable } from '../CommandManagementTable';
 
+// Opening these to everyone shows a warning on the row.
+const GZ_DANGEROUS = ['/warn', '/removewarning', '/mute', '/unmute', '/kick', '/ban', '/unban', '/tempban', '/purge'];
+
 export const GZ_LEVELING_COMMANDS = ['/rank', '/leaderboard'];
 export const GZ_MOD_COMMANDS = ['/warn', '/warnings', '/removewarning', '/mute', '/unmute', '/kick', '/ban', '/unban',
   '/tempban', '/purge', '/auditlog', '/report'];
@@ -22,8 +25,10 @@ export default function GuildizerCommandCard({ id, guildId, only, except = [], a
   });
   const rows = table.rows.filter((r) => (only ? only.includes(r.command) : !except.includes(r.command)));
   const names = rows.map((r) => r.command);
+  const note = table.limits?.can_delete_command === false ? table.limits?.note : null;
   return (
-    <GuildizerCollapsibleCard id={id} title="Command management" help={description} sx={sx}>
+    <GuildizerCollapsibleCard id={id} title="Command management" sx={sx}
+      help={note ? <>{description}<br /><br />{note}</> : description}>
       {extra}
       <CommandManagementTable
         rows={rows}
@@ -35,8 +40,10 @@ export default function GuildizerCommandCard({ id, guildId, only, except = [], a
         saving={table.saving}
         dirty={table.isDirty(names)}
         invalid={rows.some((r) => r._invalid)}
-        accessMode="fixed"
+        accessMode="select"
         accessLabel={accessLabel}
+        dangerous={GZ_DANGEROUS}
+        showNote={false}
         onChange={table.change}
         onSave={() => table.save(names)}
         onDiscard={() => table.discard(names)}

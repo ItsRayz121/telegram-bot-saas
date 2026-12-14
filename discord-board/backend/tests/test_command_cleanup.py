@@ -48,6 +48,7 @@ def world():
 @pytest.fixture(autouse=True)
 def clean(monkeypatch, world):
     monkeypatch.delenv("COMMAND_AUTODELETE_ENABLED", raising=False)
+    monkeypatch.delenv("COMMAND_ACCESS_ENABLED", raising=False)
     from database import SessionLocal, init_db
     from models import CommandCleanupJob, GuildSettings
     init_db()
@@ -99,7 +100,8 @@ def sched(gid, command, **kw):
 
 def test_legacy_delays_still_apply_until_a_row_is_saved():
     extra = {"leveling2": {"command_reply_delete_after_seconds": 60, "leaderboard_delete_after_seconds": 20}}
-    assert cc.resolve_row(extra, "ask") == {"delete_command": False, "delete_reply": True, "seconds": 60, "enabled": True}
+    assert cc.resolve_row(extra, "ask") == {"delete_command": False, "delete_reply": True, "seconds": 60, "enabled": True,
+                                           "access": "everyone"}
     assert cc.resolve_row(extra, "leaderboard")["seconds"] == 20
     assert cc.resolve_row({}, "rank")["delete_reply"] is False
 
@@ -119,6 +121,35 @@ def test_apply_table_only_changes_submitted_rows_and_rejects_unknown_commands():
     with pytest.raises(ValueError):
         cc.apply_table({}, [{"command": "/nope"}])       # unknown commands are rejected
     assert cc.apply_table({}, [{"command": "/hello", "seconds": 5}], custom_names=["hello"])["command_table"]["hello"]
+
+
+def test_who_can_run_defaults_legacy_and_saved_choice():
+    assert cc.resolve_access({}, "ban") == "admins" and cc.resolve_access({}, "rank") == "everyone"
+    legacy = {"command_permissions": {"per_command": {"warn": "everyone", "ban": "admins_only"}}}
+    assert cc.resolve_access(legacy, "warn") == "everyone" and cc.resolve_access(legacy, "ban") == "admins"
+    saved = {**legacy, "command_table": {"warn": {"seconds": 30, "access": "admins"}, "rank": {"seconds": 30, "access": "admins"}}}
+    assert cc.resolve_access(saved, "warn") == "admins"          # the table wins over the older setting
+    assert cc.resolve_row(saved, "rank")["access"] == "admins"
+    with pytest.raises(ValueError):
+        cc.normalize_row({"seconds": 30, "access": "mods"})
+
+
+def test_apply_table_keeps_access_when_a_client_omits_it():
+    a = cc.apply_table({}, [{"command": "/ban", "seconds": 30, "access": "everyone"}])
+    b = cc.apply_table(a, [{"command": "/ban", "seconds": 45}])
+    assert b["command_table"]["ban"] == {"delete_command": False, "delete_reply": True, "seconds": 45,
+                                         "enabled": True, "access": "everyone"}
+    c = cc.apply_table(b, [{"command": "/ban", "seconds": 45, "access": "admins"}])
+    assert c["command_table"]["ban"]["access"] == "admins"
+
+
+def test_command_access_reads_per_server_and_honours_kill_switch(monkeypatch):
+    set_extra(GA, {"command_table": {"ban": {"seconds": 30, "access": "everyone"},
+                                     "rank": {"seconds": 30, "access": "admins"}}})
+    assert cc.command_access(GA, "ban") == "everyone" and cc.command_access(GA, "rank") == "admins"
+    assert cc.command_access(GB, "ban") == "admins" and cc.command_access(None, "rank") == "everyone"
+    monkeypatch.setenv("COMMAND_ACCESS_ENABLED", "0")
+    assert cc.command_access(GA, "ban") == "admins" and cc.command_access(GA, "rank") == "everyone"
 
 
 # ── scheduling / independence ───────────────────────────────────────────────────

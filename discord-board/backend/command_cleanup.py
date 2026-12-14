@@ -54,6 +54,21 @@ BUILTIN_COMMANDS = [
 ]
 _BUILTIN = dict(BUILTIN_COMMANDS)
 
+# Who may run a command: "everyone" or "admins". Moderation commands start as admins-only
+# (their own Discord permission, e.g. Ban Members); every other command starts open to everyone.
+ACCESS_VALUES = ("everyone", "admins")
+ADMIN_DEFAULT = frozenset({"warn", "warnings", "removewarning", "mute", "unmute", "kick", "ban", "unban",
+                           "tempban", "purge", "auditlog"})
+
+
+def access_enabled() -> bool:
+    """Kill switch: COMMAND_ACCESS_ENABLED=0 ignores every "who can run" choice (defaults apply)."""
+    return os.environ.get("COMMAND_ACCESS_ENABLED", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def default_access(command: str) -> str:
+    return "admins" if command in ADMIN_DEFAULT else "everyone"
+
 
 def enabled() -> bool:
     return os.environ.get("COMMAND_AUTODELETE_ENABLED", "1").strip().lower() not in ("0", "false", "off", "no")
@@ -71,9 +86,15 @@ def normalize_row(raw) -> dict:
         raise ValueError("seconds must be a whole number")
     if seconds < MIN_SECONDS or seconds > MAX_SECONDS:
         raise ValueError(f"seconds must be between {MIN_SECONDS} and {MAX_SECONDS}")
-    return {"delete_command": False,   # unsupported on Discord (see module docstring)
-            "delete_reply": bool(raw.get("delete_reply", True)),
-            "seconds": seconds, "enabled": bool(raw.get("enabled", True))}
+    row = {"delete_command": False,   # unsupported on Discord (see module docstring)
+           "delete_reply": bool(raw.get("delete_reply", True)),
+           "seconds": seconds, "enabled": bool(raw.get("enabled", True))}
+    access = raw.get("access")
+    if access is not None:
+        if access not in ACCESS_VALUES:
+            raise ValueError("access must be 'everyone' or 'admins'")
+        row["access"] = access
+    return row
 
 
 def _legacy_seconds(l2: dict, command: str) -> int:
@@ -88,18 +109,34 @@ def _legacy_seconds(l2: dict, command: str) -> int:
     return generic
 
 
+def resolve_access(extra: dict | None, command: str) -> str:
+    """The saved "who can run" choice; else the older per-command setting
+    (command_permissions.per_command, warn/mute/kick/ban only); else the default."""
+    extra = extra or {}
+    raw = (extra.get("command_table") or {}).get(command)
+    if isinstance(raw, dict) and raw.get("access") in ACCESS_VALUES:
+        return raw["access"]
+    legacy = ((extra.get("command_permissions") or {}).get("per_command") or {}).get(command)
+    if legacy == "everyone":
+        return "everyone"
+    if legacy == "admins_only":
+        return "admins"
+    return default_access(command)
+
+
 def resolve_row(extra: dict | None, command: str) -> dict:
     """Saved row, else the legacy per-server delay (0 = keep) so nothing changes until a row is saved."""
     extra = extra or {}
     raw = (extra.get("command_table") or {}).get(command)
+    access = resolve_access(extra, command)
     if isinstance(raw, dict):
         try:
-            return normalize_row(raw)
+            return {**normalize_row(raw), "access": access}
         except ValueError:
             pass
     secs = _legacy_seconds(extra.get("leveling2") or {}, command)
     return {"delete_command": False, "delete_reply": secs > 0,
-            "seconds": secs or DEFAULT_SECONDS, "enabled": True}
+            "seconds": secs or DEFAULT_SECONDS, "enabled": True, "access": access}
 
 
 def is_command_enabled(extra: dict | None, command: str) -> bool:
@@ -129,7 +166,11 @@ def apply_table(extra: dict | None, rows, custom_names=()) -> dict:
         name = str(item.get("command") or "").lstrip("/").lower()
         if name not in valid:
             raise ValueError(f"unknown command: {item.get('command')}")
-        table[name] = normalize_row(item)
+        row = normalize_row(item)
+        prev = table.get(name)
+        if "access" not in row and isinstance(prev, dict) and prev.get("access") in ACCESS_VALUES:
+            row["access"] = prev["access"]   # a client that doesn't send "who" keeps the saved choice
+        table[name] = row
     out["command_table"] = table
     return out
 
@@ -154,6 +195,21 @@ def row_for(guild_id, command) -> dict | None:
 
 def custom_command_names(db, guild_id) -> list[str]:
     return [c.name for c in db.query(CustomCommand).filter_by(guild_id=int(guild_id)).all()]
+
+
+def command_access(guild_id, command) -> str:
+    """"everyone" or "admins" for this command on this server (defaults when unreadable or switched off)."""
+    if guild_id is None or not access_enabled():
+        return default_access(command)
+    db = SessionLocal()
+    try:
+        gs = db.get(GuildSettings, int(guild_id))
+        return resolve_access(gs.extra if gs else {}, command)
+    except Exception:  # noqa: BLE001
+        return default_access(command)
+    finally:
+        db.close()
+        SessionLocal.remove()
 
 
 def command_enabled(guild_id, command) -> bool:

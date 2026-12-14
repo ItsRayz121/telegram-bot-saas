@@ -19,6 +19,7 @@ from discord import app_commands
 
 import admin_alerts
 import assistant
+import command_cleanup
 import governor
 import leveling
 import mod_approvals
@@ -74,18 +75,6 @@ def _reports_enabled(guild_id: int) -> bool:
     try:
         snap = protection.load_snapshot(db, guild_id) or {}
         return (snap.get("reports") or {}).get("enabled", True) is not False
-    finally:
-        db.close()
-        SessionLocal.remove()
-
-
-def _cmd_perms(guild_id: int) -> dict:
-    """The per-command permission map (command_permissions.per_command):
-    {"warn": "admins_only"|"everyone", …}. Drives _cmd_allowed."""
-    db = SessionLocal()
-    try:
-        snap = protection.load_snapshot(db, guild_id) or {}
-        return (snap.get("command_permissions") or {}).get("per_command") or {}
     finally:
         db.close()
         SessionLocal.remove()
@@ -183,15 +172,15 @@ def _has(interaction: discord.Interaction, **perm_flags) -> bool:
 
 async def _cmd_allowed(interaction: discord.Interaction, cmd_key: str,
                        **perm_flags) -> bool:
-    """Whether the invoker may run this moderation command. When
-    command_permissions.per_command[cmd_key] is "everyone" the native-permission
-    gate is bypassed (parity with Telegizer's Command Permissions dropdowns);
-    otherwise the matching Discord permission is required (admins always pass)."""
+    """Whether the invoker may run this moderation command. "Who can run" is set per command in
+    the dashboard's command table (command_cleanup.command_access): "everyone" bypasses the
+    native-permission gate, "admins" (the default) needs the matching Discord permission
+    (administrators always pass). _check_target still stops anyone acting on a member whose
+    highest role is not below their own."""
     if interaction.guild is None:
         return False
-    perms = await asyncio.to_thread(_cmd_perms, interaction.guild.id)
-    # "everyone" is honoured only for the light commands; ban/kick always need the real permission.
-    if (perms.get(cmd_key) or "admins_only") == "everyone" and cmd_key in ("warn", "mute"):
+    access = await asyncio.to_thread(command_cleanup.command_access, interaction.guild.id, cmd_key)
+    if access == "everyone":
         return True
     return _has(interaction, **perm_flags)
 
@@ -325,7 +314,7 @@ def attach_mod_commands(client) -> None:  # noqa: C901  (a flat list of commands
     @tree.command(name="warnings", description="List a member's warnings.")
     @app_commands.default_permissions(moderate_members=True)
     async def warnings_cmd(interaction: discord.Interaction, member: discord.Member) -> None:
-        if interaction.guild is None or not _has(interaction, moderate_members=True):
+        if not await _cmd_allowed(interaction, "warnings", moderate_members=True):
             return await _deny(interaction, "You need the Timeout Members permission.")
         rows = await asyncio.to_thread(_warning_rows, interaction.guild.id, member.id, 10)
         if not rows:
@@ -342,7 +331,7 @@ def attach_mod_commands(client) -> None:  # noqa: C901  (a flat list of commands
     @tree.command(name="removewarning", description="Remove a member's most recent warning.")
     @app_commands.default_permissions(moderate_members=True)
     async def removewarning(interaction: discord.Interaction, member: discord.Member) -> None:
-        if interaction.guild is None or not _has(interaction, moderate_members=True):
+        if not await _cmd_allowed(interaction, "removewarning", moderate_members=True):
             return await _deny(interaction, "You need the Timeout Members permission.")
         ok = await asyncio.to_thread(
             _db_call, modrt.remove_latest_warning, interaction.guild.id, member.id
@@ -387,7 +376,7 @@ def attach_mod_commands(client) -> None:  # noqa: C901  (a flat list of commands
     @tree.command(name="unmute", description="Remove a member's timeout.")
     @app_commands.default_permissions(moderate_members=True)
     async def unmute(interaction: discord.Interaction, member: discord.Member) -> None:
-        if interaction.guild is None or not _has(interaction, moderate_members=True):
+        if not await _cmd_allowed(interaction, "unmute", moderate_members=True):
             return await _deny(interaction, "You need the Timeout Members permission.")
         ok = await governor.safe(member.timeout(None, reason=f"Guildizer ({interaction.user}): unmute"),
                                  what="unmute")
@@ -454,7 +443,7 @@ def attach_mod_commands(client) -> None:  # noqa: C901  (a flat list of commands
     @app_commands.default_permissions(ban_members=True)
     async def unban(interaction: discord.Interaction, user_id: str,
                     reason: str = "No reason given") -> None:
-        if interaction.guild is None or not _has(interaction, ban_members=True):
+        if not await _cmd_allowed(interaction, "unban", ban_members=True):
             return await _deny(interaction, "You need the Ban Members permission.")
         if not user_id.isdigit():
             return await _deny(interaction, "That doesn't look like a user ID (numbers only).")
@@ -478,7 +467,7 @@ def attach_mod_commands(client) -> None:  # noqa: C901  (a flat list of commands
     @app_commands.default_permissions(ban_members=True)
     async def tempban(interaction: discord.Interaction, member: discord.Member,
                       duration: str, reason: str = "No reason given") -> None:
-        if interaction.guild is None or not _has(interaction, ban_members=True):
+        if not await _cmd_allowed(interaction, "tempban", ban_members=True):
             return await _deny(interaction, "You need the Ban Members permission.")
         problem = await _check_target(interaction, member)
         if problem:
@@ -515,7 +504,7 @@ def attach_mod_commands(client) -> None:  # noqa: C901  (a flat list of commands
     async def purge(interaction: discord.Interaction,
                     count: app_commands.Range[int, 1, 100],
                     member: discord.Member | None = None) -> None:
-        if interaction.guild is None or not _has(interaction, manage_messages=True):
+        if not await _cmd_allowed(interaction, "purge", manage_messages=True):
             return await _deny(interaction, "You need the Manage Messages permission.")
         if not hasattr(interaction.channel, "purge"):
             return await _deny(interaction, "I can't purge this kind of channel.")
@@ -556,7 +545,7 @@ def attach_mod_commands(client) -> None:  # noqa: C901  (a flat list of commands
     @app_commands.default_permissions(moderate_members=True)
     async def auditlog(interaction: discord.Interaction,
                        limit: app_commands.Range[int, 1, 20] = 10) -> None:
-        if interaction.guild is None or not _has(interaction, moderate_members=True):
+        if not await _cmd_allowed(interaction, "auditlog", moderate_members=True):
             return await _deny(interaction, "You need the Timeout Members permission.")
         rows = await asyncio.to_thread(_recent_events, interaction.guild.id, limit)
         if not rows:

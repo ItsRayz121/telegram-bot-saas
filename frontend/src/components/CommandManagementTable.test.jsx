@@ -116,6 +116,26 @@ test('Discord mode: delete-command is disabled with an explanation, access is re
   expect(el.textContent.match(/2 channels/g)).toHaveLength(2);
 });
 
+test('Discord select mode: every row picks who can run it; opening a destructive command warns; note can be hidden', () => {
+  const changes = [];
+  const drows = [
+    { ...rows[0], command: '/ban', access: 'everyone' },
+    { ...rows[1], command: '/rank', scope: 'all_group', access: 'admins' },
+  ];
+  const { el } = render(
+    <CommandManagementTable
+      rows={drows} accessMode="select" dangerous={['/ban']} showNote={false}
+      limits={{ ...limits, can_delete_command: false, note: 'Discord cannot delete slash commands.' }}
+      onChange={(c, p) => changes.push([c, p])} onSave={() => {}}
+    />,
+  );
+  expect(el.textContent).not.toContain('Discord cannot delete slash commands.');
+  expect(q(el, 'Who can run /ban')).toBeTruthy();
+  expect(q(el, 'Who can run /rank')).toBeTruthy();
+  expect(el.textContent).toContain('Any member can run this');
+  expect(el.textContent.match(/Any member can run this/g)).toHaveLength(1);   // /rank is not dangerous
+});
+
 test('selected-topics rows reveal the topic picker and a warning shows failed cleanups', () => {
   const { el } = render(<CommandManagementTable rows={rows} limits={limits} failures={3} topics={[{ thread_id: 7, name: 'Chat' }]} onChange={() => {}} onSave={() => {}} />);
   expect(el.textContent).toContain('Chat');

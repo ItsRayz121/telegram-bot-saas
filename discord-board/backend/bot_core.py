@@ -460,6 +460,15 @@ class GuildizerTree(app_commands.CommandTree):
             if not await asyncio.to_thread(command_cleanup.command_enabled, interaction.guild_id, name):
                 await interaction.response.send_message("This command is turned off on this server.", ephemeral=True)
                 return False
+            # "Who can run" = admins on a normally-open command: only server admins (Administrator or
+            # Manage Server). Moderation commands check their own Discord permission in the command.
+            if name not in command_cleanup.ADMIN_DEFAULT and await asyncio.to_thread(
+                    command_cleanup.command_access, interaction.guild_id, name) == "admins":
+                perms = getattr(interaction.user, "guild_permissions", None)
+                if not (perms and (perms.administrator or perms.manage_guild)):
+                    await interaction.response.send_message("Only server admins can use this command here.",
+                                                            ephemeral=True)
+                    return False
         return True
 
 

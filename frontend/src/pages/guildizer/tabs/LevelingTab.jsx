@@ -376,8 +376,8 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
           guildId={guildId}
           only={GZ_LEVELING_COMMANDS}
           accessLabel={(row) => ((row.command === '/rank' || row.command === '/leaderboard') && (l2.command_channel_ids || []).length
-            ? `${l2.command_channel_ids.length} channel${l2.command_channel_ids.length > 1 ? 's' : ''}`
-            : 'Everyone')}
+            ? `In ${l2.command_channel_ids.length} channel${l2.command_channel_ids.length > 1 ? 's' : ''}`
+            : '')}
         />
       </Grid>
 

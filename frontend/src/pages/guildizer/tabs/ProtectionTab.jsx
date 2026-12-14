@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import {
   Box, Grid, Typography, Switch, FormControlLabel, TextField,
   MenuItem, Button, Chip, CircularProgress, Alert, Snackbar, List, ListItem,
@@ -242,6 +243,56 @@ function ProBadge() {
 // One shared component for every moderation-backed subtab. `section` selects
 // which cards render: automod | behavior | reports | verification | escalation.
 // All sections share the same GET/PUT /moderation config + save bar.
+// One line per protection event; tap it to read the details.
+function ActivityRow({ e }) {
+  const [open, setOpen] = useState(false);
+  const canOpen = !!e.detail;
+  return (
+    <Box sx={{ borderBottom: '1px solid', borderColor: 'divider', minWidth: 0, '&:last-of-type': { borderBottom: 0 } }}>
+      <Box
+        component={canOpen ? 'button' : 'div'} type={canOpen ? 'button' : undefined}
+        onClick={canOpen ? () => setOpen((o) => !o) : undefined} aria-expanded={canOpen ? open : undefined}
+        sx={{
+          all: 'unset', boxSizing: 'border-box', width: '100%', display: 'flex', alignItems: 'center', gap: 0.75,
+          py: 0.75, minWidth: 0, cursor: canOpen ? 'pointer' : 'default',
+          '&:focus-visible': { outline: 2, outlineStyle: 'solid', outlineColor: 'primary.main', borderRadius: 1 },
+        }}
+      >
+        <Box sx={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, bgcolor: CAT_COLOR[e.category] ? `${CAT_COLOR[e.category]}.main` : 'text.disabled' }}
+          title={CAT_LABEL[e.category] || e.category} />
+        <Typography variant="body2" noWrap sx={{ fontWeight: 600, flexShrink: 0, maxWidth: '45%' }}>{e.action}</Typography>
+        <Typography variant="body2" noWrap color="text.secondary" sx={{ flex: 1, minWidth: 0 }}>
+          {e.username ? `· ${e.username}` : ''}
+        </Typography>
+        <Typography variant="caption" color="text.disabled" title={new Date(e.created_at).toLocaleString()} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+          {relativeTime(e.created_at)}
+        </Typography>
+        {canOpen && (
+          <ExpandMoreRounded sx={{ fontSize: 18, color: 'text.disabled', flexShrink: 0, transition: 'transform .15s', transform: open ? 'rotate(180deg)' : 'none' }} />
+        )}
+      </Box>
+      {open && (
+        <Box sx={{ pb: 1, pl: 2 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            {CAT_LABEL[e.category] || e.category} · {new Date(e.created_at).toLocaleString()}
+          </Typography>
+          <Typography variant="caption" sx={{ display: 'block', wordBreak: 'break-word', mt: 0.25 }}>{e.detail}</Typography>
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+// A field with its explanation behind a "?" on the right, instead of helper text under it.
+function FieldTip({ title, tip, children, sx }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ...sx }}>
+      <Box sx={{ flex: 1, minWidth: 0 }}>{children}</Box>
+      <HelpTip title={title}>{tip}</HelpTip>
+    </Box>
+  );
+}
+
 export default function ProtectionTab({
   guildId, channels = [], roles = [], section = 'automod', onChannelCreated, recentModeration = null, onSeeAuditLog = null,
 }) {
@@ -471,7 +522,7 @@ export default function ProtectionTab({
       {section === 'automod' && (
         <>
           {/* 1 ── AutoMod / Core Rules ─────────────────────────────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.automod" title="AutoMod" sx={{ mb: 2 }}>
+          <GuildizerCollapsibleCard id="gz.moderation.automod" title="AutoMod" status={!!cfg.cf_enabled} sx={{ mb: 2 }}>
               <FormControlLabel
                 control={<Switch checked={!!cfg.cf_enabled} onChange={(e) => set({ cf_enabled: e.target.checked })} />}
                 label="Enable content filtering globally"
@@ -493,27 +544,30 @@ export default function ProtectionTab({
               {am.caps_lock?.enabled && (
                 <Grid container spacing={2} sx={{ mt: 0.5 }}>
                   <Grid item xs={6}>
-                    <TextField type="number" size="small" fullWidth label="Caps threshold (% of letters)"
-                      value={am.caps_lock?.threshold_percent ?? 80} inputProps={{ min: 10, max: 100 }}
-                      helperText="Act when at least this share of the letters are capitals."
-                      onChange={(e) => setAm('caps_lock', { threshold_percent: Math.max(10, Math.min(100, Number(e.target.value))) })} />
+                    <FieldTip tip="Act when at least this share of the letters are capitals." title="Caps threshold">
+                      <TextField type="number" size="small" fullWidth label="Caps threshold (%)"
+                        value={am.caps_lock?.threshold_percent ?? 80} inputProps={{ min: 10, max: 100 }}
+                        onChange={(e) => setAm('caps_lock', { threshold_percent: Math.max(10, Math.min(100, Number(e.target.value))) })} />
+                    </FieldTip>
                   </Grid>
                   <Grid item xs={6}>
-                    <TextField type="number" size="small" fullWidth label="Only messages longer than"
-                      value={am.caps_lock?.min_length ?? 15} inputProps={{ min: 1, max: 1000 }}
-                      helperText="Short messages like “OK!” are ignored."
-                      onChange={(e) => setAm('caps_lock', { min_length: Math.max(1, Number(e.target.value)) })} />
+                    <FieldTip tip="Shorter messages, like “OK!”, are ignored." title="Minimum length">
+                      <TextField type="number" size="small" fullWidth label="Min. length"
+                        value={am.caps_lock?.min_length ?? 15} inputProps={{ min: 1, max: 1000 }}
+                        onChange={(e) => setAm('caps_lock', { min_length: Math.max(1, Number(e.target.value)) })} />
+                    </FieldTip>
                   </Grid>
                 </Grid>
               )}
 
               <Grid container spacing={2} sx={{ mt: 0.5 }}>
                 <Grid item xs={12} sm={6}>
-                  <TextField select size="small" fullWidth label="Action on violation"
-                    value={cfg.cf_action} onChange={(e) => set({ cf_action: e.target.value })}
-                    helperText="CSAM always bans regardless of this setting.">
-                    {CF_ACTIONS.map((a) => <MenuItem key={a} value={a}>{a}</MenuItem>)}
-                  </TextField>
+                  <FieldTip title="Action on violation" tip="What happens when a message breaks a rule. Child sexual abuse material always means a ban, whatever you pick here.">
+                    <TextField select size="small" fullWidth label="Action on violation"
+                      value={cfg.cf_action} onChange={(e) => set({ cf_action: e.target.value })}>
+                      {CF_ACTIONS.map((a) => <MenuItem key={a} value={a}>{a}</MenuItem>)}
+                    </TextField>
+                  </FieldTip>
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <TextField type="number" size="small" fullWidth label="Max emojis per message"
@@ -521,16 +575,20 @@ export default function ProtectionTab({
                     onChange={(e) => setAm('excessive_emojis', { max_emojis: Number(e.target.value) })} />
                 </Grid>
               </Grid>
-              <TextField fullWidth multiline rows={2} label="Custom Blocked Words (comma separated)" sx={{ mt: 2 }}
-                placeholder="word1, word2, …" helperText="Leet/spacing aware."
-                value={wordsText} onChange={(e) => setWordsText(e.target.value)} />
+              <FieldTip sx={{ mt: 2 }} title="Custom blocked words" tip="Separate words with commas. Matching also catches look-alike spellings such as “fr3e” and spaced-out letters such as “f r e e”.">
+                <TextField fullWidth multiline rows={2} label="Blocked words"
+                  placeholder="word1, word2, …"
+                  value={wordsText} onChange={(e) => setWordsText(e.target.value)} />
+              </FieldTip>
               <BlockedWordPresets packs={DISCORD_PACKS} onAdd={(words) => {
                 const cur = wordsText.split(',').map((w) => w.trim()).filter(Boolean);
                 setWordsText(Array.from(new Set([...cur, ...words])).join(', '));
               }} />
-              <TextField fullWidth multiline rows={2} label="Whitelisted Domains (for external-link blocking)" sx={{ mt: 2 }}
-                placeholder="youtube.com, x.com" helperText="Comma-separated. Subdomains are allowed automatically."
-                value={wlText} onChange={(e) => setWlText(e.target.value)} />
+              <FieldTip sx={{ mt: 2 }} title="Allowed domains" tip="Links to these sites are never blocked by external-link blocking. Separate with commas; subdomains are allowed automatically.">
+                <TextField fullWidth multiline rows={2} label="Allowed domains"
+                  placeholder="youtube.com, x.com"
+                  value={wlText} onChange={(e) => setWlText(e.target.value)} />
+              </FieldTip>
 
               <Divider sx={{ my: 2 }} />
               <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
@@ -649,10 +707,11 @@ export default function ProtectionTab({
                       <FormControlLabel sx={{ mt: 1 }}
                         control={<Switch checked={am.slow_mode?.exclude_log_channels !== false} onChange={(e) => setAm('slow_mode', { exclude_log_channels: e.target.checked })} />}
                         label="Skip the private mod-log / alerts channels" />
-                      <TextField type="number" size="small" fullWidth sx={{ mt: 1 }} label="Exempt members at level ≥"
-                        value={am.slow_mode?.exempt_min_level ?? 0} inputProps={{ min: 0, max: 1000 }}
-                        helperText="0 = no level exemption. Admins always bypass."
-                        onChange={(e) => setAm('slow_mode', { exempt_min_level: Math.max(0, Number(e.target.value)) })} />
+                      <FieldTip sx={{ mt: 1 }} title="Exempt by level" tip="Members at or above this level are never paced. 0 turns this off. Admins are always exempt.">
+                        <TextField type="number" size="small" fullWidth label="Exempt members at level ≥"
+                          value={am.slow_mode?.exempt_min_level ?? 0} inputProps={{ min: 0, max: 1000 }}
+                          onChange={(e) => setAm('slow_mode', { exempt_min_level: Math.max(0, Number(e.target.value)) })} />
+                      </FieldTip>
                       <FormControl fullWidth size="small" sx={{ mt: 2 }}>
                         <InputLabel>Action on a too-fast message</InputLabel>
                         <Select label="Action on a too-fast message"
@@ -1034,11 +1093,11 @@ export default function ProtectionTab({
               )}
           </GuildizerCollapsibleCard>
 
-          {/* Command management is the last settings card (Telegizer order). Who may run
-              the moderation commands sits inside it instead of a card of its own. */}
+          {/* Command management is the last settings card (Telegizer order). Who may run each
+              command is chosen on its own row. */}
           <GuildizerCommandCard id="gz.moderation.command_management" guildId={guildId} only={GZ_MOD_COMMANDS}
             extra={(
-              <Box sx={{ mb: 2 }}>
+              <Box sx={{ mb: 1.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
                   <FormControlLabel sx={{ mr: 0 }}
                     control={<Switch checked={!!cfg.command_permissions?.delete_unauthorized} onChange={(e) => setCp({ delete_unauthorized: e.target.checked })} />}
@@ -1047,27 +1106,6 @@ export default function ProtectionTab({
                     When a member runs a moderation command they aren&apos;t allowed to use, the bot deletes their
                     message instead of replying in the channel. The attempt is still in the activity log.
                   </HelpTip>
-                </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', mt: 1.5, mb: 0.5 }}>
-                  <Typography variant="body2" color="text.secondary">Who can run</Typography>
-                  <HelpTip title="Who can run">
-                    Admins only (default) keeps the command for staff with the matching permission. Everyone lets any
-                    member run it. For destructive commands prefer Discord&apos;s own per-role permissions
-                    (Server Settings → Integrations → Guildizer), which also hide the command from members.
-                  </HelpTip>
-                </Box>
-                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
-                  {['/warn', '/mute', '/kick', '/ban'].map((cmd) => {
-                    const k = cmd.slice(1);
-                    const val = (cfg.command_permissions?.per_command || {})[k] || 'admins_only';
-                    return (
-                      <TextField key={cmd} select size="small" label={cmd} value={val} fullWidth
-                        onChange={(e) => setCp({ per_command: { ...(cfg.command_permissions?.per_command || {}), [k]: e.target.value } })}>
-                        <MenuItem value="admins_only">Admins only</MenuItem>
-                        {(k === 'warn' || k === 'mute') && <MenuItem value="everyone">Everyone</MenuItem>}
-                      </TextField>
-                    );
-                  })}
                 </Box>
               </Box>
             )} />
@@ -1091,24 +1129,7 @@ export default function ProtectionTab({
                 </Typography>
               ) : (
                 <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                  {events.map((e) => (
-                    <Box key={e.id} sx={{ py: 0.75, borderBottom: '1px solid', borderColor: 'divider', minWidth: 0 }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-                        <Chip size="small" label={CAT_LABEL[e.category] || e.category} color={CAT_COLOR[e.category] || 'default'} variant="outlined" sx={{ flexShrink: 0 }} />
-                        <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>
-                          {e.action}{e.username ? ` — ${e.username}` : ''}
-                        </Typography>
-                        <Typography variant="caption" color="text.disabled" title={new Date(e.created_at).toLocaleString()} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
-                          {relativeTime(e.created_at)}
-                        </Typography>
-                      </Box>
-                      {e.detail && (
-                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word', mt: 0.25 }}>
-                          {e.detail}
-                        </Typography>
-                      )}
-                    </Box>
-                  ))}
+                  {events.map((e) => <ActivityRow key={e.id} e={e} />)}
                 </Box>
               )}
               {/* Moderation the bot did lately (warnings, timeouts, deletes), in the same

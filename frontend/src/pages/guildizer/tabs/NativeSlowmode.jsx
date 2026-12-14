@@ -4,6 +4,7 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions, TextField, MenuItem, Autocomplete, Tooltip,
 } from '@mui/material';
 import { Add, Edit, Refresh, PowerSettingsNew } from '@mui/icons-material';
+import HelpTip from '../../../components/HelpTip';
 import guildizerApi from '../../../services/guildizerApi';
 
 // Discord-native cooldown presets (rate_limit_per_user, seconds). Any 0–21600 is valid;
@@ -80,7 +81,13 @@ export default function NativeSlowmode({ guildId, botPaced }) {
   return (
     <Box>
       <Stack direction="row" alignItems="center" justifyContent="space-between" mb={0.5}>
-        <Typography variant="subtitle2" fontWeight={600}>Channel Slow Mode · Discord native</Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+          <Typography variant="subtitle2" fontWeight={600} noWrap>Channel slow mode</Typography>
+          <HelpTip title="Channel slow mode">
+            Discord&apos;s own per-channel cooldown. It keeps working when Guildizer is offline. Pick several
+            channels to apply one cooldown in one go. Needs the Manage Channels permission.
+          </HelpTip>
+        </Box>
         <Stack direction="row" spacing={0.5}>
           <Tooltip describeChild title="Re-read from Discord"><span>
             <IconButton size="small" onClick={load} aria-label="Refresh from Discord"><Refresh fontSize="small" /></IconButton>
@@ -89,10 +96,7 @@ export default function NativeSlowmode({ guildId, botPaced }) {
             onClick={() => setDlg({ ids: [], seconds: 30 })}>Add channels</Button>
         </Stack>
       </Stack>
-      <Typography variant="body2" color="text.secondary" mb={1.5}>
-        Discord enforces the cooldown <b>per channel</b> and keeps working when Guildizer is offline.
-        Pick several channels to apply one cooldown in one go. Needs <b>Manage channels</b>.
-      </Typography>
+      <Box sx={{ mb: 1 }} />
 
       {loadErr && <Alert severity="warning" sx={{ mb: 1 }}>{loadErr}</Alert>}
       {msg && <Alert severity={msg.sev} sx={{ mb: 1 }} onClose={() => setMsg(null)}>{msg.text}</Alert>}

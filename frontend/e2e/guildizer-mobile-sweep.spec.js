@@ -49,6 +49,11 @@ async function extraStubs(page) {
   await page.route('**/api/guilds/101/team', (r) => json(r, { enabled: true, direct_enabled: true, your_role: 'owner', members: [], invites: [], invitations: [], direct_invites: [] }));
   await page.route('**/api/guilds/101/billing', (r) => json(r, { configured: false, is_pro: true, plan: 'enterprise', via_account: true, pricing: { pro: { name: 'Pro', price_usd: 9, period_days: 30, features: ['Smart moderation', 'More campaigns'] } } }));
   await page.route('**/api/guilds/101/billing/history', (r) => json(r, { history: [] }));
+  const crow = (command, access, extra = {}) => ({ command, module: 'Moderation', access, delete_command: false, delete_reply: true, seconds: 30, enabled: true, configured: false, ...extra });
+  await page.route('**/api/guilds/101/command-table', (r) => json(r, {
+    commands: [crow('/warn', 'admins'), crow('/ban', 'everyone'), crow('/kick', 'admins'), crow('/rank', 'everyone'), crow('/leaderboard', 'admins'), crow('/ask', 'everyone')],
+    limits: { min_seconds: 1, max_seconds: 86400, can_delete_command: false, note: 'Discord does not let a bot delete a member\'s slash command, only the bot\'s reply.' },
+    xp_command_channel_ids: [], delete_failures_24h: 0 }));
   const ev = (i, category, action, username, detail) => ({ id: i, category, action, username, user_id: String(i), detail, created_at: ago(i * 10) });
   await page.route('**/api/guilds/101/protection/events*', (r) => json(r, { total: 3, events: [
     ev(1, 'slow_mode', 'deleted', 'honyg143', 'Slow mode: 60s between messages (~43s left)'),
@@ -71,20 +76,28 @@ test.describe('Guildizer on a phone', () => {
       page.on('console', (m) => { if (m.type() === 'error' && /TypeError|ReferenceError|is not|Cannot read/.test(m.text())) errors.push(m.text().slice(0, 300)); });
       test.info().annotations.push({ type: 'errors', description: 'see console' });
       page.on('close', () => { if (errors.length) console.log(`PAGEERROR ${tab} › ${sub}: ${errors.join(' | ')}`); });
+      if (process.env.PW_CARDS) {
+        await page.addInitScript(() => localStorage.setItem('telegizer_cookie_consent', 'declined'));
+      }
       await page.goto(`/guildizer/servers/101?tab=${encodeURIComponent(tab)}&sub=${encodeURIComponent(sub)}`);
       await expect(page.getByText('BitgetWallet Pakistan').first().or(page.getByText('Something went wrong'))).toBeVisible({ timeout: 20000 });
       await page.waitForTimeout(500);
       const crashed = await page.getByText('Something went wrong').count();
       expect(crashed, `page crashed: ${errors.join(' | ')}`).toBe(0);
       await page.waitForTimeout(800);
-      // Open every collapsed card so hidden content is measured too.
-      for (let i = 0; i < 3; i += 1) {
-        const closed = page.locator('.MuiAccordionSummary-root[aria-expanded="false"]');
-        const n = await closed.count();
-        if (!n) break;
-        for (let j = 0; j < n; j += 1) await closed.nth(0).click({ force: true }).catch(() => {});
-        await page.waitForTimeout(300);
+      // Open every collapsed card so hidden content is measured too. One at a time, waiting for
+      // it to open: clicking "the first closed card" again before React re-renders closes it again.
+      for (let i = 0; i < 40; i += 1) {
+        const opened = await page.evaluate(() => {
+          const el = document.querySelector('main .MuiAccordionSummary-root[aria-expanded="false"]');
+          if (!el) return null;
+          el.click();
+          return true;
+        });
+        if (!opened) break;
+        await page.waitForTimeout(120);
       }
+      await page.waitForTimeout(300);
       const offenders = await page.evaluate(() => {
         const vw = document.documentElement.clientWidth;
         const out = [];
@@ -101,6 +114,17 @@ test.describe('Guildizer on a phone', () => {
         return out.slice(0, 8);
       });
       await page.screenshot({ path: path.join(OUT, `${tab}-${sub}.png`.replace(/[^a-z0-9.-]+/gi, '_')), fullPage: true });
+      // PW_CARDS=1 also saves the whole tab, one screen at a time (the page scrolls inside
+      // <main>, so the full-page shot above only shows the first screen).
+      if (process.env.PW_CARDS) {
+        const main = page.locator('main').first();
+        const [h, total] = await main.evaluate((m) => [m.clientHeight, m.scrollHeight]);
+        for (let k = 0, y = 0; y < total && k < 30; k += 1, y += h - 80) {
+          await main.evaluate((m, top) => { m.scrollTop = top; }, y);
+          await page.waitForTimeout(150);
+          await page.screenshot({ path: path.join(OUT, 'cards', `${tab}-${sub}-${String(k).padStart(2, '0')}.png`.replace(/[^a-z0-9.-]+/gi, '_')) });
+        }
+      }
       expect(offenders, offenders.join('\n')).toEqual([]);
     });
   }

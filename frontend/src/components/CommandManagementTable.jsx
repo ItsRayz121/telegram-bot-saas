@@ -5,6 +5,7 @@ import {
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { formatDuration } from './DurationPicker';
@@ -20,6 +21,9 @@ import { formatDuration } from './DurationPicker';
 //   limits      {min_seconds, max_seconds, can_delete_command, note}
 //   accessMode  "topics": Who = Everyone / Admins / Members (multi-select), Where = Everywhere / Selected topics (Telegram)
 //               "fixed":  read-only text from accessLabel(row) (Discord: channel limits live in Leveling)
+//               "select": Who = Everyone / Admins only, one choice per row (Discord); accessLabel(row) adds a note
+//   dangerous   commands that warn when opened to everyone (e.g. /ban)
+//   showNote    false = the page shows limits.note itself (e.g. as a "?" beside the card title)
 //   failures    jobs that failed in the last 24h (usually: bot is missing the delete right)
 const HEAD_CELL = { fontWeight: 600, fontSize: '0.6875rem', color: 'text.secondary', lineHeight: 1.2, py: 1, px: 0.75, verticalAlign: 'bottom' };
 
@@ -92,6 +96,34 @@ function RolesSelect({ row, onChange }) {
       <MenuItem value="admins"><Checkbox size="small" checked={roles.includes('admins')} /><ListItemText primary="Admins" /></MenuItem>
       <MenuItem value="members"><Checkbox size="small" checked={roles.includes('members')} /><ListItemText primary="Members" /></MenuItem>
     </Select>
+  );
+}
+
+// Discord: one choice per command. "Admins only" on a moderation command means members with that
+// command's own permission (Ban Members for /ban); on any other command, Administrator or Manage Server.
+function AccessSelect({ row, onChange, sx }) {
+  return (
+    <Select
+      size="small" value={row.access || 'everyone'} fullWidth sx={{ ...sxSelect, ...sx }}
+      onChange={(e) => onChange({ access: e.target.value })}
+      inputProps={{ 'aria-label': `Who can run ${row.command}` }}
+    >
+      <MenuItem value="everyone">Everyone</MenuItem>
+      <MenuItem value="admins">Admins only</MenuItem>
+    </Select>
+  );
+}
+
+function OpenWarning({ row, dangerous }) {
+  if (!dangerous?.includes(row.command) || row.access !== 'everyone') return null;
+  return (
+    <Stack direction="row" spacing={0.5} alignItems="flex-start" sx={{ mt: 0.5, color: 'warning.main' }}>
+      <WarningAmberRounded sx={{ fontSize: 15, mt: '1px', flexShrink: 0 }} />
+      <Typography variant="caption" sx={{ lineHeight: 1.35 }}>
+        Any member can run this. Discord still hides it until you allow it in Server Settings › Integrations ›
+        Guildizer. Nobody can use it on someone with an equal or higher role.
+      </Typography>
+    </Stack>
   );
 }
 
@@ -192,7 +224,7 @@ function TogglePill({ checked, disabled, onChange, label, ariaLabel }) {
 //   [Who can use it: Everyone      ▾] [Where ▾]
 //   Auto-delete after the bot replies
 //   (✓ Command)    (✓ Reply)           [10s  ▾]
-function CommandCard({ row, accessMode, accessLabel, topics, limits, canDeleteCommand, set }) {
+function CommandCard({ row, accessMode, accessLabel, dangerous, topics, limits, canDeleteCommand, set }) {
   const label = { fontSize: '0.72rem', color: 'text.secondary', mb: 0.25, display: 'block' };
   return (
     <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, opacity: row.enabled ? 1 : 0.7 }}>
@@ -222,6 +254,20 @@ function CommandCard({ row, accessMode, accessLabel, topics, limits, canDeleteCo
             <WhereSelect row={row} onChange={(patch) => set(row.command, patch)} />
           </Box>
         </Box>
+      ) : accessMode === 'select' ? (
+        <>
+          {/* Half and half: the label (and any channel note) left, the choice right. */}
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1, mt: 1, alignItems: 'center' }}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography sx={{ fontSize: '0.8rem', fontWeight: 500 }}>Who can run</Typography>
+              {accessLabel && accessLabel(row) && (
+                <Typography sx={{ fontSize: '0.72rem', color: 'text.secondary' }} noWrap>{accessLabel(row)}</Typography>
+              )}
+            </Box>
+            <AccessSelect row={row} onChange={(patch) => set(row.command, patch)} />
+          </Box>
+          <OpenWarning row={row} dangerous={dangerous} />
+        </>
       ) : (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           Who: {accessLabel ? accessLabel(row) : 'Everyone'}
@@ -253,7 +299,7 @@ function CommandCard({ row, accessMode, accessLabel, topics, limits, canDeleteCo
 }
 
 export default function CommandManagementTable({
-  rows, topics = [], limits = {}, accessMode = 'topics', accessLabel, failures = 0,
+  rows, topics = [], limits = {}, accessMode = 'topics', accessLabel, dangerous = [], showNote = true, failures = 0,
   onChange, onSave, onDiscard, saving = false, dirty = true, invalid = false, loading = false, error = false, onRetry,
 }) {
   const canDeleteCommand = limits.can_delete_command !== false;
@@ -284,7 +330,7 @@ export default function CommandManagementTable({
           right, then new cleanups will work.
         </Alert>
       )}
-      {!canDeleteCommand && limits.note && (
+      {showNote && !canDeleteCommand && limits.note && (
         <Stack direction="row" spacing={0.75} alignItems="flex-start" sx={{ mb: 1.25, color: 'text.secondary' }}>
           <InfoOutlined sx={{ fontSize: 16, mt: '2px', flexShrink: 0 }} />
           <Typography variant="caption">{limits.note}</Typography>
@@ -302,7 +348,7 @@ export default function CommandManagementTable({
         <Stack spacing={1}>
           {rows.map((row) => (
             <CommandCard
-              key={row.command} row={row} accessMode={accessMode} accessLabel={accessLabel} topics={topics}
+              key={row.command} row={row} accessMode={accessMode} accessLabel={accessLabel} dangerous={dangerous} topics={topics}
               limits={limits} canDeleteCommand={canDeleteCommand} set={set}
             />
           ))}
@@ -339,6 +385,14 @@ export default function CommandManagementTable({
                     <TableCell>
                       {accessMode === 'topics' ? (
                         <RolesSelect row={row} onChange={(patch) => set(row.command, patch)} />
+                      ) : accessMode === 'select' ? (
+                        <Box sx={{ maxWidth: 220 }}>
+                          <AccessSelect row={row} onChange={(patch) => set(row.command, patch)} />
+                          {accessLabel && accessLabel(row) && (
+                            <Typography sx={{ fontSize: '0.72rem', color: 'text.secondary', mt: 0.25 }}>{accessLabel(row)}</Typography>
+                          )}
+                          <OpenWarning row={row} dangerous={dangerous} />
+                        </Box>
                       ) : (
                         <Typography variant="body2" color="text.secondary">{accessLabel ? accessLabel(row) : 'Everyone'}</Typography>
                       )}
@@ -444,6 +498,8 @@ export function useCommandTable({ load, save, onSaved, onError }) {
   const clean = (r) => ({
     command: r.command, roles: r.roles || [], scope: r.scope, topic_ids: r.topic_ids || [], delete_command: !!r.delete_command,
     delete_reply: !!r.delete_reply, seconds: r.seconds, enabled: !!r.enabled,
+    // Discord rows carry "who can run"; Telegram rows don't, so nothing extra is sent there.
+    ...(r.access ? { access: r.access } : {}),
   });
   const change = (command, patch) => setState((s) => ({
     ...s, rows: s.rows.map((r) => (r.command === command ? { ...r, ...patch } : r)),
