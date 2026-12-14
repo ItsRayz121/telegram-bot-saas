@@ -440,7 +440,9 @@ def admin_set_status(cid):
         sess = _open_session(conv)
         if sess:
             sess.status = "closed"
-            sess.ended_at = conv.last_message_at or datetime.utcnow()
+            # When the team closed it. Stamping the last message's time made the
+            # closing line read as if the chat shut right after the user wrote.
+            sess.ended_at = datetime.utcnow()
             sess.close_reason = "admin"
         conv.status = "closed"
         conv.unread_admin = False

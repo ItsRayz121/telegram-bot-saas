@@ -127,7 +127,9 @@ export default function ChatWidget() {
 
   // Open the widget from anywhere (Support dropdown, deep links).
   useEffect(() => {
-    const handler = () => setOpen(true);
+    // A failed sign-in check earlier (expired session, since refreshed) must not
+    // leave the menu's "Live chat" doing nothing: asking for the chat retries.
+    const handler = () => { setEnabled(true); setOpen(true); };
     window.addEventListener('open-support-chat', handler);
     return () => window.removeEventListener('open-support-chat', handler);
   }, []);

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { isDiscordActivity } from '../utils/discordActivity';
 import {
   IconButton, Badge, Menu, Box, Typography, Button, MenuItem, Divider, Tooltip,
 } from '@mui/material';
@@ -151,9 +152,9 @@ export default function NotificationBell({
         ))}
         <Divider />
         <Box sx={{ p: 1, display: 'flex', gap: 1 }}>
-          {/* Live chat lives in the Telegizer app (ChatWidget). Offer it alongside
-              notifications; skip in Guildizer where no chat widget is mounted. */}
-          {typeof window !== 'undefined' && !window.location.pathname.startsWith('/guildizer') && (
+          {/* Live chat (ChatWidget) is mounted by AppLayout on every signed-in page,
+              Guildizer included. Only the Discord Activity has no widget. */}
+          {!isDiscordActivity() && (
             <Button
               size="small" variant="outlined" startIcon={<ChatBubbleOutline fontSize="small" />}
               onClick={() => { setAnchor(null); window.dispatchEvent(new Event('open-support-chat')); }}
