@@ -38,7 +38,7 @@ import {
   InviteLinksSubtab, GiveawaysSubtab, SuggestionsSubtab, BirthdaysSubtab, TicketsSubtab, StarboardSubtab, BoostsSubtab,
   EventsSubtab,
 } from './tabs/EngagementSubtabs';
-import { KnowledgeBaseSubtab } from './tabs/AiSubtabs';
+import { KnowledgeBaseSubtab, QuizzesSubtab } from './tabs/AiSubtabs';
 import LiveCounters, { LIVE_COUNTERS_HELP } from '../../components/guildizer/LiveCounters';
 import SelfRolesSubtab from './tabs/SelfRolesSubtab';
 import {
@@ -61,7 +61,7 @@ const AREAS = [
   { label: 'Members', icon: People, subs: ['Verification', 'Welcome', 'XP & Roles', 'Self-roles', 'Roles'] },
   // Raids are a campaign type and live in Campaigns (as on Telegizer), not in their own subtab.
   { label: 'Engagement', icon: ForumIcon, subs: ['Invite Links', 'Campaigns', 'Giveaways', 'Suggestions', 'Birthdays', 'Tickets', 'Starboard', 'Boosts', 'Events', 'Counters'] },
-  { label: 'AI & Integrations', icon: SmartToy, subs: ['Knowledge Base', 'Escalation'] },
+  { label: 'AI & Integrations', icon: SmartToy, subs: ['Knowledge Base', 'Quizzes', 'Escalation'] },
   // Telegizer Automation order is Scheduler · Auto Reply · Polls · Forwarding · Workflows · Webhooks · Social Alerts;
   // the Discord-only "Threads" subtab trails so the shared subtabs keep Telegizer's order/positions.
   { label: 'Automation', icon: Bolt, subs: ['Scheduler', 'Auto Reply', 'Polls', 'Forwarding', 'Workflows', 'Webhooks', 'Social Alerts', 'Threads'] },
@@ -87,6 +87,7 @@ const LEGACY_TABS = {
   Leveling: ['Members', 'XP & Roles'],
   Campaigns: ['Engagement', 'Campaigns'],
   Knowledge: ['AI & Integrations', 'Knowledge Base'],
+  Quizzes: ['AI & Integrations', 'Quizzes'],
 };
 
 export default function GuildizerServerDetail() {
@@ -499,6 +500,10 @@ function GuildizerServerDetailInner() {
 
             {/* AI & INTEGRATIONS */}
             {key === 'AI & Integrations/Knowledge Base' && <KnowledgeBaseSubtab guildId={guildId} />}
+            {key === 'AI & Integrations/Quizzes' && (
+              <QuizzesSubtab guildId={guildId} channels={channels}
+                onOpenKnowledge={() => setSearchParams({ tab: 'AI & Integrations', sub: 'Knowledge Base' })} />
+            )}
             {key === 'AI & Integrations/Escalation' && <ProtectionTab guildId={guildId} channels={channels} section="escalation" />}
 
             {/* AUTOMATION */}

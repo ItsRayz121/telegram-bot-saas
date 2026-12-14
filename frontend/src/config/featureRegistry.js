@@ -58,6 +58,7 @@ export const FEATURE_TABS = [
     icon: AutoAwesome,
     subTabs: [
       { label: 'Knowledge Base', officialOnly: false },
+      { label: 'Quizzes',        officialOnly: false },
       { label: 'Escalation',     officialOnly: false },
     ],
   },

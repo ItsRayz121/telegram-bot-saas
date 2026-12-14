@@ -35,6 +35,7 @@ import raid_auto
 import birthdays
 import counters
 import giveaways
+import quizzes
 import suggestions
 import temp_roles
 import social_alerts
@@ -2545,6 +2546,20 @@ class CoreMixin:
 
     @giveaway_loop.before_loop
     async def _before_giveaway_loop(self) -> None:
+        await self.wait_until_ready()
+
+    # --- quizzes: close, post, refresh answer counts, automatic quizzes (quizzes.py) ----
+    @tasks.loop(seconds=30)
+    async def quiz_loop(self) -> None:
+        try:
+            stats = await asyncio.to_thread(quizzes.run_due)
+            if any(stats.values()):
+                log.info("quizzes: %s", stats)
+        except Exception as exc:  # noqa: BLE001
+            log.error("quiz loop failed: %s", exc)
+
+    @quiz_loop.before_loop
+    async def _before_quiz_loop(self) -> None:
         await self.wait_until_ready()
 
     # --- temporary roles, birthdays, live counters -------------------------------------

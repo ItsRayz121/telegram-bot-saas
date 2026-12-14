@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, sharedBans, spamList, banAppeals, socialAlerts, giveaways, suggestions, birthdays, digest as digestApi, insights } from '../services/api';
+import { settings, sharedBans, spamList, banAppeals, socialAlerts, giveaways, quizzes, suggestions, birthdays, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -71,6 +71,7 @@ import EditedMessages from '../components/EditedMessages';
 import BanAppeals from '../components/BanAppeals';
 import SocialAlerts from '../components/SocialAlerts';
 import Giveaways from '../components/Giveaways';
+import Quizzes from '../components/quizzes/Quizzes';
 import Suggestions from '../components/Suggestions';
 import Birthdays from '../components/Birthdays';
 import CustomBotPageNotice from '../components/CustomBotPageNotice';
@@ -791,6 +792,7 @@ function GroupSettingsInner() {
   const suggestionsSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Suggestions');
   const birthdaysSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Birthdays');
   const escalationSubTabIdx   = getSubTabIndex(CATEGORIES, 'ai', 'Escalation');
+  const quizzesSubTabIdx      = getSubTabIndex(CATEGORIES, 'ai', 'Quizzes');
   const importExportSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'Import & Export');
   const teamAccessSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'Team Access');
   const generalSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'General');
@@ -967,6 +969,7 @@ function GroupSettingsInner() {
   const appealsApi = useMemo(() => banAppeals(botId, groupId), [botId, groupId]);
   const socialAlertsApi = useMemo(() => socialAlerts(botId, groupId), [botId, groupId]);
   const giveawaysApi = useMemo(() => giveaways(botId, groupId), [botId, groupId]);
+  const quizzesApi = useMemo(() => quizzes(botId, groupId), [botId, groupId]);
   const suggestionsApi = useMemo(() => suggestions(botId, groupId), [botId, groupId]);
   const birthdaysApi = useMemo(() => birthdays(botId, groupId), [botId, groupId]);
   // Where the bot posts an alert, giveaway, suggestion or birthday: this group, or one of its topics.
@@ -2816,6 +2819,20 @@ function GroupSettingsInner() {
               only={AI_COMMANDS}
             />
           </>
+        )}
+
+        {/* AI › Quizzes */}
+        {cat === 'ai' && subTab === quizzesSubTabIdx && quizzesSubTabIdx >= 0 && (
+          <Quizzes api={quizzesApi} place="group" Card={CollapsibleCard} billingUrl="/billing"
+            onOpenKnowledge={() => goTab('ai', getSubTabIndex(CATEGORIES, 'ai', 'Knowledge Base'))}
+            target={{
+              fromConfig: (c) => ({ topic_id: c.topic_id || null }),
+              ready: () => true,
+              text: (r) => (r.topic_id ? `Topic ${r.topic_id}` : ''),
+              fields: (form, set) => (
+                <ForumTopicSelector botId={botId} groupId={groupId} value={form.topic_id || null} onChange={(id) => set({ topic_id: id })} label="Post in" />
+              ),
+            }} />
         )}
 
         {/* AI › Escalation — global settings for all AI + Automation triggers */}

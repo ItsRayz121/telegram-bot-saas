@@ -411,6 +411,13 @@ def post_message(channel_id: int, token: str | None, content: str, components: l
     return resp.json()
 
 
+def delete_message(channel_id: int, message_id: int, token: str | None) -> None:
+    resp = requests.delete(f"{API_BASE}/channels/{channel_id}/messages/{message_id}", headers=_bot_headers(token),
+                           timeout=_TIMEOUT)
+    if resp.status_code != 404:
+        resp.raise_for_status()
+
+
 def edit_message(channel_id: int, message_id: int, token: str | None, body: dict) -> None:
     resp = requests.patch(f"{API_BASE}/channels/{channel_id}/messages/{message_id}", headers=_bot_headers(token),
                           json={"allowed_mentions": {"parse": []}, **body}, timeout=_TIMEOUT)

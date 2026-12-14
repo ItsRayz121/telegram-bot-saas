@@ -900,7 +900,7 @@ class KnowledgeBaseSystem:
         else:
             return await self._generate_openai_compatible(key_config, system_prompt, user_prompt, provider)
 
-    async def _generate_openai_compatible(self, key_config, system_prompt, user_prompt, provider):
+    async def _generate_openai_compatible(self, key_config, system_prompt, user_prompt, provider, max_tokens=400):
         from ..config import Config
         api_key = key_config["api_key"] if key_config else self._platform_secret("OPENAI_API_KEY")
         base_url = None
@@ -919,14 +919,14 @@ class KnowledgeBaseSystem:
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                max_tokens=400,
+                max_tokens=max_tokens,
             )
             return resp.choices[0].message.content.strip()
         except Exception as e:
             logger.error(f"OpenAI-compatible generation error: {e}")
             return None
 
-    async def _generate_anthropic(self, key_config, system_prompt, user_prompt):
+    async def _generate_anthropic(self, key_config, system_prompt, user_prompt, max_tokens=400):
         import requests as req
         model = key_config.get("model_name") or PROVIDER_DEFAULT_MODELS["anthropic"]
         base_url = key_config.get("base_url") or "https://api.anthropic.com"
@@ -938,7 +938,7 @@ class KnowledgeBaseSystem:
         }
         payload = {
             "model": model,
-            "max_tokens": 400,
+            "max_tokens": max_tokens,
             "system": system_prompt,
             "messages": [{"role": "user", "content": user_prompt}],
         }
@@ -951,14 +951,14 @@ class KnowledgeBaseSystem:
             logger.error(f"Anthropic generation error: {e}")
         return None
 
-    async def _generate_gemini(self, key_config, system_prompt, user_prompt):
+    async def _generate_gemini(self, key_config, system_prompt, user_prompt, max_tokens=400):
         import requests as req
         model = key_config.get("model_name") or PROVIDER_DEFAULT_MODELS["gemini"]
         api_key = key_config["api_key"]
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
         payload = {
             "contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]}],
-            "generationConfig": {"maxOutputTokens": 400},
+            "generationConfig": {"maxOutputTokens": max_tokens},
         }
         try:
             resp = req.post(url, json=payload, timeout=30)

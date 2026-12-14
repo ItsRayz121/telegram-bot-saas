@@ -81,6 +81,8 @@ _TABLES = [
     ("ban_appeals", "created_at", AUDIT_DAYS),
     ("giveaways", "created_at", AUDIT_DAYS),            # a giveaway runs for 60 days at most
     ("giveaway_entries", "created_at", DEFAULT_DAYS),
+    ("quiz_answers", "created_at", DEFAULT_DAYS),       # feeds a 30-day leaderboard
+    ("quiz_rounds", "created_at", AUDIT_DAYS),          # scheduled 60 days ahead at most, open a day at most
     ("suggestions", "created_at", AUDIT_DAYS),
     ("suggestion_votes", "created_at", AUDIT_DAYS),
     ("temp_roles", "ends_at", AUDIT_DAYS),             # by end date: a running one is never deleted

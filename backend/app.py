@@ -316,6 +316,8 @@ def create_app():
     from .routes.spam_list import spam_list_bp
     app.register_blueprint(spam_list_bp)
     app.register_blueprint(join_requests_bp)
+    from .routes.quizzes import quizzes_bp
+    app.register_blueprint(quizzes_bp)
     app.register_blueprint(billing_bp)
     app.register_blueprint(analytics_bp)
     app.register_blueprint(admin_bp)
@@ -3275,6 +3277,8 @@ def _scheduler_loop(app):
             _run_task_with_timeout(_run_join_requests, timeout=55, label="_run_join_requests", flask_app=app)
             # Draw giveaways that have ended, refresh entry counts (giveaways.py).
             _run_task_with_timeout(_run_giveaways, timeout=55, label="_run_giveaways", flask_app=app)
+            # Post, close and run automatic quizzes (quizzes.py).
+            _run_task_with_timeout(_run_quizzes, timeout=55, label="_run_quizzes", flask_app=app)
             if _job_due(app, "birthdays", 600):
                 _run_task_with_timeout(_run_birthdays, timeout=55, label="_run_birthdays", flask_app=app)
             # New videos, articles, posts and streams people follow (social_alerts.py).
@@ -3685,6 +3689,13 @@ def _run_giveaways():
     stats = giveaways.run_due()
     if any(stats.values()):
         _scheduler_log.info("[SCHEDULER] giveaways: %s", stats)
+
+
+def _run_quizzes():
+    from . import quizzes
+    stats = quizzes.run_due()
+    if any(stats.values()):
+        _scheduler_log.info("[SCHEDULER] quizzes: %s", stats)
 
 
 def _run_birthdays():

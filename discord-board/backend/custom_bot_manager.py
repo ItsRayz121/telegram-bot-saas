@@ -21,6 +21,7 @@ from discord import app_commands
 
 import appeals
 import giveaways
+import quizzes
 import suggestions
 import bot_core
 import bot_policy
@@ -64,7 +65,7 @@ class CustomBotClient(bot_core.CoreMixin, discord.Client):
         self.add_dynamic_items(verification.VerifyButton,
                                bot_policy.TrustBotButton, bot_policy.KickBotButton)
         self.add_dynamic_items(self_roles.SelfRoleButton, appeals.AppealButton, giveaways.GiveawayButton,
-                               suggestions.VoteButton)
+                               suggestions.VoteButton, quizzes.QuizButton)
         self.add_dynamic_items(tickets.TicketOpenButton, tickets.TicketClaimButton, tickets.TicketCloseButton)
         self.resync_commands.start()
         self.command_cleanup_loop.start()

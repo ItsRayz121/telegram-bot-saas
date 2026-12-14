@@ -1191,6 +1191,111 @@ class GiveawayEntry(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class QuizConfig(Base):
+    """One server's quiz settings and its automatic schedule (quizzes.py)."""
+
+    __tablename__ = "quiz_configs"
+
+    guild_id = Column(BigInteger, primary_key=True)
+    auto = Column(Boolean, default=False, nullable=False)        # post on a schedule
+    every_hours = Column(Integer, default=24, nullable=False)
+    open_minutes = Column(Integer, default=10, nullable=False)
+    xp_first = Column(Integer, default=20, nullable=False)
+    xp_correct = Column(Integer, default=5, nullable=False)
+    channel_id = Column(BigInteger)
+    ai_fill = Column(Boolean, default=False, nullable=False)     # AI tops up the bank when it runs low
+    review = Column(Boolean, default=True, nullable=False)       # AI questions wait for approval
+    use_files = Column(Boolean, default=True, nullable=False)
+    use_sources = Column(Boolean, default=True, nullable=False)
+    use_replies = Column(Boolean, default=True, nullable=False)
+    next_at = Column(DateTime, index=True)                       # next automatic quiz
+    ai_day = Column(String(10))                                  # UTC date of the counter below
+    ai_batches = Column(Integer, default=0, nullable=False)
+    failures = Column(Integer, default=0, nullable=False)
+    last_error = Column(String(300))
+
+
+class QuizQuestion(Base):
+    """A question in a server's bank. pending = waiting for approval, ready = can be asked."""
+
+    __tablename__ = "quiz_questions"
+    __table_args__ = (Index("idx_quiz_questions_guild", "guild_id", "status"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False)
+    question = Column(String(300), nullable=False)
+    options = Column(JSON, nullable=False)                       # 2 to 4 strings
+    correct = Column(Integer, nullable=False)                    # index into options
+    explanation = Column(String(300))
+    origin = Column(String(10), default="manual", nullable=False)  # manual | ai
+    source = Column(String(160))                                 # where AI found it
+    status = Column(String(10), default="ready", nullable=False)   # pending | ready
+    times_asked = Column(Integer, default=0, nullable=False)
+    created_by = Column(BigInteger)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "question": self.question, "options": list(self.options or []),
+                "correct": self.correct, "explanation": self.explanation or "", "origin": self.origin,
+                "source": self.source or "", "status": self.status, "times_asked": self.times_asked or 0}
+
+
+class QuizRound(Base):
+    """One question posted to a channel. The question is copied, so editing the bank never changes a round."""
+
+    __tablename__ = "quiz_rounds"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    question_id = Column(Integer)
+    question = Column(String(300), nullable=False)
+    options = Column(JSON, nullable=False)
+    correct = Column(Integer, nullable=False)
+    explanation = Column(String(300))
+    channel_id = Column(BigInteger, nullable=False)
+    message_id = Column(BigInteger)
+    status = Column(String(12), default="scheduled", nullable=False)  # scheduled | live | ended | cancelled
+    automatic = Column(Boolean, default=False, nullable=False)
+    post_at = Column(DateTime, nullable=False, index=True)
+    open_minutes = Column(Integer, default=10, nullable=False)
+    ends_at = Column(DateTime, index=True)
+    xp_first = Column(Integer, default=0, nullable=False)
+    xp_correct = Column(Integer, default=0, nullable=False)
+    first_user_id = Column(BigInteger)                           # the first correct answer
+    first_name = Column(String(120))
+    correct_count = Column(Integer, default=0, nullable=False)
+    answer_count = Column(Integer, default=0, nullable=False)
+    shown_answers = Column(Integer, default=0, nullable=False)
+    tries = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self) -> dict:
+        def iso(ts):
+            return ts.isoformat() + "Z" if ts else None
+        return {"id": self.id, "question": self.question, "options": list(self.options or []), "correct": self.correct,
+                "explanation": self.explanation or "", "channel_id": str(self.channel_id), "status": self.status,
+                "automatic": bool(self.automatic), "post_at": iso(self.post_at), "ends_at": iso(self.ends_at),
+                "open_minutes": self.open_minutes,
+                "first": {"id": str(self.first_user_id), "name": self.first_name or "Member"} if self.first_user_id else None,
+                "xp_first": self.xp_first, "xp_correct": self.xp_correct,
+                "correct_count": self.correct_count or 0, "answer_count": self.answer_count or 0}
+
+
+class QuizAnswer(Base):
+    __tablename__ = "quiz_answers"
+    __table_args__ = (UniqueConstraint("round_id", "user_id", name="uq_quiz_answer"),
+                      Index("idx_quiz_answers_guild", "guild_id", "created_at"))
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    round_id = Column(Integer, nullable=False, index=True)
+    guild_id = Column(BigInteger, nullable=False)
+    user_id = Column(BigInteger, nullable=False)
+    name = Column(String(120))
+    choice = Column(Integer, nullable=False)
+    is_correct = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class Suggestion(Base):
     """A member's idea from /suggest, posted with vote buttons (suggestions.py)."""
 

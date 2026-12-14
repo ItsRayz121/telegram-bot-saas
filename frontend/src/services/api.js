@@ -292,6 +292,21 @@ export const giveaways = (botId, groupId) => {
   return { list: () => api.get(url), create: (body) => api.post(url, body), act: (id, action, body) => api.post(`${url}/${id}/${action}`, body) };
 };
 
+export const quizzes = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/quizzes`;
+  return {
+    get: () => api.get(url),
+    saveConfig: (body) => api.put(`${url}/config`, body),
+    addQuestion: (body) => api.post(`${url}/questions`, body),
+    editQuestion: (id, body) => api.put(`${url}/questions/${id}`, body),
+    deleteQuestion: (id) => api.delete(`${url}/questions/${id}`),
+    approveAll: () => api.post(`${url}/questions/approve-all`),
+    generate: (body) => api.post(`${url}/generate`, body),
+    startRound: (body) => api.post(`${url}/rounds`, body),
+    act: (id, action) => api.post(`${url}/rounds/${id}/${action}`),
+  };
+};
+
 export const suggestions = (botId, groupId) => {
   const url = `${groupBase(botId, groupId)}/suggestions`;
   return { get: () => api.get(url), save: (body) => api.put(url, body), decide: (id, body) => api.post(`${url}/${id}`, body) };

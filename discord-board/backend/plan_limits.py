@@ -21,6 +21,9 @@ LIMITS = {
         "campaign_fields": 3,
         "social_alerts": 1,
         "giveaways": 1,
+        "quiz_questions": 50,
+        "quiz_queued": 3,         # scheduled + running quizzes at once
+        "quiz_ai_batches": 3,     # AI question batches per server per UTC day
     },
     "pro": {
         "active_campaigns": 10,
@@ -34,6 +37,9 @@ LIMITS = {
         "campaign_fields": 4,
         "social_alerts": 10,
         "giveaways": 10,
+        "quiz_questions": 500,
+        "quiz_queued": 20,
+        "quiz_ai_batches": 20,
     },
 }
 

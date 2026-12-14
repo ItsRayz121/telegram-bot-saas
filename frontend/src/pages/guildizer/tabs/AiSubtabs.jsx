@@ -5,7 +5,7 @@
  * Knowledge Base = the existing KB document manager plus the AI reply-behaviour
  * settings (kb_replies section on the moderation config).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Grid, Box, Typography, TextField, MenuItem, Button, Switch, Chip,
   FormControlLabel, Alert, Snackbar, Card, CardActionArea, Slider,
@@ -15,6 +15,7 @@ import HelpTip from '../../../components/HelpTip';
 import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import KnowledgeTab from './KnowledgeTab';
+import Quizzes from '../../../components/quizzes/Quizzes';
 
 export function KnowledgeBaseSubtab({ guildId }) {
   return (
@@ -470,5 +471,45 @@ function AutoRepliesAsKnowledgeCard({ guildId }) {
         </Box>
       )}
     </GuildizerCollapsibleCard>
+  );
+}
+
+
+const TEXT_CHANNELS = new Set([0, 5]);
+
+/** Quizzes: question bank, AI questions, automatic quizzes and top players (shared with Telegizer). */
+export function QuizzesSubtab({ guildId, channels = [], onOpenKnowledge }) {
+  const api = useMemo(() => {
+    const url = `/api/guilds/${guildId}/quizzes`;
+    return {
+      get: () => guildizerApi.get(url),
+      saveConfig: (body) => guildizerApi.put(`${url}/config`, body),
+      addQuestion: (body) => guildizerApi.post(`${url}/questions`, body),
+      editQuestion: (id, body) => guildizerApi.put(`${url}/questions/${id}`, body),
+      deleteQuestion: (id) => guildizerApi.delete(`${url}/questions/${id}`),
+      approveAll: () => guildizerApi.post(`${url}/questions/approve-all`),
+      generate: (body) => guildizerApi.post(`${url}/generate`, body),
+      startRound: (body) => guildizerApi.post(`${url}/rounds`, body),
+      act: (id, action) => guildizerApi.post(`${url}/rounds/${id}/${action}`),
+    };
+  }, [guildId]);
+  const list = channels.filter((c) => TEXT_CHANNELS.has(c.type));
+  const target = {
+    fromConfig: (c) => ({ channel_id: c.channel_id || '' }),
+    ready: (form, forSettings) => (forSettings ? !form.auto || !!form.channel_id : !!form.channel_id),
+    text: (r) => `#${channels.find((c) => String(c.id) === String(r.channel_id))?.name || 'deleted channel'}`,
+    fields: (form, set) => {
+      const known = list.some((c) => String(c.id) === String(form.channel_id));
+      return (
+        <TextField select label="Post in" value={known ? form.channel_id : ''} onChange={(e) => set({ channel_id: e.target.value })}
+          error={!!form.channel_id && !known} helperText={form.channel_id && !known ? 'That channel doesn’t exist any more. Choose another.' : ''}>
+          {list.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
+        </TextField>
+      );
+    },
+  };
+  return (
+    <Quizzes api={api} place="server" Card={GuildizerCollapsibleCard} target={target} onOpenKnowledge={onOpenKnowledge}
+      billingUrl={`/guildizer/servers/${guildId}?tab=Settings&sub=Billing`} />
   );
 }

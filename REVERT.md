@@ -58,6 +58,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `SHARED_BANS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Bans stay in their own group; joins aren't checked against the shared list. People already banned stay banned. |
 | `SPAM_LIST_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** The Telegizer-wide spam list stops: no spam bans are recorded, joins aren't checked, nothing is banned or flagged. People it already banned stay banned. `SPAM_LIST_MIN_OWNERS` (default 3) sets how many separate owners make someone "suspected". |
 | `JOIN_REQUESTS_ENABLED` | `0` | **Telegizer.** The bot stops answering join requests; they wait for an admin in Telegram. |
+| `QUIZZES_ENABLED` / `QUIZ_AI_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** `QUIZZES_ENABLED=0` stops quizzes: nothing is posted, answer buttons say "paused", no XP is given; rounds that end meanwhile close when it's back on. `QUIZ_AI_ENABLED=0` stops only the AI writing questions. |
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
 | `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
 | `SOCIAL_ALERTS_ENABLED` | `0` | **Guildizer + Telegizer.** Social alerts stop checking and posting. Alerts are kept. |
@@ -5376,6 +5377,39 @@ A revert brings back the 10bdaba behaviour (that row's Unlink removes all linked
 
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_telegram_sign_in_unlink.py`: other accounts stay and the oldest becomes primary; the last one unlinks fully; never removes the only way to sign in.
+
+## `<sha>` — Quizzes on Telegram and Discord (AI & Integrations → Quizzes)
+**Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (new answer-button handler on every bot), plan limits (new), XP
+
+### What changed
+- New quiz system on both platforms: a question bank (written by admins, or by AI from the group's knowledge base, sources and auto replies), review queue, rounds posted now / later / on a schedule, answer buttons, XP when a round closes, 30-day top players.
+- New tables (created automatically): Telegram `quiz_configs`, `quiz_questions`, `quiz_rounds`, `quiz_answers`; Discord the same four. Nothing existing changes shape.
+- Bots get one more button handler (`qz:` on Telegram, `gz:qz:` on Discord). The Telegram scheduler and the Discord bot loop run `quizzes.run_due()` (about once a minute / every 30 s; at most 20 rounds and 5 automatic quizzes per run).
+- Telegram's knowledge-base AI helpers take an optional `max_tokens` (default unchanged, 400).
+- Limits: bank 50 / 500 / 1000 questions, 3 / 20 / 50 planned-or-running quizzes, 3 / 20 / 50 AI batches a day (free / pro / enterprise). Telegram free plan needs its own AI key for AI questions.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The Quizzes sub-tab, buttons and loop disappear; nothing else changes.
+- ⚠️ XP already given for quizzes stays on members' totals (and their levels).
+- ⚠️ Quiz messages already posted stay in the groups; their buttons stop answering.
+- ⚠️ The four new tables stay (empty of new rows); drop them by hand only if you want them gone.
+- ⚠️ AI batches already used were already billed to the owner's key or counted against platform quota.
+
+### Kill switch
+`QUIZZES_ENABLED=0` (everything) or `QUIZ_AI_ENABLED=0` (AI writing only), per service.
+
+### Safety properties (verified, not assumed)
+- XP is paid once: the round is closed by a conditional update (`live → ended`) before any XP is given; closing twice returns 409 (tests on both platforms, official and custom bots).
+- One answer per person (unique index + check); the "first correct" is set by a conditional update, so two fast answers can't both be first.
+- A question that fails the checks (fewer than 2 answers, duplicates, no marked answer, "all of the above") is never saved, whether typed or from AI.
+- A failed scheduled post is retried twice, then cancelled and the owner told once; automatic quizzes stop after 5 failures in a row and tell the owner once (retry cap policy).
+- AI calls are capped per group per day and counted before the call, so a failing provider can't be retried without limit.
 
 ## Template — copy this for the next change
 

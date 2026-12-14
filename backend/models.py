@@ -3452,6 +3452,121 @@ class GiveawayEntry(db.Model):
     __table_args__ = (db.UniqueConstraint("giveaway_id", "user_id", name="uq_giveaway_entry"),)
 
 
+class QuizConfig(db.Model):
+    """One group's quiz settings and its automatic schedule (quizzes.py)."""
+    __tablename__ = "quiz_configs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)           # "official" | "bot:<id>"
+    owner_user_id = db.Column(db.Integer, nullable=True, index=True)
+    auto = db.Column(db.Boolean, default=False, nullable=False)  # post on a schedule
+    every_hours = db.Column(db.Integer, default=24, nullable=False)
+    open_minutes = db.Column(db.Integer, default=10, nullable=False)
+    xp_first = db.Column(db.Integer, default=20, nullable=False)
+    xp_correct = db.Column(db.Integer, default=5, nullable=False)
+    topic_id = db.Column(db.BigInteger, nullable=True)
+    ai_fill = db.Column(db.Boolean, default=False, nullable=False)   # AI tops up the bank when it runs low
+    review = db.Column(db.Boolean, default=True, nullable=False)     # AI questions wait for approval
+    use_files = db.Column(db.Boolean, default=True, nullable=False)
+    use_sources = db.Column(db.Boolean, default=True, nullable=False)
+    use_replies = db.Column(db.Boolean, default=True, nullable=False)
+    next_at = db.Column(db.DateTime, nullable=True, index=True)  # next automatic quiz
+    ai_day = db.Column(db.String(10), nullable=True)             # UTC date of the counter below
+    ai_batches = db.Column(db.Integer, default=0, nullable=False)
+    failures = db.Column(db.Integer, default=0, nullable=False)
+    last_error = db.Column(db.String(300), nullable=True)
+
+    __table_args__ = (db.UniqueConstraint("chat_id", "bot_key", name="uq_quiz_config"),)
+
+
+class QuizQuestion(db.Model):
+    """A question in a group's bank. pending = waiting for approval, ready = can be asked."""
+    __tablename__ = "quiz_questions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    question = db.Column(db.String(300), nullable=False)
+    options = db.Column(db.JSON, nullable=False)                 # 2 to 4 strings
+    correct = db.Column(db.Integer, nullable=False)              # index into options
+    explanation = db.Column(db.String(300), nullable=True)
+    origin = db.Column(db.String(10), default="manual", nullable=False)   # manual | ai
+    source = db.Column(db.String(160), nullable=True)            # where AI found it
+    status = db.Column(db.String(10), default="ready", nullable=False)    # pending | ready
+    times_asked = db.Column(db.Integer, default=0, nullable=False)
+    created_by = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.Index("idx_quiz_questions_chat_bot", "chat_id", "bot_key", "status"),)
+
+    def to_dict(self):
+        return {"id": self.id, "question": self.question, "options": list(self.options or []),
+                "correct": self.correct, "explanation": self.explanation or "", "origin": self.origin,
+                "source": self.source or "", "status": self.status, "times_asked": self.times_asked or 0}
+
+
+class QuizRound(db.Model):
+    """One question posted to the group. The question is copied, so editing the bank never changes a round."""
+    __tablename__ = "quiz_rounds"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    owner_user_id = db.Column(db.Integer, nullable=True, index=True)
+    question_id = db.Column(db.Integer, nullable=True)
+    question = db.Column(db.String(300), nullable=False)
+    options = db.Column(db.JSON, nullable=False)
+    correct = db.Column(db.Integer, nullable=False)
+    explanation = db.Column(db.String(300), nullable=True)
+    topic_id = db.Column(db.BigInteger, nullable=True)
+    message_id = db.Column(db.BigInteger, nullable=True)
+    status = db.Column(db.String(12), default="scheduled", nullable=False)  # scheduled | live | ended | cancelled
+    automatic = db.Column(db.Boolean, default=False, nullable=False)
+    post_at = db.Column(db.DateTime, nullable=False, index=True)
+    open_minutes = db.Column(db.Integer, default=10, nullable=False)
+    ends_at = db.Column(db.DateTime, nullable=True, index=True)
+    xp_first = db.Column(db.Integer, default=0, nullable=False)
+    xp_correct = db.Column(db.Integer, default=0, nullable=False)
+    first_user_id = db.Column(db.BigInteger, nullable=True)      # the first correct answer
+    first_name = db.Column(db.String(120), nullable=True)
+    correct_count = db.Column(db.Integer, default=0, nullable=False)
+    answer_count = db.Column(db.Integer, default=0, nullable=False)
+    shown_answers = db.Column(db.Integer, default=0, nullable=False)
+    tries = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.Index("idx_quiz_rounds_chat_bot", "chat_id", "bot_key"),)
+
+    def to_dict(self):
+        def iso(t):
+            return t.isoformat() + "Z" if t else None
+        return {"id": self.id, "question": self.question, "options": list(self.options or []), "correct": self.correct,
+                "explanation": self.explanation or "", "topic_id": self.topic_id, "status": self.status,
+                "automatic": bool(self.automatic), "post_at": iso(self.post_at), "ends_at": iso(self.ends_at),
+                "open_minutes": self.open_minutes,
+                "first": {"id": str(self.first_user_id), "name": self.first_name or "Member"} if self.first_user_id else None,
+                "xp_first": self.xp_first, "xp_correct": self.xp_correct, "correct_count": self.correct_count or 0,
+                "answer_count": self.answer_count or 0}
+
+
+class QuizAnswer(db.Model):
+    __tablename__ = "quiz_answers"
+
+    id = db.Column(db.Integer, primary_key=True)
+    round_id = db.Column(db.Integer, nullable=False, index=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    user_id = db.Column(db.BigInteger, nullable=False)           # Telegram user id
+    name = db.Column(db.String(120), nullable=True)
+    choice = db.Column(db.Integer, nullable=False)
+    is_correct = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("round_id", "user_id", name="uq_quiz_answer"),
+                      db.Index("idx_quiz_answers_chat_bot", "chat_id", "bot_key", "created_at"))
+
+
 class Suggestion(db.Model):
     """A member's idea with votes (suggestions.py)."""
     __tablename__ = "suggestions"

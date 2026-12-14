@@ -15,7 +15,7 @@ const TABS = [
   ['Engagement', 'Invite Links'], ['Engagement', 'Campaigns'], ['Engagement', 'Tickets'], ['Engagement', 'Starboard'],
   ['Engagement', 'Boosts'], ['Engagement', 'Events'], ['Engagement', 'Giveaways'], ['Engagement', 'Suggestions'],
   ['Engagement', 'Birthdays'], ['Engagement', 'Counters'],
-  ['AI & Integrations', 'Knowledge Base'], ['AI & Integrations', 'Escalation'],
+  ['AI & Integrations', 'Knowledge Base'], ['AI & Integrations', 'Quizzes'], ['AI & Integrations', 'Escalation'],
   ['Automation', 'Scheduler'], ['Automation', 'Auto Reply'], ['Automation', 'Polls'], ['Automation', 'Forwarding'],
   ['Automation', 'Workflows'], ['Automation', 'Webhooks'], ['Automation', 'Threads'],
   ['Analytics', 'Members'], ['Analytics', 'Leaderboard'], ['Analytics', 'Audit Log'], ['Analytics', 'Warnings'],
@@ -54,6 +54,22 @@ async function extraStubs(page) {
   await page.route('**/api/guilds/101/suggestions', (r) => json(r, { settings: { enabled: true, channel_id: '1' }, suggestions: [] }));
   await page.route('**/api/guilds/101/birthdays', (r) => json(r, { settings: { enabled: true, channel_id: '1', role_id: '', hour: 9, message: '' }, timezone: 'UTC', default_message: 'Happy birthday {names}!', upcoming: [], total: 0 }));
   await page.route('**/api/guilds/101/counters', (r) => json(r, { counters: [], limit: 3 }));
+  const longQ = 'Which wallet feature lets a member swap tokens across chains without leaving the app, according to the agency brief?';
+  await page.route('**/api/guilds/101/quizzes', (r) => json(r, {
+    config: { auto: true, every_hours: 24, open_minutes: 10, xp_first: 20, xp_correct: 5, channel_id: '1', ai_fill: true, review: true,
+      use_files: true, use_sources: true, use_replies: true, next_at: ago(-300), last_error: null },
+    questions: [
+      { id: 1, question: longQ, options: ['Cross-chain swap through the built-in bridge aggregator', 'Manual withdrawal', 'A centralised exchange', 'Paper wallet'], correct: 0, explanation: 'Page 3.', origin: 'ai', source: 'Knowledge: Bitget_Wallet_Agency_Brief_v9_final_version.pdf', status: 'pending', times_asked: 0 },
+      { id: 2, question: 'Sky colour?', options: ['Blue', 'Green'], correct: 0, explanation: '', origin: 'manual', source: '', status: 'ready', times_asked: 3 },
+    ],
+    rounds: [
+      { id: 5, question: longQ, options: ['a', 'b'], correct: 0, status: 'live', automatic: true, answer_count: 12, correct_count: 7, ends_at: ago(-5), post_at: ago(5), channel_id: '1', first: null },
+      { id: 4, question: 'Sky colour?', options: ['Blue', 'Green'], correct: 0, status: 'ended', automatic: false, answer_count: 30, correct_count: 21, ends_at: ago(600), post_at: ago(610), channel_id: '1', first: { id: '9', name: long } },
+    ],
+    leaders: [{ id: '9', name: long, correct: 14 }, { id: '8', name: 'nabiladarya', correct: 3 }],
+    material: { file: 1, source: 0, reply: 2 }, ai: { available: true, reason: null, left: 19 },
+    limits: { bank: 500, queued: 20, ai_batches: 20, plan: 'pro' }, kill_switch: false,
+  }));
   const crow = (command, access, extra = {}) => ({ command, module: 'Moderation', access, delete_command: false, delete_reply: true, seconds: 30, enabled: true, configured: false, ...extra });
   await page.route('**/api/guilds/101/command-table', (r) => json(r, {
     commands: [crow('/warn', 'admins'), crow('/ban', 'everyone'), crow('/kick', 'admins'), crow('/rank', 'everyone'), crow('/leaderboard', 'admins'), crow('/ask', 'everyone')],
