@@ -5378,7 +5378,7 @@ A revert brings back the 10bdaba behaviour (that row's Unlink removes all linked
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_telegram_sign_in_unlink.py`: other accounts stay and the oldest becomes primary; the last one unlinks fully; never removes the only way to sign in.
 
-## `<sha>` — Quizzes on Telegram and Discord (AI & Integrations → Quizzes)
+## `e77010d` — Quizzes on Telegram and Discord (AI & Integrations → Quizzes)
 **Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (new answer-button handler on every bot), plan limits (new), XP
 
 ### What changed
@@ -5390,7 +5390,7 @@ A revert brings back the 10bdaba behaviour (that row's Unlink removes all linked
 
 ### To revert
 ```bash
-git revert <sha>
+git revert e77010d
 git push origin main
 ```
 
