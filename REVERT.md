@@ -5356,7 +5356,7 @@ git push origin main
 - `discord-board/backend/tests/test_member_avatar.py`: hash stored and refreshed, animated avatars stay animated, an unknown avatar never wipes a known one, default avatar URL when none is known.
 - Full Guildizer backend suite passes (666 tests).
 
-## `(this commit: "fix: review round")` — unlinking the sign-in Telegram account keeps the others
+## `d2f4da3` — unlinking the sign-in Telegram account keeps the others
 **Date:** 2026-12-14 · **Risk:** low · **Touches:** data deletion (Telegram account links)
 
 ### What changed
@@ -5366,7 +5366,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert d2f4da3
 git push origin main
 ```
 A revert brings back the 10bdaba behaviour (that row's Unlink removes all linked Telegram accounts). Prefer leaving this in.
