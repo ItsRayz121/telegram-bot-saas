@@ -5304,7 +5304,7 @@ git push origin main
 - `discord-board/backend/tests/test_guild_ai_key.py`: key stored encrypted and never returned, strangers can't read or set it, used only for its own server, a failing own key falls back to the platform key and then rests, the own-key client has a short timeout and no retries, model allow-list enforced (stale values use the default), kill switch and key removal return to the platform key.
 - `discord-board/backend/tests/test_plan_bridge.py`: network error and 5xx keep the last good tier; 401 still fails closed.
 
-## `(this commit: "feat(guildizer): every command picks who can run it")` — Discord commands: Everyone / Admins only per command
+## `fed32f3` — Discord commands: Everyone / Admins only per command
 **Date:** 2026-12-14 · **Risk:** medium · **Touches:** hot path (every slash command checks it)
 
 ### What changed
@@ -5315,7 +5315,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert fed32f3
 git push origin main
 ```
 

@@ -46,18 +46,19 @@ export default function BotAccessBanner({ guildId, enabled = true }) {
   const showRole = above.count > 0 && !isNoted(roleId, roleSig);
   if (!showPerm && !showRole) return null;
 
+  // A compact warning chip: short label, details and fix behind the "!".
   const Row = ({ children, tip }) => (
     <Box sx={{
-      display: 'flex', alignItems: 'center', gap: 0.75, px: 1.25, py: 0.5, borderRadius: 2,
-      border: 1, borderColor: 'warning.dark', bgcolor: (t) => `${t.palette.warning.main}14`,
+      display: 'inline-flex', alignItems: 'center', gap: 0.25, pl: 1.25, pr: 0.25, minHeight: 30, maxWidth: '100%',
+      borderRadius: 999, border: 1, borderColor: 'warning.dark', bgcolor: (t) => `${t.palette.warning.main}14`,
     }}>
-      <Typography variant="body2" sx={{ flex: 1, minWidth: 0, color: 'warning.light' }}>{children}</Typography>
+      <Typography variant="caption" noWrap sx={{ minWidth: 0, color: 'warning.light', fontWeight: 500 }}>{children}</Typography>
       {tip}
     </Box>
   );
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1.5 }}>
       {showPerm && (
         <Row tip={(
           <IssueTip
@@ -70,7 +71,7 @@ export default function BotAccessBanner({ guildId, enabled = true }) {
             ))}
           </IssueTip>
         )}>
-          Guildizer is missing {missing.length === 1 ? 'a permission' : `${missing.length} permissions`}
+          Missing {missing.length === 1 ? 'a permission' : `${missing.length} permissions`}
         </Row>
       )}
       {showRole && (
@@ -88,7 +89,7 @@ export default function BotAccessBanner({ guildId, enabled = true }) {
             {`It can’t moderate or reward members with ${rolesList(above)}. Discord only lets a bot act on members whose highest role is below its own. If that is on purpose, tap Noted.`}
           </IssueTip>
         )}>
-          {rolesTitle(above)}
+          {`Role order · below ${above.count} of your roles`}
         </Row>
       )}
     </Box>

@@ -1,6 +1,6 @@
 import cases from './fixtures/format_cases.json';
 import {
-  fillTemplate, parseTelegramMarkdown, parseTelegramHtml, parseDiscordMarkdown, parseDiscordInline, lengthNotes,
+  fillTemplate, parseTelegramMarkdown, parseTelegramHtml, parseDiscordMarkdown, parseDiscordInline, lengthNotes, linkChannelNames,
 } from './previewText';
 
 describe('fillTemplate matches Python str.format for the welcome template', () => {
@@ -74,5 +74,15 @@ describe('Telegram HTML (Echo replies)', () => {
   it('warns on unsupported or unclosed tags (Telegram would reject the message)', () => {
     expect(parseTelegramHtml('<div>x</div>').warnings.length).toBeGreaterThan(0);
     expect(parseTelegramHtml('<b>open').warnings.length).toBeGreaterThan(0);
+  });
+});
+
+describe('linkChannelNames', () => {
+  test('known #names become channel mentions; unknown names, URLs and headings stay text', () => {
+    const out = linkChannelNames('Go to #Verify-First, then #announcement. Not #nope or https://x.com/#a', [{ name: 'verify-first' }, { name: 'announcement' }]);
+    expect(out).toBe('Go to <#name:Verify-First>, then <#name:announcement>. Not #nope or https://x.com/#a');
+    const nodes = parseDiscordInline(out).filter((n) => n.t === 'mention');
+    expect(nodes.map((n) => n.v)).toEqual(['#Verify-First', '#announcement']);
+    expect(linkChannelNames('# Rules', [{ name: 'rules' }])).toBe('# Rules');
   });
 });

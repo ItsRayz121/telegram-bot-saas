@@ -49,8 +49,8 @@ test('each milestone is one framed block holding level, XP, role and delete', as
   await mount();
   const rows = el.querySelectorAll('[data-testid="milestone-row"]');
   expect(rows.length).toBe(2);
-  expect(rows[1].textContent).toContain('400 XP');
-  expect(rows[1].querySelector('[aria-label="Delete milestone"]')).not.toBeNull();
+  expect(rows[1].querySelector('[aria-label="XP for milestone 2"]').value).toBe('400');   // XP is editable, beside the level
+  expect(rows[1].querySelectorAll('[aria-label="Delete milestone"]')).toHaveLength(1);
 });
 
 test('XP penalties read as one row per action with the XP it costs', async () => {

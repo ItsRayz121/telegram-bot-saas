@@ -53,8 +53,14 @@ export default function ApprovalQueue({ guildId, kinds, roleName }) {
         </Box>
       )}
       {ranks ? (
-        <FormControlLabel control={<Switch checked={!!setting.rank_approval} onChange={(e) => save({ rank_approval: e.target.checked })} />}
-          label="Level ranks wait for staff approval instead of being granted automatically" />
+        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <FormControlLabel sx={{ mr: 0 }} control={<Switch checked={!!setting.rank_approval} onChange={(e) => save({ rank_approval: e.target.checked })} />}
+            label="Ranks wait for approval" />
+          <HelpTip title="Staff approval for level ranks">
+            When on, a level rank isn&apos;t given automatically: it waits here until a staff member approves it.
+            When off, members get the rank as soon as they reach the level.
+          </HelpTip>
+        </Box>
       ) : (
         <>
           <FormGroup row>
@@ -68,7 +74,6 @@ export default function ApprovalQueue({ guildId, kinds, roleName }) {
       )}
       {msg && <Alert severity={msg.sev} sx={{ my: 1 }} onClose={() => setMsg(null)}>{msg.text}</Alert>}
       {!data && <CircularProgress size={18} />}
-      {data && rows.length === 0 && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Nothing waiting for approval.</Typography>}
       <Stack spacing={0.75} sx={{ mt: 1 }}>
         {rows.map((a) => (
           <Box key={a.id} sx={{ p: 1, borderRadius: 1, border: '1px solid', borderColor: 'divider' }}>

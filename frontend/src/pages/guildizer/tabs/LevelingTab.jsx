@@ -249,39 +249,40 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
 
       <Grid item xs={12}>
         <GuildizerCollapsibleCard id="members.leveling.level_role_rewards" title="Level → role milestones"
-          help="Each rank is a Discord role given once when a member reaches the level (100 XP per level, so level N needs (N − 1) × 100 XP). Guildizer's role must sit above any role it gives. Roles with moderation or management permissions can't be used. XP penalties never remove an earned rank.">
+          help="Each rank is a Discord role given once when a member reaches the level. Set it by level or by XP: 100 XP per level, so level N starts at (N − 1) × 100 XP and an XP value is rounded down to its level. Guildizer's role must sit above any role it gives. Roles with moderation or management permissions can't be used. XP penalties never remove an earned rank.">
           {rewards.map((r, i) => {
             const upd = (patch) => setL2({ role_rewards: rewards.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
             const next = rewards[i + 1];
             return (
               <Box key={i} data-testid="milestone-row" sx={{
                 display: 'grid', alignItems: 'center', gap: 1, mb: 1, p: 1, borderRadius: 2, border: 1, borderColor: 'divider',
-                gridTemplateColumns: { xs: '72px minmax(0,1fr) 36px', sm: '84px 76px minmax(0,1fr) auto 36px' },
+                gridTemplateColumns: { xs: 'minmax(0,1fr) minmax(0,1fr) 36px', sm: 'minmax(0,1fr) minmax(0,1fr) minmax(0,2fr) auto 36px' },
               }}>
+                {/* Level and XP are the same thing on the fixed curve (100 XP per level): edit either. */}
                 <TextField type="number" size="small" label="Level" value={r.level}
                   inputProps={{ min: 1, max: 1000 }}
-                  onChange={(e) => upd({ level: Math.max(1, Number(e.target.value)) })} />
-                <Chip size="small" variant="outlined" label={`${((Number(r.level) || 1) - 1) * 100} XP`}
-                  sx={{ justifySelf: 'start', gridColumn: { xs: '2 / 3', sm: 'auto' } }} />
+                  onChange={(e) => upd({ level: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })} />
+                <TextField type="number" size="small" label="XP" key={`xp-${r.level}`}
+                  defaultValue={((Number(r.level) || 1) - 1) * 100}
+                  inputProps={{ min: 0, max: 99900, step: 100, 'aria-label': `XP for milestone ${i + 1}` }}
+                  onBlur={(e) => upd({ level: Math.max(1, Math.min(1000, Math.floor((Number(e.target.value) || 0) / 100) + 1)) })}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.querySelector('input')?.blur(); }} />
                 <IconButton aria-label="Delete milestone" size="small" onClick={() => setL2({ role_rewards: rewards.filter((_, j) => j !== i) })}
-                  sx={{ display: { xs: 'inline-flex', sm: 'none' }, gridColumn: '3 / 4', gridRow: 1 }}>
+                  sx={{ gridColumn: { xs: '3 / 4', sm: '5 / 6' }, gridRow: 1 }}>
                   <Delete fontSize="small" />
                 </IconButton>
                 <TextField select size="small" label="Role" value={r.role_id || ''} fullWidth
-                  sx={{ gridColumn: { xs: '1 / 3', sm: 'auto' }, minWidth: 0 }}
+                  sx={{ gridColumn: { xs: '1 / 3', sm: '3 / 4' }, gridRow: { xs: 2, sm: 1 }, minWidth: 0 }}
                   onChange={(e) => upd({ role_id: e.target.value })}>
                   {rewardRoles.map((ar) => <MenuItem key={ar.id} value={ar.id}>{ar.name}</MenuItem>)}
                   {r.role_id && !rewardRoles.some((ar) => ar.id === r.role_id) && (
                     <MenuItem value={r.role_id}>{roleName(r.role_id)}</MenuItem>
                   )}
                 </TextField>
-                <Button size="small" onClick={() => setCreateFor(i)} sx={{ whiteSpace: 'nowrap', gridColumn: { xs: '3 / 4', sm: 'auto' }, minWidth: 0, px: { xs: 0.5, sm: 1 } }}>
+                <Button size="small" onClick={() => setCreateFor(i)}
+                  sx={{ whiteSpace: 'nowrap', gridColumn: { xs: '3 / 4', sm: '4 / 5' }, gridRow: { xs: 2, sm: 1 }, minWidth: 0, px: { xs: 0.5, sm: 1 } }}>
                   New
                 </Button>
-                <IconButton aria-label="Delete milestone" size="small" onClick={() => setL2({ role_rewards: rewards.filter((_, j) => j !== i) })}
-                  sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
-                  <Delete fontSize="small" />
-                </IconButton>
                 {next && next.level <= r.level && (
                   <Typography variant="caption" color="warning.main" sx={{ gridColumn: '1 / -1' }}>Levels should increase down the list.</Typography>
                 )}

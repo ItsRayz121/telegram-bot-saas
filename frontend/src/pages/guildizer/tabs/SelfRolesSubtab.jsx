@@ -226,12 +226,13 @@ export default function SelfRolesSubtab({ guildId, channels = [], roles = [] }) 
                   <Button size="small" color="inherit"
                     disabled={!m.archived && ['published', 'publishing', 'scheduled'].includes(m.status)}
                     onClick={() => setMenu(i, { archived: !m.archived })}>{m.archived ? 'Unarchive' : 'Archive'}</Button>
+                  {m.status === 'published' && (
+                    <HelpTip title="Editing a published menu">
+                      Edits are saved here first; Update published post then edits the live message in place.
+                      Unpublishing removes the message, and members keep the roles they already have.
+                    </HelpTip>
+                  )}
                 </Stack>
-                {m.status === 'published' && (
-                  <Typography variant="caption" color="text.secondary" display="block" mt={0.5}>
-                    Edits are saved here first; <b>Update published post</b> then edits the live message in place. Unpublishing removes the message — members keep the roles they already have.
-                  </Typography>
-                )}
                 {!m.id && (
                   <Typography variant="caption" color="text.secondary" display="block" mt={0.5}>
                     Save first to enable posting.

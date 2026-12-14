@@ -1192,7 +1192,7 @@ export default function ProtectionTab({
 
           <Grid item xs={12}>
             <GuildizerCollapsibleCard id="gz.moderation.mod_action_log" status={!!cfg.mod_log?.enabled} title="Mod-action log"
-              help="Posts every moderation action (AutoMod removals plus /warn, /mute, /kick, /ban, /tempban, /unban and /purge) to a private channel.">
+              help="Posts every moderation action (AutoMod removals plus /warn, /mute, /kick, /ban, /tempban, /unban and /purge) to a private channel. This is what staff and AutoMod did. The Message log is different: it keeps the text of members' deleted and edited messages. Both can post to the same channel.">
               <FormControlLabel
                 control={<Switch checked={!!cfg.mod_log?.enabled} onChange={(e) => setMl({ enabled: e.target.checked })} />}
                 label="Enable the mod-action log channel"
@@ -1210,7 +1210,7 @@ export default function ProtectionTab({
 
           <Grid item xs={12}>
             <GuildizerCollapsibleCard id="gz.moderation.message_log" status={!!cfg.message_log?.enabled} title="Message log"
-              help="Posts members' deleted and edited messages to a staff channel. Text is read from the bot's memory, so messages posted before its last restart, or long ago, show without it. We don't store the text.">
+              help="Posts members' deleted and edited messages to a staff channel. Text is read from the bot's memory, so messages posted before its last restart, or long ago, show without it. We don't store the text. The Mod-action log is different: it records what staff and AutoMod did.">
               <FormControlLabel
                 control={<Switch checked={!!cfg.message_log?.enabled} onChange={(e) => setMsl({ enabled: e.target.checked })} />}
                 label="Log deleted and edited messages"

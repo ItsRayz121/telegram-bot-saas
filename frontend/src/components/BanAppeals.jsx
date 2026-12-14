@@ -5,6 +5,7 @@ import {
 } from '@mui/material';
 import { ContentCopy, MarkEmailReadOutlined } from '@mui/icons-material';
 import { toast } from 'react-toastify';
+import HelpTip from './HelpTip';
 import EmptyState from './EmptyState';
 
 const WAITS = [0, 7, 14, 30, 90, 180, 365];
@@ -63,9 +64,11 @@ export default function BanAppeals({ api, value, onChange, saved, place, questio
 
       {on && (
         <>
-          <FormControlLabel label="Message people when they’re banned"
-            control={<Switch checked={value.dm_on_ban !== false} onChange={(e) => onChange({ dm_on_ban: e.target.checked })} />} />
-          <Typography variant="body2" color="text.secondary">{dmHelp}</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            <FormControlLabel sx={{ mr: 0 }} label="Message people when they’re banned"
+              control={<Switch checked={value.dm_on_ban !== false} onChange={(e) => onChange({ dm_on_ban: e.target.checked })} />} />
+            {dmHelp && <HelpTip title="Message on ban">{dmHelp}</HelpTip>}
+          </Box>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 2 }}>
             <TextField size="small" fullWidth label="Question" value={value.question || ''} placeholder="Why should the ban be lifted?"
               inputProps={{ maxLength: questionMax }} InputLabelProps={{ shrink: true }}
@@ -82,8 +85,10 @@ export default function BanAppeals({ api, value, onChange, saved, place, questio
 
       {on && saved && data?.link && (
         <Box sx={{ mt: 2 }}>
-          <Typography variant="subtitle2" fontWeight={600}>Appeal link</Typography>
-          <Typography variant="body2" color="text.secondary">{linkHelp}</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            <Typography variant="subtitle2" fontWeight={600}>Appeal link</Typography>
+            {linkHelp && <HelpTip title="Appeal link">{linkHelp}</HelpTip>}
+          </Box>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
             <Typography variant="body2" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{data.link}</Typography>
             <Button size="small" startIcon={<ContentCopy />} onClick={copy} sx={{ flexShrink: 0 }}>Copy</Button>

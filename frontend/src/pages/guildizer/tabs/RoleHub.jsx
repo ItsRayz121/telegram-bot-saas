@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Typography, TextField, Chip, CircularProgress, Alert, Stack, IconButton, Button, Tooltip, InputAdornment,
   Dialog, DialogTitle, DialogContent, DialogActions, ToggleButtonGroup, ToggleButton, FormControlLabel, Switch,
 } from '@mui/material';
-import { Refresh, Search, Add, Lock } from '@mui/icons-material';
+import { Refresh, Search, Add, Lock, Close } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import { MemberDrawer } from './RoleDirectory';
 import RoleApplications from './RoleApplications';
@@ -27,6 +27,7 @@ const ERR = {
   role_limit: 'Discord refused (the server may be at its 250-role limit).',
   discord_error: 'Discord rejected it. Try again.',
 };
+const TILE_LIMIT = 8;   // the grid starts short; "Show all" opens the rest
 const fmt = (n) => (n == null ? '—' : n.toLocaleString());
 
 export function CreateRoleDialog({ guildId, open, onClose, onCreated }) {
@@ -95,6 +96,13 @@ export default function RoleHub({ guildId, onNavigate }) {
   const [sel, setSel] = useState(null);
   const [members, setMembers] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const detailRef = useRef(null);
+  // Tap a role to open its details under the grid; tap it again to close them.
+  const pick = (r) => setSel((cur) => (cur?.id === r.id ? null : r));
+  useEffect(() => {
+    if (sel && detailRef.current?.scrollIntoView) detailRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [sel]);
 
   const load = useCallback((refresh = false) => {
     setBusy(true);
@@ -128,15 +136,20 @@ export default function RoleHub({ guildId, onNavigate }) {
           <IconButton onClick={() => load(true)} disabled={busy} aria-label="Refresh roles">{busy ? <CircularProgress size={18} /> : <Refresh />}</IconButton>
         </span></Tooltip>
       </Stack>
-      <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_, v) => v && setFilter(v)} sx={{ mb: 1.5, flexWrap: 'wrap' }}>
-        {FILTERS.map(([v, l]) => <ToggleButton key={v} value={v} sx={{ textTransform: 'none', px: 1.25 }}>{l}</ToggleButton>)}
+      {/* Each filter is its own bordered pill, so a wrapped one still looks like a button. */}
+      <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_, v) => v && setFilter(v)}
+        sx={{ mb: 1.5, flexWrap: 'wrap', gap: 0.75, '& .MuiToggleButton-root': {
+          textTransform: 'none', px: 1.25, py: 0.4, border: '1px solid !important', borderColor: 'divider', borderRadius: '999px !important', m: '0 !important',
+          '&.Mui-selected': { borderColor: 'primary.main' },
+        } }}>
+        {FILTERS.map(([v, l]) => <ToggleButton key={v} value={v}>{l}</ToggleButton>)}
       </ToggleButtonGroup>
       {data.status === 'unavailable' && <Alert severity="warning" sx={{ mb: 1.5 }}>Member counts unavailable — Discord wouldn&apos;t list members.</Alert>}
 
       {rows.length === 0 && <Typography variant="body2" color="text.secondary">No roles match.</Typography>}
       {/* Compact tiles: colour, name, member count, and how Guildizer hands it out. */}
       <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))' } }}>
-        {rows.map((r) => {
+        {(showAll || q.trim() || filter !== 'all' ? rows : rows.slice(0, TILE_LIMIT)).map((r) => {
           const u = r.usage;
           const how = [
             u.self_role_menus.length > 0 && 'Self-select',
@@ -144,11 +157,11 @@ export default function RoleHub({ guildId, onNavigate }) {
             u.level_rewards.length > 0 && `Level ${[...u.level_rewards].sort((x, y) => x - y).join(', ')}`,
           ].filter(Boolean).join(' · ');
           return (
-            <Box key={r.id} onClick={() => setSel(r)} role="button" tabIndex={0}
-              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setSel(r)}
-              aria-label={`${r.name}, ${fmt(r.member_count)} members. Open details`}
+            <Box key={r.id} onClick={() => pick(r)} role="button" tabIndex={0} aria-expanded={sel?.id === r.id}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(r); } }}
+              aria-label={`${r.name}, ${fmt(r.member_count)} members. Show details`}
               sx={{
-                p: 1.25, borderRadius: 1.5, border: '1px solid', borderColor: 'divider', cursor: 'pointer', minWidth: 0,
+                p: 1.25, borderRadius: 1.5, border: '1px solid', borderColor: sel?.id === r.id ? 'primary.main' : 'divider', cursor: 'pointer', minWidth: 0,
                 borderLeft: '3px solid', borderLeftColor: r.color || '#99aab5',
                 '&:hover, &:focus-visible': { borderColor: 'primary.main', borderLeftColor: r.color || '#99aab5', outline: 'none' },
               }}>
@@ -169,6 +182,47 @@ export default function RoleHub({ guildId, onNavigate }) {
         })}
       </Box>
 
+      {!showAll && !q.trim() && filter === 'all' && rows.length > TILE_LIMIT && (
+        <Button size="small" sx={{ mt: 1 }} onClick={() => setShowAll(true)}>Show all {rows.length} roles</Button>
+      )}
+      {showAll && rows.length > TILE_LIMIT && (
+        <Button size="small" sx={{ mt: 1 }} onClick={() => setShowAll(false)}>Show fewer</Button>
+      )}
+
+      {/* Tapping a role opens its details right here, under the grid (no pop-up). */}
+      {sel && (
+        <Box ref={detailRef} data-testid="role-details" sx={{ mt: 1.5, p: 1.5, borderRadius: 2, border: '1px solid', borderColor: 'primary.main', scrollMarginTop: 96 }}>
+          <Stack direction="row" alignItems="center" spacing={1} mb={0.5}>
+            <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: sel.color || '#99aab5', flexShrink: 0 }} aria-hidden />
+            <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{sel.name}</Typography>
+            <IconButton size="small" aria-label="Close role details" onClick={() => setSel(null)}><Close fontSize="small" /></IconButton>
+          </Stack>
+          <Typography variant="body2" color="text.secondary" mb={1}>{fmt(sel.member_count)} members · ID {sel.id}</Typography>
+          <WiredChips usage={sel.usage} />
+          {!sel.usage.self_role_menus.length && !sel.usage.auto_role && !sel.usage.level_rewards.length && (
+            <Typography variant="body2" color="text.secondary">Guildizer doesn&apos;t hand this role out. Staff can still give it in Discord.</Typography>
+          )}
+          {(sel.usage.unlocks || []).length > 0 && (
+            <Box sx={{ mt: 1 }}>
+              <Typography variant="caption" color="text.secondary">Also used for:</Typography>
+              {sel.usage.unlocks.map((u) => <Typography key={u} variant="body2">• {u}</Typography>)}
+            </Box>
+          )}
+          {sel.usage.self_role_menus.length > 0 && <Typography variant="caption" color="text.secondary" display="block" mt={1}>Menus: {sel.usage.self_role_menus.join(', ')}</Typography>}
+          {!sel.assignable && (
+            <Typography variant="caption" color="warning.light" display="block" mt={1}>
+              {sel.managed ? 'Integration role: managed by Discord or its app.' : 'Has moderation or management permissions, so Guildizer never gives it out automatically.'}
+            </Typography>
+          )}
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap mt={1.5}>
+            <Button size="small" variant="contained" onClick={() => setMembers(sel)}>View members</Button>
+            <Button size="small" variant="outlined" onClick={() => onNavigate?.('Self-roles')}>Self-roles</Button>
+            <Button size="small" variant="outlined" onClick={() => onNavigate?.('Welcome')}>Auto-roles</Button>
+            <Button size="small" variant="outlined" onClick={() => onNavigate?.('XP & Roles')}>Level rewards</Button>
+          </Stack>
+        </Box>
+      )}
+
       {/* Everything below is secondary, so it starts folded. */}
       <GuildizerCollapsibleCard id="members.roles.applications" title="Role applications"
         help="Members apply for a role with /applyrole. Staff approve or reject here; approving gives the real Discord role." sx={{ mt: 2 }}>
@@ -185,48 +239,10 @@ export default function RoleHub({ guildId, onNavigate }) {
       </GuildizerCollapsibleCard>
 
       <GuildizerCollapsibleCard id="members.roles.award_history" title="Award history"
-        help="Who received which role and where it came from. Roles changed directly in Discord show as “Changed in Discord”.">
+        help="Who received which role and where it came from. Roles changed directly in Discord show as “Changed in Discord”. Tap a row to see what changed.">
         <RoleHistory guildId={guildId} />
       </GuildizerCollapsibleCard>
 
-      <Dialog open={!!sel} onClose={() => setSel(null)} fullWidth maxWidth="xs">
-        {sel && (
-          <>
-            <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: sel.color || '#99aab5' }} aria-hidden /> {sel.name}
-            </DialogTitle>
-            <DialogContent>
-              <Typography variant="body2" color="text.secondary" mb={1}>{fmt(sel.member_count)} members · Discord role {sel.id}</Typography>
-              <WiredChips usage={sel.usage} />
-              {!sel.usage.self_role_menus.length && !sel.usage.auto_role && !sel.usage.level_rewards.length && (
-                <Typography variant="body2" color="text.secondary">Guildizer doesn&apos;t hand this role out. Staff can still give it in Discord.</Typography>
-              )}
-              {(sel.usage.unlocks || []).length > 0 && (
-                <Box sx={{ mt: 1 }}>
-                  <Typography variant="caption" color="text.secondary">In Guildizer this role is also used for:</Typography>
-                  {sel.usage.unlocks.map((u) => <Typography key={u} variant="body2">• {u}</Typography>)}
-                </Box>
-              )}
-              {sel.usage.self_role_menus.length > 0 && <Typography variant="caption" color="text.secondary" display="block" mt={1}>Menus: {sel.usage.self_role_menus.join(', ')}</Typography>}
-              {!sel.assignable && (
-                <Alert severity="warning" sx={{ mt: 1.5 }}>
-                  {sel.managed ? 'Integration role: managed by Discord or its app.' : 'This role carries moderation or management permissions, so Guildizer will never give it out automatically (self-roles or level rewards).'}
-                </Alert>
-              )}
-              <Typography variant="subtitle2" mt={2} mb={0.5}>Where to change it</Typography>
-              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                <Button size="small" variant="outlined" onClick={() => { setSel(null); onNavigate?.('Self-roles'); }}>Self-roles</Button>
-                <Button size="small" variant="outlined" onClick={() => { setSel(null); onNavigate?.('Welcome'); }}>Auto-roles</Button>
-                <Button size="small" variant="outlined" onClick={() => { setSel(null); onNavigate?.('XP & Roles'); }}>Level rewards</Button>
-              </Stack>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => { setMembers(sel); setSel(null); }}>View members</Button>
-              <Button onClick={() => setSel(null)}>Close</Button>
-            </DialogActions>
-          </>
-        )}
-      </Dialog>
       {members && <MemberDrawer guildId={guildId} role={members} onClose={() => setMembers(null)} />}
       <CreateRoleDialog guildId={guildId} open={creating} onClose={() => setCreating(false)} onCreated={() => load(true)} />
     </Box>

@@ -7,7 +7,7 @@ import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import { useSaveBar } from './saveBar';
 import { MessagePreview, PreviewPanel } from '../../../components/preview/MessagePreview';
-import { DISCORD_VARS, fillTemplate } from '../../../components/preview/previewText';
+import { DISCORD_VARS, fillTemplate, linkChannelNames } from '../../../components/preview/previewText';
 
 const TEXT_TYPES = new Set([0, 5]);
 
@@ -93,8 +93,8 @@ export default function SettingsTab({ guildId, channels = [], roles = [] }) {
               <MessagePreview platform="discord" syntax="none" kind="welcome embed" botName="Guildizer" maxLength={4096} text=""
                 embed={{
                   author: 'Welcome, Alex!',
-                  description: fillTemplate(cfg.welcome_message || '', DISCORD_VARS, 'single').text,
-                  fields: cfg.welcome2?.rules_text ? [{ name: '\u{1F4DC} Rules', value: String(cfg.welcome2.rules_text).slice(0, 1024) }] : [],
+                  description: linkChannelNames(fillTemplate(cfg.welcome_message || '', DISCORD_VARS, 'single').text, channels),
+                  fields: cfg.welcome2?.rules_text ? [{ name: '\u{1F4DC} Rules', value: linkChannelNames(String(cfg.welcome2.rules_text).slice(0, 1024), channels) }] : [],
                   imageLabel: cfg.welcome2?.image_url || undefined,
                 }}
                 destination="The welcome channel, when a member joins"
@@ -104,7 +104,7 @@ export default function SettingsTab({ guildId, channels = [], roles = [] }) {
                 ]} />
             ) : (
               <MessagePreview platform="discord" syntax="single" vars={DISCORD_VARS} kind="welcome message" botName="Guildizer"
-                text={`${cfg.welcome_message || ''}${cfg.welcome2?.rules_text ? `${cfg.welcome_message ? '\n\n' : ''}\u{1F4DC} ${cfg.welcome2.rules_text}` : ''}`}
+                text={linkChannelNames(`${cfg.welcome_message || ''}${cfg.welcome2?.rules_text ? `${cfg.welcome_message ? '\n\n' : ''}\u{1F4DC} ${cfg.welcome2.rules_text}` : ''}`, channels)}
                 destination="The welcome channel, when a member joins"
                 notes={cfg.welcome2?.ai_welcome ? ['An AI-written line is added after the message when each member joins; it is not part of this preview.'] : []} />
             )}

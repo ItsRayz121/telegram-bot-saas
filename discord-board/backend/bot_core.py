@@ -1993,19 +1993,21 @@ class CoreMixin:
                 text = f"{text}\n{result.text}" if text else result.text
         delete_after = int(w2.get("delete_after_seconds") or 0) or None
         rules_emoji = "📜"
+        # #channel names in the rules become clickable too, like in the welcome text
+        rules_text = mentions.linkify(str(w2.get("rules_text") or ""), guild, self.custom_bot_id or 0, roles=False)
         if w2.get("use_embed"):
             embed = discord.Embed(description=text or None, color=0x5865F2)
             embed.set_author(name=f"Welcome, {member.display_name}!",
                              icon_url=member.display_avatar.url)
-            if w2.get("rules_text"):
-                embed.add_field(name=f"{rules_emoji} Rules", value=str(w2["rules_text"])[:1024], inline=False)
+            if rules_text:
+                embed.add_field(name=f"{rules_emoji} Rules", value=rules_text[:1024], inline=False)
             if w2.get("image_url"):
                 embed.set_image(url=w2["image_url"])
             await governor.safe(channel.send(embed=embed, delete_after=delete_after),
                                 what="welcome embed")
         else:
-            if w2.get("rules_text"):
-                rules = f"{rules_emoji} {w2['rules_text']}"
+            if rules_text:
+                rules = f"{rules_emoji} {rules_text}"
                 text = f"{text}\n\n{rules}" if text else rules
             if text:
                 await governor.safe(channel.send(text, delete_after=delete_after), what="welcome")

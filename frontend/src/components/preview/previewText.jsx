@@ -124,6 +124,15 @@ const DISCORD_INLINE = [
   { t: 'italic', re: /^_(?!\s)([^_\n]+?)_(?![A-Za-z0-9])/ },
 ];
 
+// The bot turns `#name` into a clickable channel link when the server has a channel with that name
+// (mentions.linkify on the backend). Mirror it for the preview: known names become a channel mention.
+export function linkChannelNames(text, channels = []) {
+  const names = new Set((channels || []).map((c) => String(c?.name || '').toLowerCase()).filter(Boolean));
+  if (!text || !names.size) return text;
+  return String(text).replace(/(^|[\s(\[,;:!?])#([\w-]{1,100})/g, (all, pre, name) => (
+    names.has(name.toLowerCase()) ? `${pre}<#name:${name}>` : all));
+}
+
 export function parseDiscordInline(input) {
   const s = String(input ?? '');
   const out = [];
@@ -137,6 +146,8 @@ export function parseDiscordInline(input) {
     if ((m = /^`([^`\n]+)`/.exec(rest))) { push(); out.push({ t: 'code', v: m[1] }); i += m[0].length; continue; }
     if ((m = /^<@!?(\d+)>/.exec(rest))) { push(); out.push({ t: 'mention', v: `@user-${m[1].slice(-4)}`, kind: 'user' }); i += m[0].length; continue; }
     if ((m = /^<@&(\d+)>/.exec(rest))) { push(); out.push({ t: 'mention', v: `@role-${m[1].slice(-4)}`, kind: 'role' }); i += m[0].length; continue; }
+    // Preview-only token from linkChannelNames(): a #name the bot will turn into a real channel link.
+    if ((m = /^<#name:([^>\n]+)>/.exec(rest))) { push(); out.push({ t: 'mention', v: `#${m[1]}`, kind: 'channel' }); i += m[0].length; continue; }
     if ((m = /^<#(\d+)>/.exec(rest))) { push(); out.push({ t: 'mention', v: `#channel-${m[1].slice(-4)}`, kind: 'channel' }); i += m[0].length; continue; }
     if ((m = /^(@everyone|@here)\b/.exec(rest))) { push(); out.push({ t: 'mention', v: m[1], kind: 'broadcast' }); i += m[0].length; continue; }
     if ((m = /^<a?:(\w+):\d+>/.exec(rest))) { push(); out.push({ t: 'emoji', v: `:${m[1]}:` }); i += m[0].length; continue; }
