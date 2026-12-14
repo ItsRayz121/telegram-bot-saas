@@ -4,7 +4,7 @@ import {
   Switch, FormControlLabel, IconButton, Chip, Alert, LinearProgress,
   List, ListItem, ListItemText, ListItemSecondaryAction, Divider,
   MenuItem, Select, FormControl, InputLabel, Slider, CircularProgress,
-  Collapse, Paper, Tooltip, Checkbox, InputAdornment,
+  Collapse, Paper, Tooltip, Checkbox, InputAdornment, Menu, ListItemIcon,
 } from '@mui/material';
 import { Upload, Delete, Description, Psychology, Key, ExpandMore, ExpandLess, CheckCircle, SmartToy, Tune, EmojiPeople, ImageSearch, Search, Person, Language, Sync, Add, QuestionAnswer, AutoAwesome, CloudUpload } from '@mui/icons-material';
 import { toast } from 'react-toastify';
@@ -68,6 +68,11 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
   const [addingSource, setAddingSource] = useState(false);
   const [syncingId, setSyncingId] = useState(null);
   const [previewSource, setPreviewSource] = useState(null);
+  // One "Add" menu: null | 'source' (a link) | 'text' (a typed entry, uploaded as a .txt file)
+  const [addAnchor, setAddAnchor] = useState(null);
+  const [adding, setAdding] = useState(null);
+  const [entryTitle, setEntryTitle] = useState('');
+  const [entryText, setEntryText] = useState('');
 
   const loadSources = useCallback(async () => {
     try {
@@ -87,6 +92,7 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
       setSources(prev => [res.data.source, ...prev]);
       setNewSourceUrl('');
       setNewSourceLabel('');
+      setAdding(null);
       toast.success('Source added — click Sync to pull its content in');
     } catch (e) {
       toast.error(e.response?.data?.error || 'Failed to add source');
@@ -238,6 +244,21 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
       if (fileRef.current) fileRef.current.value = '';
       return;
     }
+    await uploadFile(file);
+  };
+
+  // A typed entry becomes a small .txt document, indexed like any upload.
+  const handleAddEntry = async () => {
+    const title = entryTitle.trim();
+    const text = entryText.trim();
+    if (!title || !text) return;
+    const name = `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Entry'}.txt`;
+    const ok = await uploadFile(new File([`${title}\n\n${text}`], name, { type: 'text/plain' }));
+    if (ok) { setEntryTitle(''); setEntryText(''); setAdding(null); }
+  };
+
+  const uploadFile = async (file) => {
+    let ok = false;
     setUploading(true);
     setUploadProgress(0);
     setUploadStage('Uploading…');
@@ -249,6 +270,7 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
         setUploadStage(stage);
       });
       toast.success(`"${file.name}" uploaded and indexed`);
+      ok = true;
       loadDocs();
     } catch (err) {
       const reason = err.response?.data?.error || err.message || 'Upload failed';
@@ -259,6 +281,7 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
       setUploadStage('');
       if (fileRef.current) fileRef.current.value = '';
     }
+    return ok;
   };
 
   const handleDelete = async (docId, filename) => {
@@ -1105,9 +1128,17 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
         );
       })()}
 
-      {/* Upload */}
-      <CollapsibleCard id="tg.ai.kb_upload" title="Upload documents" icon={<CloudUpload />}
-        help={`PDF, DOCX, TXT or MD, up to 5 MB each. The text is indexed so the bot can search it.${savedApiKey ? ` Uses your ${savedApiKey.provider?.toUpperCase()} key.` : ''}`}>
+      {/* Add knowledge: upload a file, or Add → a link or a typed entry. One form at a time. */}
+      <CollapsibleCard id="tg.ai.kb_upload" title="Add knowledge" icon={<CloudUpload />}
+        help={<>
+          Upload a PDF, DOCX, TXT or MD file (up to 5 MB), or use Add for a link or a typed entry. The text is
+          indexed so the bot can search it.{savedApiKey ? ` Uses your ${savedApiKey.provider?.toUpperCase()} key.` : ''}
+          <br /><br />
+          Links (Pro): your website, Telegram channel, X account, YouTube channel or any page. Press Sync to pull
+          its content in. Sources stay Manual unless you pick a schedule; a member's question never triggers a
+          fetch. Every 3 days suits stable project information; daily suits a busy announcement feed. X syncs at
+          most once per account every 24 hours. The document icon shows the exact text the assistant searches.
+        </>}>
           {!platformAiIncluded && !savedApiKey && (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
               Needs an AI key: add one under AI provider &amp; API key above.
@@ -1123,29 +1154,44 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
             </Box>
           )}
           <input type="file" ref={fileRef} style={{ display: 'none' }} accept=".pdf,.txt,.md,.docx" onChange={handleUpload} />
-          <Button variant="outlined" startIcon={<Upload />} onClick={() => fileRef.current.click()} disabled={uploading}>
-            {uploading ? uploadStage || 'Processing…' : 'Upload document'}
-          </Button>
-      </CollapsibleCard>
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Button variant="outlined" startIcon={<Upload />} onClick={() => fileRef.current.click()} disabled={uploading} sx={{ flex: 1 }}>
+              {uploading ? uploadStage || 'Processing…' : 'Upload file'}
+            </Button>
+            <Button variant="outlined" startIcon={<Add />} endIcon={<ExpandMore />} sx={{ flex: 1 }}
+              aria-haspopup="menu" aria-expanded={!!addAnchor} onClick={(e) => setAddAnchor(e.currentTarget)}>
+              Add
+            </Button>
+          </Box>
+          <Menu anchorEl={addAnchor} open={!!addAnchor} onClose={() => setAddAnchor(null)}>
+            <MenuItem onClick={() => { setAdding('source'); setAddAnchor(null); }}>
+              <ListItemIcon><Language fontSize="small" /></ListItemIcon>
+              Website, channel, X or YouTube link
+              <Chip label="Pro" size="small" color="primary" variant="outlined" sx={{ ml: 1, height: 18, fontSize: '0.6875rem' }} />
+            </MenuItem>
+            <MenuItem onClick={() => { setAdding('text'); setAddAnchor(null); }}>
+              <ListItemIcon><Description fontSize="small" /></ListItemIcon>Text entry
+            </MenuItem>
+          </Menu>
 
-      {/* External Sources */}
-      <CollapsibleCard
-          id="tg.ai.kb_sources"
-          icon={<Language />}
-          title="External knowledge sources"
-          badge={<Chip label="Pro" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.6875rem' }} />}
-        >
-          <Typography variant="body2" color="text.secondary" mb={2}>
-            Point the bot at your official website, Telegram channel, X/Twitter handle, YouTube
-            channel — or literally any other page — and click <strong>Sync</strong> to pull its real
-            content into the knowledge base. Sources stay <strong>Manual</strong> unless you pick a
-            schedule; a member's question never triggers a fetch. Every 3 days suits stable project
-            information; daily suits an official feed with frequent announcements. X is limited to one
-            sync per account every 24 hours and has usage budgets, so a schedule is not a way around them.
-            Use the document icon to see the exact text the assistant searches.
-          </Typography>
+          {adding === 'text' && (
+            <Box sx={{ mt: 2 }}>
+              <TextField fullWidth size="small" margin="dense" label="Title" value={entryTitle} autoFocus
+                inputProps={{ maxLength: 200 }} onChange={(e) => setEntryTitle(e.target.value)} />
+              <TextField fullWidth multiline minRows={3} size="small" margin="dense" label="Content"
+                value={entryText} inputProps={{ maxLength: 8000 }} onChange={(e) => setEntryText(e.target.value)} />
+              <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
+                <Button variant="contained" size="small" startIcon={<Add />} onClick={handleAddEntry}
+                  disabled={uploading || !entryTitle.trim() || !entryText.trim()}>
+                  Add entry
+                </Button>
+                <Button size="small" color="inherit" onClick={() => setAdding(null)}>Cancel</Button>
+              </Box>
+            </Box>
+          )}
 
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+          {adding === 'source' && (
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 2 }}>
             <TextField
               size="small"
               placeholder="https://yourproject.com or https://t.me/yourchannel"
@@ -1168,11 +1214,16 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
             >
               Add source
             </Button>
+            <Button color="inherit" onClick={() => setAdding(null)}>Cancel</Button>
           </Box>
 
-          {sources.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">No external sources added yet.</Typography>
-          ) : (
+          )}
+
+          {/* Links already added stay listed (sync, schedule, view text, remove). */}
+          {sources.length > 0 && (
+            <Typography variant="subtitle2" fontWeight={600} sx={{ mt: 2.5, mb: 0.5 }}>External sources</Typography>
+          )}
+          {sources.length > 0 && (
             <List disablePadding>
               {sources.map((s, i) => {
                 const failed = s.last_sync_status === 'error';
