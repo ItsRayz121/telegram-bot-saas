@@ -75,8 +75,8 @@ export default function TelegramTickets({ api, Card, target }) {
 
       <Card id="tickets.setup" title="Tickets" help={TICKETS_HELP.setup} status={!!data.settings.enabled} defaultOpen={!data.settings.enabled}>
         <Stack spacing={2}>
-          <FormControlLabel control={<Switch checked={!!form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
-            label="Members can write to the admins" />
+          <Box><FormControlLabel control={<Switch checked={!!form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
+            label="Members can write to the admins" /></Box>
           <TextField label="First message from the bot (optional)" value={form.intro || ''} multiline maxRows={4}
             placeholder="Write your message to the admins. They answer here." inputProps={{ maxLength: 300 }}
             onChange={(e) => set({ intro: e.target.value })} />

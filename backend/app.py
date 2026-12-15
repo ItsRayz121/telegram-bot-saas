@@ -322,6 +322,8 @@ def create_app():
     app.register_blueprint(rewards_bp)
     from .routes.tickets import tickets_bp
     app.register_blueprint(tickets_bp)
+    from .routes.community import community_bp
+    app.register_blueprint(community_bp)
     app.register_blueprint(billing_bp)
     app.register_blueprint(analytics_bp)
     app.register_blueprint(admin_bp)

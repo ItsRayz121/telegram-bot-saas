@@ -214,7 +214,7 @@ async def _auto_delete(bot, chat_id, message_id, delay):
 # Keep it in step with the official bot's list in official_bot.py.
 ALLOWED_UPDATES = [
     "message", "edited_message", "channel_post", "edited_channel_post", "callback_query",
-    "my_chat_member", "chat_member", "chat_join_request", "message_reaction",
+    "my_chat_member", "chat_member", "chat_join_request", "message_reaction", "chat_boost",
 ]
 
 
@@ -2204,6 +2204,16 @@ class BotInstance:
             except Exception:
                 pass
 
+        # Leave message (farewell.py): only for someone who left on their own.
+        if message.left_chat_member:
+            try:
+                from . import farewell
+                note = farewell.note_for(group.settings, message)
+                if note:
+                    await farewell.send(context.bot, chat_id, None, note)
+            except Exception as _fe:
+                logger.debug("leave note failed in %s: %s", chat_id, _fe)
+
         auto_clean = group.settings.get("auto_clean", {})
         if not auto_clean.get("enabled", False):
             return
@@ -3486,6 +3496,9 @@ class BotInstance:
         appeals.register(app, self.app_context, f"bot:{self.bot_id}")   # before the catch-all callback handler
         from . import birthdays, giveaways, quizzes, rewards, suggestions, tickets
         tickets.register(app, self.app_context, f"bot:{self.bot_id}")
+        from . import boosts as _boosts, starboard as _starboard
+        _starboard.register(app, self.app_context, f"bot:{self.bot_id}")
+        _boosts.register(app, self.app_context, f"bot:{self.bot_id}")
         giveaways.register(app, self.app_context)
         quizzes.register(app, self.app_context)
         rewards.register(app, self.app_context, f"bot:{self.bot_id}")

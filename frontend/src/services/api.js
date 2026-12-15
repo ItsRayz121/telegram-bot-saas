@@ -332,6 +332,12 @@ export const tickets = (botId, groupId) => {
   };
 };
 
+// Starboard, boost rewards and the leave message: one settings section each.
+export const communitySection = (botId, groupId, name) => {
+  const url = `${groupBase(botId, groupId)}/${name}`;
+  return { get: () => api.get(url), save: (body) => api.put(url, body) };
+};
+
 export const streaks = (botId, groupId) => {
   const url = `${groupBase(botId, groupId)}/streaks`;
   return { get: () => api.get(url), save: (body) => api.put(url, body) };

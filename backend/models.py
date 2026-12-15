@@ -3567,6 +3567,55 @@ class QuizAnswer(db.Model):
                       db.Index("idx_quiz_answers_chat_bot", "chat_id", "bot_key", "created_at"))
 
 
+class StarVote(db.Model):
+    """One person's counting reaction on a message, for the starboard (starboard.py)."""
+    __tablename__ = "star_votes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    message_id = db.Column(db.BigInteger, nullable=False)
+    user_id = db.Column(db.BigInteger, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("chat_id", "bot_key", "message_id", "user_id", name="uq_star_vote"),)
+
+
+class StarPost(db.Model):
+    """A message forwarded to the Hall of Fame, or being tried (starboard.py)."""
+    __tablename__ = "star_posts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    message_id = db.Column(db.BigInteger, nullable=False)
+    posted_message_id = db.Column(db.BigInteger, nullable=True)
+    attempts = db.Column(db.Integer, default=0, nullable=False)
+    count = db.Column(db.Integer, nullable=True)
+    author_id = db.Column(db.BigInteger, nullable=True)
+    author_name = db.Column(db.String(120), nullable=True)
+    posted_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("chat_id", "bot_key", "message_id", name="uq_star_post"),)
+
+
+class BoostReward(db.Model):
+    """A Telegram boost that was rewarded, so it is rewarded once (boosts.py)."""
+    __tablename__ = "boost_rewards"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    boost_id = db.Column(db.String(120), nullable=False)
+    user_id = db.Column(db.BigInteger, nullable=False)
+    name = db.Column(db.String(120), nullable=True)
+    xp = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("chat_id", "bot_key", "boost_id", name="uq_boost_reward"),)
+
+
 class Ticket(db.Model):
     """A member's private conversation with a group's admins (tickets.py)."""
     __tablename__ = "tickets"

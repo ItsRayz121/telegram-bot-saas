@@ -92,6 +92,10 @@ _TABLES = [
     # Never an open ticket or its messages.
     ("ticket_messages", "created_at", AUDIT_DAYS, "ticket_id IN (SELECT id FROM tickets WHERE status = 'closed')"),
     ("tickets", "created_at", AUDIT_DAYS, "status = 'closed'"),
+    # Votes only matter while a message is collecting reactions.
+    ("star_votes", "created_at", 30, None),
+    ("star_posts", "created_at", AUDIT_DAYS, None),
+    ("boost_rewards", "created_at", AUDIT_DAYS, None),
     ("suggestion_votes", "created_at", AUDIT_DAYS, "suggestion_id NOT IN (SELECT id FROM suggestions WHERE status = 'open')"),
     ("suggestions", "created_at", AUDIT_DAYS, "status <> 'open'"),
     # Never drop a row an admin still has to action — escalation_events doubles as

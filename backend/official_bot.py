@@ -6941,6 +6941,19 @@ async def on_service_message(update: Update, context: ContextTypes.DEFAULT_TYPE)
         except Exception:
             pass
 
+    # Leave message (farewell.py): only for someone who left on their own.
+    if message.left_chat_member and flask_app:
+        try:
+            from . import farewell
+            with flask_app.app_context():
+                from .models import TelegramGroup
+                _tgl = TelegramGroup.query.filter_by(telegram_group_id=group_id, is_disabled=False).first()
+                note = farewell.note_for(_tgl.settings if _tgl else {}, message)
+            if note:
+                await farewell.send(context.bot, chat.id, None, note)
+        except Exception as _fe:
+            _log.debug("leave note failed in %s: %s", group_id, _fe)
+
     if not auto_clean.get("enabled", False):
         return
 
@@ -7265,7 +7278,10 @@ class OfficialBotRunner:
         from . import appeals
         appeals.register(a, flask_app, "official")     # before the catch-all callback handler
         from . import birthdays, giveaways, quizzes, rewards, suggestions, tickets
-        tickets.register(a, flask_app, "official")   # handler group -3: its /start and texts are seen before appeals (-2)
+        tickets.register(a, flask_app, "official")
+        from . import boosts as _boosts, starboard as _starboard
+        _starboard.register(a, flask_app, "official")
+        _boosts.register(a, flask_app, "official")   # handler group -3: its /start and texts are seen before appeals (-2)
         giveaways.register(a, flask_app)
         quizzes.register(a, flask_app)
         rewards.register(a, flask_app, "official")
@@ -7431,6 +7447,7 @@ class OfficialBotRunner:
             "callback_query",
             "my_chat_member", "chat_member", "chat_join_request",
             "message_reaction", "message_reaction_count",
+            "chat_boost",
         ]
         try:
             await a.bot.set_webhook(

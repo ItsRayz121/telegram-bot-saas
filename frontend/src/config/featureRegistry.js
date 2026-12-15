@@ -52,6 +52,8 @@ export const FEATURE_TABS = [
       { label: 'Birthdays',    officialOnly: false },
       { label: 'Rewards',      officialOnly: false },
       { label: 'Tickets',      officialOnly: false },
+      { label: 'Starboard',    officialOnly: false },
+      { label: 'Boosts',       officialOnly: false },
     ],
   },
   {

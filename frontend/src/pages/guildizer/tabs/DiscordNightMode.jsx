@@ -59,8 +59,8 @@ export default function DiscordNightMode({ guildId, channels = [] }) {
       <Stack spacing={2}>
         {data.kill_switch && <Alert severity="warning">Night mode is paused for maintenance. Locked channels still open on time.</Alert>}
         {data.state === 'skipped' && <Alert severity="warning">Tonight was skipped: the bot couldn’t lock a channel. Check that it has Manage Channels.</Alert>}
-        <FormControlLabel control={<Switch checked={!!form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
-          label="Close channels at night" />
+        <Box><FormControlLabel control={<Switch checked={!!form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
+          label="Close channels at night" /></Box>
         <Autocomplete multiple disableCloseOnSelect size="small" options={text}
           value={form.channel_ids.map((id) => byId[id] || { id, name: 'deleted-channel' })}
           getOptionLabel={(c) => `# ${c.name}`} isOptionEqualToValue={(a, b) => String(a.id) === String(b.id)}
@@ -85,8 +85,8 @@ export default function DiscordNightMode({ guildId, channels = [] }) {
           </ToggleButtonGroup>
           {noDays && <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>Choose at least one night.</Typography>}
         </Box>
-        <FormControlLabel control={<Switch checked={!!form.notify} onChange={(e) => set({ notify: e.target.checked })} />}
-          label="Post a notice when closing and opening" />
+        <Box><FormControlLabel control={<Switch checked={!!form.notify} onChange={(e) => set({ notify: e.target.checked })} />}
+          label="Post a notice when closing and opening" /></Box>
         {form.notify && (
           <Stack spacing={2}>
             <TextField size="small" label="Closing notice" multiline minRows={2} value={form.close_message}

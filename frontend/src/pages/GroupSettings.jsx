@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, sharedBans, spamList, banAppeals, socialAlerts, giveaways, quizzes, rewards, tickets, streaks, suggestions, birthdays, digest as digestApi, insights } from '../services/api';
+import { settings, sharedBans, spamList, banAppeals, socialAlerts, giveaways, quizzes, rewards, tickets, communitySection, streaks, suggestions, birthdays, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -76,6 +76,7 @@ import Suggestions from '../components/Suggestions';
 import Birthdays from '../components/Birthdays';
 import Rewards from '../components/rewards/Rewards';
 import TelegramTickets from '../components/tickets/TelegramTickets';
+import { BoostsCard, LeaveCard, StarboardCard } from '../components/community/TelegramCommunity';
 import Streaks from '../components/streaks/Streaks';
 import CustomBotPageNotice from '../components/CustomBotPageNotice';
 import { FlowSteps } from '../components/FlowEmptyState';
@@ -796,6 +797,8 @@ function GroupSettingsInner() {
   const birthdaysSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Birthdays');
   const rewardsSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Rewards');
   const ticketsSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Tickets');
+  const starboardSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Starboard');
+  const boostsSubTabIdx = getSubTabIndex(CATEGORIES, 'community', 'Boosts');
   const escalationSubTabIdx   = getSubTabIndex(CATEGORIES, 'ai', 'Escalation');
   const quizzesSubTabIdx      = getSubTabIndex(CATEGORIES, 'ai', 'Quizzes');
   const importExportSubTabIdx = getSubTabIndex(CATEGORIES, 'settings', 'Import & Export');
@@ -979,6 +982,9 @@ function GroupSettingsInner() {
   const birthdaysApi = useMemo(() => birthdays(botId, groupId), [botId, groupId]);
   const rewardsApi = useMemo(() => rewards(botId, groupId), [botId, groupId]);
   const ticketsApi = useMemo(() => tickets(botId, groupId), [botId, groupId]);
+  const starboardApi = useMemo(() => communitySection(botId, groupId, 'starboard'), [botId, groupId]);
+  const boostsApi = useMemo(() => communitySection(botId, groupId, 'boosts'), [botId, groupId]);
+  const leaveApi = useMemo(() => communitySection(botId, groupId, 'leave'), [botId, groupId]);
   const streaksApi = useMemo(() => streaks(botId, groupId), [botId, groupId]);
   // Where the bot posts an alert, giveaway, suggestion or birthday: this group, or one of its topics.
   const postTarget = {
@@ -2414,6 +2420,7 @@ function GroupSettingsInner() {
                   )}
               </CollapsibleCard>
             )}
+            <LeaveCard api={leaveApi} Card={CollapsibleCard} />
           </>
         )}
 
@@ -2831,6 +2838,26 @@ function GroupSettingsInner() {
         {/* COMMUNITY › Tickets */}
         {cat === 'community' && subTab === ticketsSubTabIdx && ticketsSubTabIdx >= 0 && (
           <TelegramTickets api={ticketsApi} Card={CollapsibleCard}
+            target={{
+              fields: (form, set) => (
+                <ForumTopicSelector botId={botId} groupId={groupId} value={form.topic_id || null} onChange={(id) => set({ topic_id: id })} label="Post in" />
+              ),
+            }} />
+        )}
+
+        {/* COMMUNITY › Starboard */}
+        {cat === 'community' && subTab === starboardSubTabIdx && starboardSubTabIdx >= 0 && (
+          <StarboardCard api={starboardApi} Card={CollapsibleCard}
+            target={{
+              fields: (form, set) => (
+                <ForumTopicSelector botId={botId} groupId={groupId} value={form.topic_id || null} onChange={(id) => set({ topic_id: id })} label="Post in" />
+              ),
+            }} />
+        )}
+
+        {/* COMMUNITY › Boosts */}
+        {cat === 'community' && subTab === boostsSubTabIdx && boostsSubTabIdx >= 0 && (
+          <BoostsCard api={boostsApi} Card={CollapsibleCard}
             target={{
               fields: (form, set) => (
                 <ForumTopicSelector botId={botId} groupId={groupId} value={form.topic_id || null} onChange={(id) => set({ topic_id: id })} label="Post in" />

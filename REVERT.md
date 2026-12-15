@@ -62,6 +62,9 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `REWARDS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Stops buying in the rewards shop: shop buttons say "closed", no points are spent. The dashboard (rewards, approvals, CSV) still works. |
 | `STREAKS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker), set per service.** Stops counting activity streaks: no milestone posts, no streak XP. Streaks are not reset; days missed while it is off break streaks as usual. |
 | `TICKETS_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** Stops taking ticket messages: the ticket link and Reply button answer "doesn't take messages". Admins can still read, answer and close existing tickets from the dashboard. |
+| `STARBOARD_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** Reactions aren't counted and nothing is forwarded to the Hall of Fame. Posts already forwarded stay. |
+| `BOOST_REWARDS_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** Boosts give no XP and no thank-you. XP already given stays. |
+| `LEAVE_MESSAGES_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** No note when someone leaves. Notes already posted still delete themselves on time (until a restart). |
 | `NIGHT_MODE` | `off` | **Guildizer (worker).** Same name as Telegizer's, set per service. Discord night mode never closes channels, but still opens every channel it closed, exactly as it was. |
 | `SPAM_LIST_ENABLED` | `0` | **Guildizer (worker + web API).** The Guildizer spam list stops: no spam bans recorded, joins not checked, nobody auto-banned. People it already banned stay banned. `SPAM_LIST_MIN_OWNERS` (default 3) works the same as on Telegizer. |
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
@@ -5539,6 +5542,36 @@ git push origin main
 - Close gives up after 3 tries and reopens what it locked; reopen keeps trying; the kill switch still opens (tests).
 - A spam-list ban never counts as a new signal; our own "Guildizer spam list" bans are never read as spam bans; one owner counts once across servers; an unban withdraws that owner's signal (tests).
 - Only the server owner can change taking part and auto-ban; managers can report, ban here and vouch (tests). A failed check never blocks the welcome flow or the ban event.
+
+## `<sha>` — Telegram starboard, boost rewards and leave message
+**Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (reaction, boost and leave handlers on every bot), XP, messages posted in groups
+
+### What changed
+- **Starboard** (Engagement → Starboard): when a message gets enough reactions (2–100, optionally one emoji only), the bot forwards it to a Hall of Fame (a topic, or a channel where the bot is an admin) and can give the author XP. Telegram reports who reacted only to admin bots and never says who wrote the message, so votes are kept one per person and message for 30 days, and the author is read from the forward.
+- **Boost rewards** (Engagement → Boosts): a Telegram Premium boost gives XP and an optional thank-you. Each boost id pays once; a member is paid for at most 4 boosts per group in 30 days (boost, unboost, boost again can't farm XP). `chat_boost` was added to the updates both bots ask Telegram for.
+- **Leave message** (Members → Welcome): a short note when someone leaves on their own (not when removed), deleted after 1 min / 5 min / 1 h or kept.
+- All three are off by default per group. New tables `star_votes` (30 days), `star_posts`, `boost_rewards` (audit period), created automatically.
+- Not built: a log of deleted messages. Telegram never tells bots when a message is deleted; edits are already logged (edit_log).
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The Starboard and Boosts tabs and the Leave message card disappear; the handlers stop.
+- ⚠️ Messages already forwarded to the Hall of Fame, thank-yous and leave notes stay in the groups (a pending auto-delete is lost on restart).
+- ⚠️ XP already given for starboard posts and boosts stays on members.
+- ⚠️ The three tables stay; drop them by hand only if you want them gone. Bots keep receiving `chat_boost` updates until the revert deploys; they are ignored after.
+
+### Kill switch
+`STARBOARD_ENABLED=0`, `BOOST_REWARDS_ENABLED=0`, `LEAVE_MESSAGES_ENABLED=0`.
+
+### Safety properties (verified, not assumed)
+- A message is forwarded once: the post row is unique and claimed with a conditional update; forwarding is tried at most 3 times, then left alone and logged (tests).
+- A boost pays once per boost id and at most 4 times per member per group in 30 days (tests).
+- A leave note only goes out when the person left on their own (tests). A reaction, boost or leave error is logged and never breaks message handling.
 
 ## Template — copy this for the next change
 
