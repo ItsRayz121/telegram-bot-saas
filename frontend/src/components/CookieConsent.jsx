@@ -49,7 +49,11 @@ export default function CookieConsent() {
 
   // One slim bar instead of a card: on phones the old card covered the hero CTA and
   // half the story. Region, not dialog — it is non-modal and never traps focus.
+  // The bar is fixed; on phones it spans the foot of the screen, so the page gets the
+  // same height of room after its footer, or the bar would hide the last lines.
   return (
+    <>
+    <Box aria-hidden="true" sx={{ display: { xs: 'block', sm: 'none' }, height: 'calc(76px + env(safe-area-inset-bottom))' }} />
     <Box
       role="region"
       aria-label="Cookie consent"
@@ -74,7 +78,7 @@ export default function CookieConsent() {
       <Stack direction="row" alignItems="center" spacing={1.5}>
         <Typography variant="caption" color="text.secondary" sx={{ flex: 1, lineHeight: 1.45 }}>
           Can we use analytics cookies (Google Analytics, PostHog) to improve the product?{' '}
-          <Link href="/privacy" color="primary.light" underline="hover">
+          <Link href="/privacy" color="primary.light" underline="always" sx={{ textDecorationColor: 'rgba(255,255,255,0.3)', transition: 'color .2s, text-decoration-color .2s', '&:hover': { color: 'text.primary', textDecorationColor: 'currentColor' } }}>
             Privacy
           </Link>
         </Typography>
@@ -88,5 +92,6 @@ export default function CookieConsent() {
         </Stack>
       </Stack>
     </Box>
+    </>
   );
 }

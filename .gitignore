@@ -35,3 +35,7 @@ graphify-out/
 # Playwright
 frontend/test-results/
 frontend/playwright-report/
+
+# Stir design working notes (local only)
+frontend/.stir/
+frontend/NOTES.md

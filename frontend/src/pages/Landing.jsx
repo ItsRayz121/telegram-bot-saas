@@ -1,71 +1,43 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useScrollReveal } from '../hooks/useScrollReveal';
+import React, { useState, useEffect } from 'react';
 import {
-  Box, AppBar, Toolbar, Typography, Button, Grid, Container, Stack, Skeleton,
-  Accordion, AccordionSummary, AccordionDetails, Link,
+  Box, AppBar, Toolbar, Typography, Button, Grid, Container, Stack, Skeleton, Link, IconButton, Menu, MenuItem,
 } from '@mui/material';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { analytics as analyticsApi } from '../services/api';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import {
-  SmartToy, Shield, Schedule, BarChart, People, Check, Remove,
-  AutoAwesome, Bolt, Campaign, Link as LinkIcon, Telegram, Forum, ArrowForward,
-} from '@mui/icons-material';
+import { Check, ArrowForward, MenuRounded, CloseRounded } from '@mui/icons-material';
 import TelegizerLogo from '../components/TelegizerLogo';
 import StoryHero, { Em } from '../components/story/StoryHero';
 import { TELEGIZER_STORY } from '../components/story/stories';
-import { useNavigate } from 'react-router-dom';
+import OnDuty from '../components/landing/OnDuty';
+import SetupSteps from '../components/landing/SetupSteps';
+import Questions from '../components/landing/Questions';
+import Reveal, { tie } from '../components/landing/Reveal';
 import usePageMeta from '../hooks/usePageMeta';
 import { PALETTE, FONT_MONO } from '../theme';
 
 const mono = { fontFamily: FONT_MONO, fontVariantNumeric: 'tabular-nums', letterSpacing: 0 };
 
+// The page follows one evening of a Telegram group whose admin is away: the raid struck out (hero),
+// the tools on duty, the report waiting in the morning, then setup, prices and questions.
+
 // ── Content ──────────────────────────────────────────────────────────────────
-
-// Before → After. Same group, same admin, minus the manual grind.
-const BEFORE_AFTER = [
-  ['Spam piles up until you clear it by hand', 'AutoMod removes spam the moment it lands'],
-  ['You type every welcome message yourself', 'New members are welcomed automatically'],
-  ['Posts only go out when you are online', 'Posts publish on schedule, in any timezone'],
-  ['You guess what drives growth', 'Analytics show which invite links bring people'],
-  ['Moderation eats your evenings', 'The bot handles the routine, you run the community'],
-];
-
-const FEATURES = [
-  { icon: Shield, title: 'AutoMod', plan: 'Free', desc: 'Removes spam, links, banned words and media. Warns, mutes and bans on rules you set.' },
-  { icon: Schedule, title: 'Scheduled posts', plan: 'Free', desc: 'Write once and publish on a schedule. Daily updates, weekly recaps and polls in any timezone.' },
-  { icon: People, title: 'Member levels', plan: 'Free', desc: 'XP, levels, roles and join verification. Active members get rewarded, bots get stopped.' },
-  { icon: SmartToy, title: 'Auto replies', plan: 'Free', desc: 'Keyword triggers that answer common questions, share links or run commands.' },
-  { icon: LinkIcon, title: 'Invite tracking', plan: 'Free', desc: 'Trackable invite links that show which source brings the most new members.' },
-  { icon: BarChart, title: 'Growth analytics', plan: 'Pro', desc: 'Joins per invite link, peak hours, retention and moderation stats.' },
-  { icon: AutoAwesome, title: 'AI knowledge base', plan: 'Pro', desc: 'Upload your docs or FAQ and the bot answers member questions from them.' },
-  { icon: Bolt, title: 'Webhooks', plan: 'Pro', desc: 'Send GitHub releases, price alerts or any API event straight to your group.' },
-  { icon: Campaign, title: 'Campaigns', plan: 'Pro', desc: 'Repost drives, AMAs and engagement tasks where members earn XP for taking part.' },
-];
 
 const PLANS = [
   {
-    name: 'Free', price: '$0', period: 'forever', note: 'Runs on the shared @telegizer_bot',
+    name: 'Free', for: 'For a group getting started, on the shared\u00a0@telegizer_bot.', price: '0', unit: 'forever', terms: 'No card, no time limit',
     features: ['Unlimited groups', 'Basic moderation', 'Welcome messages', 'Scheduled messages', 'XP system'],
-    cta: 'Start free', tier: null,
+    cta: 'Start free', to: '/register',
   },
   {
-    name: 'Pro', price: '$9', period: 'per month', note: 'About $0.30 a day', popular: true,
+    name: 'Pro', for: 'For admins who want their own bot and the\u00a0numbers.', price: '9', unit: '/mo', terms: 'About $0.30 a day · no auto-renew', popular: true,
     features: ['3 custom bots', 'Unlimited groups', 'Advanced AutoMod', 'Analytics', 'AI knowledge base', 'Webhooks', 'Priority support'],
-    cta: 'Get Pro', tier: 'pro',
+    cta: 'Get Pro', to: '/pricing',
   },
   {
-    name: 'Enterprise', price: '$49', period: 'per month', note: 'About $1.63 a day',
+    name: 'Enterprise', for: 'For teams running many groups and\u00a0bots.', price: '49', unit: '/mo', terms: 'About $1.63 a day · no auto-renew',
     features: ['50 custom bots', 'Everything in Pro', 'SLA', 'Dedicated support'],
-    cta: 'Get Enterprise', tier: 'enterprise',
+    cta: 'Get Enterprise', to: '/pricing',
   },
-];
-
-const STEPS = [
-  { title: 'Create a free account', desc: 'Email and password, about 30 seconds.' },
-  { title: 'Get a bot token from @BotFather', desc: 'In Telegram, message @BotFather and send /newbot.' },
-  { title: 'Paste the token into Telegizer', desc: 'The bot connects right away. No code.' },
-  { title: 'Add the bot to your group as admin', desc: 'The group shows up in your dashboard.' },
-  { title: 'Turn on what you need', desc: 'AutoMod, scheduled posts, levels, analytics.' },
 ];
 
 // Real, named testimonials. Add entries here (with the person's permission) and the section appears
@@ -73,16 +45,12 @@ const STEPS = [
 //   { quote: '…', name: 'Mira K.', role: 'Admin', community: 'Base builders', members: '12K members',
 //     link: 'https://t.me/basebuilders' }
 const TESTIMONIALS = [];
-// The sections after testimonials keep alternating backgrounds whether or not it is shown.
-const HAS_QUOTES = TESTIMONIALS.length > 0;
 
-// The wider product family. Telegizer (this page) is the Telegram pillar; Echo is
-// the in-app AI assistant; Guildizer is the separate Discord product (shares this
-// origin). Cross-sell only — the hero stays 100% focused on Telegram groups.
+// The wider product family. Telegizer (this page) is the Telegram pillar; Echo is the in-app AI
+// assistant; Guildizer is the separate Discord product. Cross-sell only, near the end of the page.
 const PRODUCT_FAMILY = [
-  { icon: Telegram, name: 'Telegizer', tag: 'Telegram groups', desc: 'Moderation, scheduled posts, member levels and growth analytics for Telegram groups.', to: null },
-  { icon: SmartToy, name: 'Echo', tag: 'AI assistant', desc: 'A personal assistant inside Telegram for reminders, notes, tasks and daily digests.', cta: 'Explore Echo', to: '/echo' },
-  { icon: Forum, name: 'Guildizer', tag: 'Discord servers', desc: 'The same moderation and growth tools, built natively for Discord servers.', cta: 'Explore Guildizer', to: '/guildizer-landing' },
+  { name: 'Echo', tag: 'AI assistant', desc: 'Reminders, notes, tasks and daily digests in your own chat.', to: '/echo' },
+  { name: 'Guildizer', tag: 'Discord servers', desc: 'The same moderation and growth tools, built for Discord.', to: '/guildizer-landing' },
 ];
 
 const FAQ = [
@@ -99,34 +67,15 @@ const FAQ = [
 
 // ── Shared pieces ─────────────────────────────────────────────────────────────
 
-function SectionHead({ label, title, sub, center }) {
-  return (
-    <Box sx={{ mb: { xs: 5, md: 7 }, maxWidth: center ? 640 : 720, mx: center ? 'auto' : 0, textAlign: center ? 'center' : 'left' }}>
-      {label && (
-        <Typography sx={{ ...mono, fontSize: '0.8125rem', color: 'text.disabled', mb: 1.5 }}>{label}</Typography>
-      )}
-      <Typography component="h2" sx={{ fontSize: { xs: '1.75rem', md: '2.375rem' }, fontWeight: 500, lineHeight: 1.15, letterSpacing: '-0.02em', textWrap: 'balance' }}>
-        {title}
-      </Typography>
-      {sub && (
-        <Typography color="text.secondary" sx={{ mt: 2, fontSize: { xs: '1rem', md: '1.0625rem' }, lineHeight: 1.6, maxWidth: 560, mx: center ? 'auto' : 0 }}>
-          {sub}
-        </Typography>
-      )}
-    </Box>
-  );
+function Label({ children, sx }) {
+  return <Typography sx={{ ...mono, fontSize: 13, color: 'text.disabled', ...sx }}>{children}</Typography>;
 }
 
-function Section({ children, alt, id, sx, innerRef }) {
+function H2({ children, sx }) {
   return (
-    <Box
-      component="section"
-      id={id}
-      ref={innerRef}
-      sx={{ bgcolor: alt ? PALETTE.bg1 : 'transparent', borderTop: `1px solid ${PALETTE.border1}`, py: { xs: 10, md: 16 }, ...sx }}
-    >
-      <Container maxWidth="lg" sx={{ px: { xs: 2.5, sm: 4 } }}>{children}</Container>
-    </Box>
+    <Typography component="h2" sx={{ fontSize: { xs: '1.875rem', md: '2.5rem' }, fontWeight: 500, lineHeight: 1.1, letterSpacing: '-0.03em', textWrap: 'balance', ...sx }}>
+      {children}
+    </Typography>
   );
 }
 
@@ -145,8 +94,8 @@ function AnalyticsPreview() {
   const area = `${line} L${pts[pts.length - 1][0].toFixed(1)} ${H} L${P} ${H} Z`;
   const topInvite = INVITES[0][1];
   const kpis = [
-    ['Members', '12,847', '+1,007 vs last 30 days'],
-    ['Joined', '1,214', '+18% vs last 30 days'],
+    ['Members', '12,847', '+1,007 vs last 30\u00a0days'],
+    ['Joined', '1,214', '+18% vs last 30\u00a0days'],
     ['Spam removed', '1,392', '96% within 10 s'],
     ['Active today', '2,306', '18% of members'],
   ];
@@ -156,7 +105,7 @@ function AnalyticsPreview() {
         {kpis.map(([label, value, delta], i) => (
           <Grid item xs={6} md={3} key={label} sx={{ py: 1.5, pl: { md: i ? 3 : 0 }, borderLeft: { md: i ? `1px solid ${PALETTE.border1}` : 'none' } }}>
             <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{label}</Typography>
-            <Typography data-figure sx={{ fontSize: { xs: 22, md: 28 }, fontWeight: 500, lineHeight: 1.2, mt: 0.5 }}>{value}</Typography>
+            <Typography data-figure sx={{ fontSize: { xs: 22, md: 28 }, fontWeight: 500, lineHeight: 1.2, mt: 0.5, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
             <Typography sx={{ ...mono, fontSize: 12, color: i < 2 ? PALETTE.green : 'text.disabled', mt: 0.5 }}>{delta}</Typography>
           </Grid>
         ))}
@@ -207,52 +156,15 @@ function AnalyticsPreview() {
   );
 }
 
-// ── Live platform numbers ─────────────────────────────────────────────────────
-
-function useAnimatedCount(target, duration = 1200) {
-  const [display, setDisplay] = useState(0);
-  const frameRef = useRef(null);
-  useEffect(() => {
-    if (!target) { setDisplay(0); return undefined; }
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setDisplay(target); return undefined; }
-    const start = performance.now();
-    const step = (now) => {
-      const progress = Math.min((now - start) / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplay(Math.round(eased * target));
-      if (progress < 1) frameRef.current = requestAnimationFrame(step);
-    };
-    frameRef.current = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frameRef.current);
-  }, [target, duration]);
-  return display;
-}
+// ── Live platform numbers: four figures under a lit rim, only real ones ───────
 
 function formatStat(n) {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
   if (n >= 10_000) return (n / 1_000).toFixed(1).replace(/\.0$/, '') + 'K';
-  return n.toLocaleString();
+  return n.toLocaleString('en-US');
 }
 
-function Stat({ target, label, sub, visible, loading }) {
-  const reduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const count = useAnimatedCount(visible || reduced ? (target || 0) : 0);
-  return (
-    <Box sx={{ py: { xs: 2.5, md: 1 }, px: { xs: 0, md: 3 }, height: '100%' }}>
-      {loading ? (
-        <Skeleton variant="text" width={96} height={48} sx={{ bgcolor: 'rgba(236,236,238,0.06)' }} />
-      ) : (
-        <Typography data-figure sx={{ fontSize: { xs: '2rem', md: '2.5rem' }, fontWeight: 500, lineHeight: 1.1, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>
-          {target != null ? formatStat(count) : '—'}
-        </Typography>
-      )}
-      <Typography sx={{ fontSize: '0.875rem', mt: 1 }}>{label}</Typography>
-      <Typography sx={{ fontSize: '0.8125rem', color: 'text.disabled', mt: 0.25, lineHeight: 1.4 }}>{sub}</Typography>
-    </Box>
-  );
-}
-
-function LivePlatformStats({ proofRef, proofVisible, stats, statsLoading, proofKeys }) {
+function LivePlatformStats({ stats, statsLoading, proofKeys }) {
   const allCards = [
     { key: 'members', proofKey: 'members_protected', target: stats?.total_members ?? null, label: 'Members tracked', sub: 'across all groups' },
     { key: 'mod', proofKey: 'moderation_actions', target: stats?.total_mod_actions ?? null, label: 'Moderation actions', sub: 'spam removals, bans and mutes' },
@@ -267,50 +179,172 @@ function LivePlatformStats({ proofRef, proofVisible, stats, statsLoading, proofK
   // null = the proof endpoint failed with no cache (keep the old show-all behaviour).
   const cards = Array.isArray(proofKeys) ? allCards.filter((c) => proofKeys.includes(c.proofKey)) : allCards;
   const shown = cards.slice(0, 4);
+  if (!shown.length) return null;
 
   return (
-    <Section id="proof" innerRef={proofRef}>
-      <Grid container spacing={{ xs: 4, md: 8 }} alignItems="flex-start">
-        <Grid item xs={12} md={4}>
-          <SectionHead
-            label="live · updated weekly"
-            title="Real groups, real numbers"
-            sub="Every figure here comes straight from the Telegizer database, official bot and custom bots included."
-          />
-        </Grid>
-        <Grid item xs={12} md={8}>
-          {shown.length > 0 && (
-            <Grid container sx={{ borderTop: { xs: 'none', md: `1px solid ${PALETTE.border1}` }, pt: { md: 4 } }}>
-              {shown.map((c, i) => (
-                <Grid item xs={6} md={shown.length >= 4 ? 3 : 12 / shown.length} key={c.key}
-                  sx={{ borderLeft: { md: i > 0 ? `1px solid ${PALETTE.border1}` : 'none' }, borderTop: { xs: `1px solid ${PALETTE.border1}`, md: 'none' }, '& > div': { px: { md: i === 0 ? 0 : 3 } } }}>
-                  <Stat target={c.target} label={c.label} sub={c.sub} visible={proofVisible} loading={statsLoading} />
-                </Grid>
-              ))}
-            </Grid>
-          )}
-          {cards.length > 4 && (
-            <Stack direction="row" spacing={3} useFlexGap flexWrap="wrap" sx={{ mt: 4 }}>
-              {cards.slice(4).map((c) => (
-                <Typography key={c.key} sx={{ ...mono, fontSize: '0.8125rem', color: 'text.secondary' }}>
-                  {statsLoading || c.target == null ? '—' : c.target.toLocaleString()} <Box component="span" sx={{ color: 'text.disabled' }}>{c.label.toLowerCase()}</Box>
+    <Box component="section" id="proof" sx={{ borderTop: `1px solid ${PALETTE.border1}`, bgcolor: PALETTE.bg1, py: { xs: 9, md: '90px' } }}>
+      <Container maxWidth="lg" sx={{ px: { xs: 2.5, sm: 4 } }}>
+        <Reveal sx={{ maxWidth: 560, mx: 'auto', textAlign: 'center' }}>
+          <Label>live · from the Telegizer database</Label>
+          <H2 sx={{ mt: 1.5 }}>Real groups, real numbers</H2>
+        </Reveal>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: `repeat(${shown.length}, 1fr)` }, gap: 2, maxWidth: 1100, mx: 'auto', mt: { xs: 5, md: 6 } }}>
+          {shown.map((c, i) => (
+            <Reveal key={c.key} delay={i * 0.13} sx={{
+              position: 'relative', overflow: 'hidden', p: '28px 22px', borderRadius: '20px', bgcolor: PALETTE.bg2, border: `1px solid ${PALETTE.border1}`,
+              '&::before': { content: '""', position: 'absolute', left: 0, right: 0, top: 0, height: 4, bgcolor: PALETTE.blue },
+            }}>
+              {statsLoading && c.target == null ? (
+                <Skeleton variant="text" width={110} height={52} sx={{ bgcolor: 'rgba(236,236,238,0.06)' }} />
+              ) : (
+                <Typography data-figure sx={{ fontSize: 'clamp(2.2rem, 4vw, 3rem)', fontWeight: 500, lineHeight: 1, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums' }}>
+                  {c.target != null ? formatStat(c.target) : '—'}
                 </Typography>
-              ))}
-            </Stack>
-          )}
-        </Grid>
-      </Grid>
-
-      {/* The real analytics screen */}
-      <Box sx={{ mt: { xs: 6, md: 10 }, borderRadius: '16px', border: `1px solid ${PALETTE.border2}`, overflow: 'hidden', bgcolor: PALETTE.bg2 }}>
-        <Box sx={{ height: 40, display: 'flex', alignItems: 'center', gap: 0.75, px: 2, borderBottom: `1px solid ${PALETTE.border1}` }}>
-          {[0, 1, 2].map((d) => <Box key={d} sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: PALETTE.bg4 }} />)}
-          <Typography sx={{ ...mono, fontSize: 12, color: 'text.disabled', ml: 1.5 }}>Group analytics</Typography>
+              )}
+              <Typography sx={{ fontSize: 15, fontWeight: 600, mt: 1.5 }}>{c.label}</Typography>
+              <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: 0.25 }}>{c.sub}</Typography>
+            </Reveal>
+          ))}
         </Box>
-        <AnalyticsPreview />
-      </Box>
-      <Typography sx={{ ...mono, fontSize: 12, color: 'text.disabled', mt: 1.5 }}>Example data, same layout as the group analytics page</Typography>
-    </Section>
+        {cards.length > 4 && (
+          <Stack direction="row" spacing={3} useFlexGap flexWrap="wrap" justifyContent="center" sx={{ mt: 4 }}>
+            {cards.slice(4).map((c) => (
+              <Typography key={c.key} sx={{ ...mono, fontSize: '0.8125rem', color: 'text.secondary' }}>
+                {statsLoading || c.target == null ? '—' : c.target.toLocaleString('en-US')} <Box component="span" sx={{ color: 'text.disabled' }}>{c.label.toLowerCase()}</Box>
+              </Typography>
+            ))}
+          </Stack>
+        )}
+      </Container>
+    </Box>
+  );
+}
+
+// ── The morning report ───────────────────────────────────────────────────────
+
+const REPORT_QUESTIONS = [
+  ['Which invite link brought people in?', 'twitter-bio · 412 joins'],
+  ['How much spam did the bot remove?', '1,392 · 96% within 10 s'],
+  ['Is the group still growing?', '+1,007 members in 30 days'],
+];
+
+function MorningReport() {
+  return (
+    <Box component="section" id="report" sx={{ borderTop: `1px solid ${PALETTE.border1}`, py: { xs: 10, md: 14 } }}>
+      <Container maxWidth="lg" sx={{ px: { xs: 2.5, sm: 4 } }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '5fr 7fr' }, gap: { xs: 5, md: 8 }, alignItems: 'center' }}>
+          <Reveal>
+            <Label>the morning after · Pro</Label>
+            <H2 sx={{ mt: 1.5, maxWidth: 440 }}>A report is waiting when you come back</H2>
+            <Typography color="text.secondary" sx={{ mt: 2, fontSize: '1rem', lineHeight: 1.6, maxWidth: 440 }}>
+              Group analytics answers the questions you would otherwise scroll the chat for.
+            </Typography>
+            <Box component="dl" sx={{ m: 0, mt: 4, borderTop: `1px solid ${PALETTE.border1}` }}>
+              {REPORT_QUESTIONS.map(([q, a]) => (
+                <Box key={q} sx={{ py: 2, borderBottom: `1px solid ${PALETTE.border1}` }}>
+                  <Typography component="dt" sx={{ fontSize: 15, fontWeight: 500 }}>{q}</Typography>
+                  <Typography component="dd" sx={{ ...mono, m: 0, mt: 0.5, fontSize: 13, color: PALETTE.blueLt }}>{a}</Typography>
+                </Box>
+              ))}
+            </Box>
+          </Reveal>
+          <Reveal delay={0.1}>
+            {/* The real analytics screen, fading at its foot */}
+            <Box aria-hidden="true" sx={{
+              borderRadius: '16px', border: `1px solid ${PALETTE.border2}`, overflow: 'hidden', bgcolor: PALETTE.bg2,
+              maxHeight: { xs: 520, md: 560 },
+              maskImage: 'linear-gradient(to bottom, #000 72%, transparent)', WebkitMaskImage: 'linear-gradient(to bottom, #000 72%, transparent)',
+            }}>
+              <Box sx={{ height: 40, display: 'flex', alignItems: 'center', gap: 0.75, px: 2, borderBottom: `1px solid ${PALETTE.border1}` }}>
+                {[0, 1, 2].map((d) => <Box key={d} sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: PALETTE.bg4 }} />)}
+                <Typography sx={{ ...mono, fontSize: 12, color: 'text.disabled', ml: 1.5 }}>Base builders · Analytics</Typography>
+              </Box>
+              <AnalyticsPreview />
+            </Box>
+            <Typography sx={{ ...mono, fontSize: 12, color: 'text.disabled', mt: 1 }}>{tie('Example data, same layout as the group analytics page')}</Typography>
+          </Reveal>
+        </Box>
+      </Container>
+    </Box>
+  );
+}
+
+// ── Pricing: three equal cards, Pro turned light ─────────────────────────────
+
+function Pricing() {
+  const navigate = useNavigate();
+  return (
+    <Box component="section" id="pricing" sx={{ borderTop: `1px solid ${PALETTE.border1}`, py: { xs: 10, md: '100px' } }}>
+      <Container maxWidth="lg" sx={{ px: { xs: 2.5, sm: 4 } }}>
+        <Box sx={{ maxWidth: 1120, mx: 'auto' }}>
+          <Reveal sx={{ textAlign: 'center' }}>
+            <Label>pricing</Label>
+            <H2 sx={{ mt: 1.75 }}>Start free.<br />Upgrade when the group grows.</H2>
+            <Typography color="text.secondary" sx={{ mt: 1.75, fontSize: '1rem', lineHeight: 1.6, maxWidth: 520, mx: 'auto' }}>
+              Every new account gets 14 days of Pro. Pay in USDT, BTC, ETH or 300+ other coins. Plans never renew on their own.
+            </Typography>
+          </Reveal>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: '22px', mt: { xs: 5, md: '44px' }, alignItems: 'stretch' }}>
+            {PLANS.map((p, i) => {
+              const hot = p.popular;
+              const ink = hot ? '#111214' : 'text.primary';
+              return (
+                <Reveal key={p.name} delay={[0, 0.17, 0.26][i]} sx={{
+                  position: 'relative', display: 'flex', flexDirection: 'column', p: '32px 28px', borderRadius: '24px',
+                  // Stacked on a phone, the plan put forward comes first instead of second.
+                  order: { xs: hot ? -1 : 0, md: 0 },
+                  bgcolor: hot ? PALETTE.text1 : PALETTE.bg1, border: `1px solid ${hot ? PALETTE.text1 : PALETTE.border1}`,
+                  boxShadow: hot ? '0 30px 60px -24px rgba(0,0,0,.6)' : 'none', color: ink,
+                }}>
+                  {hot && (
+                    <Typography component="span" sx={{ position: 'absolute', top: -12, left: '50%', transform: 'translateX(-50%)', px: '14px', py: '5px', borderRadius: 999, bgcolor: PALETTE.blue, color: '#0f1012', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      Most popular
+                    </Typography>
+                  )}
+                  <Typography component="h3" sx={{ fontSize: 19, lineHeight: 1.5, fontWeight: 600, letterSpacing: '-0.02em', color: ink }}>{p.name}</Typography>
+                  <Typography sx={{ mt: 0.75, fontSize: 13.5, lineHeight: 1.5, color: hot ? 'rgba(17,18,20,.68)' : 'text.secondary', minHeight: { md: 40 } }}>{p.for}</Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '3px', mt: 2.5 }}>
+                    <Typography component="span" sx={{ mb: '7px', fontSize: 22, lineHeight: '33px', fontWeight: 600, color: ink }}>$</Typography>
+                    <Typography data-figure component="span" sx={{ fontSize: 46, lineHeight: '41.4px', fontWeight: 600, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums', color: ink }}>{p.price}</Typography>
+                    <Typography component="span" sx={{ mb: '7px', ml: 0.5, fontSize: 14, lineHeight: '21px', color: hot ? 'rgba(17,18,20,.68)' : 'text.secondary' }}>{p.unit}</Typography>
+                  </Box>
+                  <Typography sx={{ ...mono, mt: 1, fontSize: 12, lineHeight: '18px', color: hot ? 'rgba(17,18,20,.62)' : 'text.disabled' }}>{p.terms}</Typography>
+                  <Typography sx={{ ...mono, mt: 3, fontSize: 11.5, color: hot ? 'rgba(17,18,20,.62)' : 'text.disabled' }}>What’s included</Typography>
+                  <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.25, display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
+                    {p.features.map((f) => (
+                      <Box component="li" key={f} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, fontSize: 14, lineHeight: '20px', color: hot ? '#1d1e22' : 'text.primary' }}>
+                        <Check sx={{ fontSize: 16, mt: '2px', color: hot ? PALETTE.blueDk : 'text.secondary' }} />{f}
+                      </Box>
+                    ))}
+                  </Box>
+                  <Button
+                    fullWidth size="large"
+                    variant={hot ? 'contained' : 'outlined'}
+                    onClick={() => navigate(p.to)}
+                    sx={{
+                      mt: 3, py: '12px',
+                      ...(hot ? {
+                        bgcolor: '#111214', color: PALETTE.text1, boxShadow: 'none',
+                        '@media (hover: hover)': { '&:hover': { bgcolor: '#26272b', boxShadow: 'none' } },
+                      } : {}),
+                    }}
+                  >
+                    {p.cta}
+                  </Button>
+                </Reveal>
+              );
+            })}
+          </Box>
+          <Typography sx={{ mt: 3.5, textAlign: 'center', fontSize: 13.5, fontWeight: 500, color: 'text.secondary' }}>
+            14-day money-back guarantee · no auto-renew · every account starts with 14 days of Pro
+          </Typography>
+          <Typography sx={{ mt: 1.5, textAlign: 'center', fontSize: 14, color: 'text.secondary' }}>
+            Comparing plans in detail?{' '}
+            <Link component={RouterLink} to="/pricing" sx={{ fontWeight: 600, color: 'text.primary', textUnderlineOffset: '3px', textDecorationThickness: '1px' }}>See the full pricing page</Link>
+          </Typography>
+        </Box>
+      </Container>
+    </Box>
   );
 }
 
@@ -334,6 +368,19 @@ function loadCachedStats() {
   } catch { return null; }
 }
 
+const FOOTER_COLS = [
+  ['Product', [['Tools', '#features'], ['Setup', '#setup'], ['Pricing', '/pricing'], ['Questions', '#faq']]],
+  ['Family', [['Echo', '/echo'], ['Guildizer', '/guildizer-landing']]],
+  ['Company', [['About', '/about'], ['Contact', '/contact'], ['Log in', '/login'], ['Register', '/register']]],
+  ['Legal', [['Terms', '/terms'], ['Privacy', '/privacy'], ['Acceptable use', '/acceptable-use']]],
+];
+
+function FooterLink({ to, children }) {
+  const sx = { display: 'inline-block', py: 0.5, color: 'text.secondary', fontSize: 14, textDecoration: 'none', transition: 'color .2s', '@media (hover: hover)': { '&:hover': { color: 'text.primary' } } };
+  if (to.startsWith('#')) return <Link href={to} sx={sx}>{children}</Link>;
+  return <Link component={RouterLink} to={to} sx={sx}>{children}</Link>;
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function Landing() {
@@ -354,7 +401,6 @@ export default function Landing() {
     setPlatformStats((cur) => cur ?? loadCachedStats());
     setProofKeys((cur) => (cur === undefined ? loadCachedProofKeys() : cur));
   }, []);
-  const [proofRef, proofVisible] = useScrollReveal(0.1);
 
   useEffect(() => {
     let cancelled = false;
@@ -397,10 +443,12 @@ export default function Landing() {
   const liveGroups = platformStats?.groups_managed;
   const showLiveLine = liveGroups > 0 && showProof('groups_managed');
 
+  const [menuAt, setMenuAt] = useState(null);
+  const go = (to) => { setMenuAt(null); if (to.startsWith('#')) window.location.hash = to; else navigate(to); };
   const navLink = { color: 'text.secondary', fontSize: '0.875rem', px: 1.5, minWidth: 0, '&:hover': { color: 'text.primary', bgcolor: 'transparent' } };
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', overflowX: 'clip' }}>
 
       {/* ── Nav ── */}
       <AppBar position="sticky" elevation={0} sx={{ bgcolor: PALETTE.bg0 }}>
@@ -409,7 +457,7 @@ export default function Landing() {
             <Box component="a" href="/" aria-label="Telegizer home" sx={{ display: 'inline-flex' }}><TelegizerLogo size="md" /></Box>
           </Box>
           <Stack direction="row" spacing={0.5} sx={{ display: { xs: 'none', md: 'flex' }, mr: 2 }}>
-            <Button href="#features" sx={navLink}>Features</Button>
+            <Button href="#features" sx={navLink}>Tools</Button>
             <Button onClick={() => navigate('/pricing')} sx={navLink}>Pricing</Button>
             <Button href="#faq" sx={navLink}>FAQ</Button>
           </Stack>
@@ -417,292 +465,193 @@ export default function Landing() {
             <Button variant="contained" onClick={() => navigate('/dashboard')}>Dashboard</Button>
           ) : (
             <Stack direction="row" spacing={1} alignItems="center">
-              <Button onClick={() => navigate('/login')} sx={navLink}>Log in</Button>
+              <Button onClick={() => navigate('/login')} sx={{ ...navLink, display: { xs: 'none', sm: 'inline-flex' } }}>Log in</Button>
               <Button variant="contained" onClick={() => navigate('/register')}>Start free<Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>&nbsp;forever</Box></Button>
             </Stack>
           )}
+          {/* Phones: the three page links (and Log in) live behind one button. */}
+          <IconButton
+            aria-label="Menu"
+            aria-controls="landing-menu"
+            aria-haspopup="menu"
+            aria-expanded={Boolean(menuAt)}
+            onClick={(e) => setMenuAt(menuAt ? null : e.currentTarget)}
+            sx={{ display: { xs: 'inline-flex', md: 'none' }, ml: 1, mr: -1, width: 40, height: 40, borderRadius: '8px', color: 'text.primary' }}
+          >
+            {menuAt ? <CloseRounded /> : <MenuRounded />}
+          </IconButton>
+          <Menu
+            id="landing-menu"
+            anchorEl={menuAt}
+            open={Boolean(menuAt)}
+            onClose={() => setMenuAt(null)}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+            slotProps={{ paper: { sx: { mt: 1, minWidth: 200, bgcolor: PALETTE.bg2, border: `1px solid ${PALETTE.border1}`, borderRadius: '12px' } } }}
+          >
+            {[['Tools', '#features'], ['Pricing', '/pricing'], ['FAQ', '#faq'], ...(token ? [] : [['Log in', '/login']])].map(([label, to]) => (
+              <MenuItem key={label} onClick={() => go(to)} sx={{ minHeight: 44, fontSize: 15 }}>{label}</MenuItem>
+            ))}
+          </Menu>
         </Toolbar>
       </AppBar>
 
-      {/* ── Hero: a five-minute story, without and with Telegizer ── */}
       <Box component="main">
-      <StoryHero
-        story={TELEGIZER_STORY}
-        active="telegram:group"
-        eyebrow="Telegram group protection and growth"
-        title={<>Raids, scams and spam. <Em>Gone</Em> in under a second.</>}
-        sub="Telegizer verifies new members, answers questions with AI and runs quest campaigns with wallet checks, all under your own bot’s name."
-        primary={{ label: 'Protect my group, free', to: '/register' }}
-        secondary={{ label: 'See pricing', to: '/pricing' }}
-        note="Free plan · 14-day Pro trial · No card"
-        extra={showLiveLine && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: { xs: 2, sm: 1.5 }, justifyContent: { xs: 'center', sm: 'flex-start' } }}>
-            <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: PALETTE.green, flexShrink: 0 }} />
-            {/* Members first: a big member count persuades more than a small group count. */}
-            <Typography sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
-              {showProof('members_protected') && platformStats.total_members ? (
-                <><Box component="span" sx={{ color: 'text.primary', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>Protecting {platformStats.total_members.toLocaleString()} members</Box> across {liveGroups.toLocaleString()} groups</>
-              ) : (
-                <>Running in <Box component="span" sx={{ color: 'text.primary', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>{liveGroups.toLocaleString()} groups</Box></>
-              )}
-            </Typography>
+        {/* ── Hero: one evening, the raid struck out ── */}
+        <StoryHero
+          story={TELEGIZER_STORY}
+          active="telegram:group"
+          eyebrow="Telegram group protection and growth"
+          title={<>Raids, scams and spam. <Em>Gone</Em> in under a second.</>}
+          sub={tie('Telegizer verifies new members, answers questions with AI and runs quest campaigns with wallet checks, all under your own bot’s name.')}
+          primary={{ label: 'Protect my group, free', to: '/register' }}
+          secondary={{ label: 'See pricing', to: '/pricing' }}
+          note="Free plan · 14-day Pro trial · No card"
+          extra={showLiveLine && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: { xs: 2, sm: 1.5 }, justifyContent: { xs: 'center', sm: 'flex-start' } }}>
+              <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: PALETTE.green, flexShrink: 0 }} />
+              {/* Members first: a big member count persuades more than a small group count. */}
+              <Typography sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
+                {showProof('members_protected') && platformStats.total_members ? (
+                  <><Box component="span" sx={{ color: 'text.primary', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>Protecting {platformStats.total_members.toLocaleString('en-US')} members</Box> across {liveGroups.toLocaleString('en-US')} groups</>
+                ) : (
+                  <>Running in <Box component="span" sx={{ color: 'text.primary', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>{liveGroups.toLocaleString('en-US')} groups</Box></>
+                )}
+              </Typography>
+            </Box>
+          )}
+        />
+
+        {/* ── Live numbers — only rendered with real data (cache or live API) ── */}
+        {(platformStats || statsLoading) && (
+          <LivePlatformStats stats={platformStats} statsLoading={statsLoading} proofKeys={proofKeys} />
+        )}
+
+        {/* ── The tools, each acting in the chat ── */}
+        <OnDuty />
+
+        {/* ── The morning report ── */}
+        <MorningReport />
+
+        {/* ── Setup ── */}
+        <SetupSteps />
+
+        {/* ── Testimonials: only real, named quotes. Hidden until TESTIMONIALS has entries. ── */}
+        {TESTIMONIALS.length > 0 && (
+          <Box component="section" sx={{ borderTop: `1px solid ${PALETTE.border1}`, py: { xs: 10, md: 14 } }}>
+            <Container maxWidth="lg" sx={{ px: { xs: 2.5, sm: 4 } }}>
+              <Label>from group admins</Label>
+              <H2 sx={{ mt: 1.5, mb: 5 }}>What group admins say</H2>
+              <Grid container spacing={3}>
+                {TESTIMONIALS.map((t) => (
+                  <Grid item xs={12} md={TESTIMONIALS.length === 2 ? 6 : 4} key={t.name}>
+                    <Box component="figure" sx={{ m: 0, height: '100%', display: 'flex', flexDirection: 'column', p: 3, borderRadius: '12px', bgcolor: PALETTE.bg2, border: `1px solid ${PALETTE.border1}` }}>
+                      <Typography component="blockquote" sx={{ m: 0, fontSize: '1rem', lineHeight: 1.6, flex: 1 }}>“{t.quote}”</Typography>
+                      <Box component="figcaption" sx={{ mt: 3 }}>
+                        <Typography sx={{ fontSize: '0.875rem', fontWeight: 500 }}>{t.name}</Typography>
+                        {t.role && <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>{t.role}</Typography>}
+                        {t.community && (
+                          <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
+                            {t.link ? <Link href={t.link} target="_blank" rel="noopener noreferrer" sx={{ color: 'inherit' }}>{t.community}</Link> : t.community}
+                          </Typography>
+                        )}
+                        {t.members && <Typography sx={{ ...mono, fontSize: 12, color: 'text.disabled', mt: 0.5 }}>{t.members}</Typography>}
+                      </Box>
+                    </Box>
+                  </Grid>
+                ))}
+              </Grid>
+            </Container>
           </Box>
         )}
-      />
 
-      {/* ── Live Platform Stats — only rendered with real data (cache or live API) ── */}
-      {(platformStats || statsLoading) && (
-        <LivePlatformStats proofRef={proofRef} proofVisible={proofVisible} stats={platformStats} statsLoading={statsLoading} proofKeys={proofKeys} />
-      )}
+        {/* ── Pricing ── */}
+        <Pricing />
 
-      {/* ── Before / after ── */}
-      <Section alt>
-        <SectionHead
-          label="what changes"
-          title="Managing a group should not be a second job"
-          sub="Connect your bot and choose what to automate. Telegizer runs it in the background."
-        />
-        <Box sx={{ border: `1px solid ${PALETTE.border1}`, borderRadius: '12px', overflow: 'hidden', bgcolor: PALETTE.bg2 }}>
-          <Grid container sx={{ display: { xs: 'none', md: 'flex' }, borderBottom: `1px solid ${PALETTE.border1}` }}>
-            <Grid item md={6} sx={{ px: 3, py: 2 }}><Typography sx={{ fontSize: '0.875rem', color: 'text.disabled' }}>By hand</Typography></Grid>
-            <Grid item md={6} sx={{ px: 3, py: 2, borderLeft: `1px solid ${PALETTE.border1}` }}><Typography sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>With Telegizer</Typography></Grid>
-          </Grid>
-          {BEFORE_AFTER.map(([before, after], i) => (
-            <Grid container key={before} sx={{ borderTop: i ? `1px solid ${PALETTE.border1}` : 'none' }}>
-              <Grid item xs={12} md={6} sx={{ px: { xs: 2.5, md: 3 }, pt: { xs: 2, md: 2.5 }, pb: { xs: 0.5, md: 2.5 }, display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
-                <Remove sx={{ fontSize: 18, color: 'text.disabled', mt: '2px' }} />
-                <Typography sx={{ fontSize: '0.9375rem', color: 'text.secondary' }}>{before}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6} sx={{ px: { xs: 2.5, md: 3 }, pt: { xs: 0.5, md: 2.5 }, pb: { xs: 2, md: 2.5 }, display: 'flex', gap: 1.5, alignItems: 'flex-start', borderLeft: { md: `1px solid ${PALETTE.border1}` } }}>
-                <Check sx={{ fontSize: 18, color: PALETTE.green, mt: '2px' }} />
-                <Typography sx={{ fontSize: '0.9375rem' }}>{after}</Typography>
-              </Grid>
-            </Grid>
-          ))}
-        </Box>
-      </Section>
+        {/* ── Questions ── */}
+        <Questions items={FAQ} />
 
-      {/* ── Features ── */}
-      <Section id="features">
-        <SectionHead label="features" title="Everything a group admin does, built in" sub="Five tools are free on every plan. Pro adds analytics, AI answers, webhooks and campaigns." />
-        <Grid container sx={{ borderTop: `1px solid ${PALETTE.border1}` }}>
-          {FEATURES.map((f, i) => {
-            const Icon = f.icon;
-            return (
-              <Grid item xs={12} sm={6} md={4} key={f.title} sx={{
-                py: 4, pr: { sm: 4 }, pl: { sm: i % 2 ? 4 : 0, md: i % 3 ? 4 : 0 },
-                borderBottom: `1px solid ${PALETTE.border1}`,
-                borderLeft: { sm: i % 2 ? `1px solid ${PALETTE.border1}` : 'none', md: i % 3 ? `1px solid ${PALETTE.border1}` : 'none' },
-              }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mb: 1.5 }}>
-                  <Icon sx={{ fontSize: 18, color: 'text.secondary' }} />
-                  <Typography sx={{ fontSize: '1rem', fontWeight: 500, flex: 1 }}>{f.title}</Typography>
-                  <Typography sx={{ ...mono, fontSize: 12, color: f.plan === 'Pro' ? PALETTE.blueLt : 'text.disabled' }}>{f.plan}</Typography>
-                </Box>
-                <Typography sx={{ fontSize: '0.9375rem', color: 'text.secondary', lineHeight: 1.6 }}>{f.desc}</Typography>
-              </Grid>
-            );
-          })}
-        </Grid>
-      </Section>
-
-      {/* ── How it works ── */}
-      <Section alt>
-        <Grid container spacing={{ xs: 5, md: 8 }}>
-          <Grid item xs={12} md={5}>
-            <SectionHead label="setup" title="Running in about five minutes" sub="No code and no servers. You need a Telegram account and a group you admin." />
-            <Button variant="contained" size="large" onClick={() => navigate('/register')} endIcon={<ArrowForward />} sx={{ mt: { md: -3 } }}>
-              Create a free account
-            </Button>
-          </Grid>
-          <Grid item xs={12} md={7}>
-            <Box component="ol" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-              {STEPS.map((s, i) => (
-                <Box component="li" key={s.title} sx={{ display: 'flex', gap: 3, py: 3, borderTop: `1px solid ${PALETTE.border1}`, '&:last-of-type': { borderBottom: `1px solid ${PALETTE.border1}` } }}>
-                  <Typography sx={{ ...mono, fontSize: '0.875rem', color: 'text.disabled', width: 24, pt: '2px', flexShrink: 0 }}>{String(i + 1).padStart(2, '0')}</Typography>
-                  <Box>
-                    <Typography sx={{ fontSize: '1rem', fontWeight: 500 }}>{s.title}</Typography>
-                    <Typography sx={{ fontSize: '0.9375rem', color: 'text.secondary', mt: 0.5 }}>{s.desc}</Typography>
-                  </Box>
-                </Box>
-              ))}
-            </Box>
-          </Grid>
-        </Grid>
-      </Section>
-
-      {/* ── Testimonials: only real, named quotes. Hidden until TESTIMONIALS has entries. ── */}
-      {TESTIMONIALS.length > 0 && (
-        <Section>
-            <SectionHead label="testimonials" title="What group admins say" sub="From admins running Telegizer in their communities." />
-            <Grid container spacing={3}>
-              {TESTIMONIALS.map((t) => (
-                <Grid item xs={12} md={TESTIMONIALS.length === 2 ? 6 : 4} key={t.name}>
-                  <Box component="figure" sx={{ m: 0, height: '100%', display: 'flex', flexDirection: 'column', p: 3, borderRadius: '12px', bgcolor: PALETTE.bg2, border: `1px solid ${PALETTE.border1}` }}>
-                    <Typography component="blockquote" sx={{ m: 0, fontSize: '1rem', lineHeight: 1.6, flex: 1 }}>“{t.quote}”</Typography>
-                    <Box component="figcaption" sx={{ mt: 3 }}>
-                      <Typography sx={{ fontSize: '0.875rem', fontWeight: 500 }}>{t.name}</Typography>
-                      {t.role && <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>{t.role}</Typography>}
-                      {t.community && (
-                        <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
-                          {t.link
-                            ? <Link href={t.link} target="_blank" rel="noopener noreferrer" sx={{ color: 'inherit' }}>{t.community}</Link>
-                            : t.community}
-                        </Typography>
-                      )}
-                      {t.members && <Typography sx={{ ...mono, fontSize: 12, color: 'text.disabled', mt: 0.5 }}>{t.members}</Typography>}
-                    </Box>
-                  </Box>
-                </Grid>
-              ))}
-            </Grid>
-        </Section>
-      )}
-
-      {/* ── Pricing ── */}
-      <Section alt={HAS_QUOTES}>
-        <SectionHead label="pricing" title="Start free, upgrade when the group grows" sub="Pay with 300+ cryptocurrencies. Plans never auto-renew." />
-        <Grid container spacing={3}>
-          {PLANS.map((plan) => (
-            <Grid item xs={12} md={4} key={plan.name}>
-              <Box sx={{
-                height: '100%', display: 'flex', flexDirection: 'column', p: { xs: 3, md: 4 }, borderRadius: '16px',
-                bgcolor: plan.popular ? PALETTE.bg3 : PALETTE.bg2,
-                border: `1px solid ${plan.popular ? '#3a3b41' : PALETTE.border1}`,
-                boxShadow: plan.popular ? 'inset 0 1px 0 rgba(255,255,255,0.05)' : 'none',
-              }}>
-                <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-                  <Typography sx={{ fontSize: '1.0625rem', fontWeight: 500 }}>{plan.name}</Typography>
-                  {plan.popular && <Typography sx={{ fontSize: '0.8125rem', color: PALETTE.blueLt }}>Most popular</Typography>}
-                </Box>
-                <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mt: 2 }}>
-                  <Typography data-figure sx={{ fontSize: '2.75rem', fontWeight: 500, lineHeight: 1, letterSpacing: '-0.02em' }}>{plan.price}</Typography>
-                  <Typography sx={{ color: 'text.secondary', fontSize: '0.9375rem' }}>{plan.period}</Typography>
-                </Box>
-                <Typography sx={{ fontSize: '0.8125rem', color: 'text.disabled', mt: 1 }}>{plan.note}</Typography>
-                <Button
-                  fullWidth size="large"
-                  variant={plan.popular ? 'contained' : 'outlined'}
-                  sx={{ mt: 3, mb: 3 }}
-                  onClick={() => navigate(plan.tier ? '/pricing' : '/register')}
-                >
-                  {plan.cta}
-                </Button>
-                <Stack spacing={1.25}>
-                  {plan.features.map((f) => (
-                    <Box key={f} sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-                      <Check sx={{ fontSize: 16, color: 'text.secondary' }} />
-                      <Typography sx={{ fontSize: '0.9375rem' }}>{f}</Typography>
-                    </Box>
-                  ))}
-                </Stack>
+        {/* ── The family: two plain rows ── */}
+        <Box component="section" aria-labelledby="family-title" sx={{ borderTop: `1px solid ${PALETTE.border1}`, py: { xs: 7, md: 9 } }}>
+          <Container maxWidth="lg" sx={{ px: { xs: 2.5, sm: 4 } }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '4fr 8fr' }, gap: { xs: 3, md: 8 } }}>
+              <Box>
+                <Label>the telegizer family</Label>
+                <Typography id="family-title" component="h2" sx={{ mt: 1.25, fontSize: { xs: 22, md: 24 }, fontWeight: 500, letterSpacing: '-0.02em', lineHeight: 1.2 }}>
+                  Same team, two more places you run a community
+                </Typography>
               </Box>
-            </Grid>
-          ))}
-        </Grid>
-        <Typography sx={{ ...mono, fontSize: '0.8125rem', color: 'text.disabled', mt: 4 }}>
-          14-day money-back guarantee · no auto-renew · every account starts with 14 days of Pro
-        </Typography>
-      </Section>
-
-      {/* ── FAQ ── */}
-      <Section id="faq" alt={!HAS_QUOTES}>
-        <Grid container spacing={{ xs: 4, md: 8 }}>
-          <Grid item xs={12} md={4}>
-            <SectionHead label="faq" title="Common questions" />
-            <Typography sx={{ fontSize: '0.9375rem', color: 'text.secondary', mt: { md: -3 } }}>
-              Something else? <Link component="button" onClick={() => navigate('/contact')} sx={{ color: 'text.primary', fontSize: 'inherit', verticalAlign: 'baseline' }}>Contact us</Link>
-            </Typography>
-          </Grid>
-          <Grid item xs={12} md={8}>
-            <Box sx={{ borderTop: `1px solid ${PALETTE.border1}` }}>
-              {FAQ.map(({ q, a }) => (
-                <Accordion key={q} disableGutters elevation={0} square
-                  sx={{ bgcolor: 'transparent', border: 'none', borderRadius: '0 !important', borderBottom: `1px solid ${PALETTE.border1}` }}>
-                  <AccordionSummary expandIcon={<ExpandMoreIcon sx={{ fontSize: 20 }} />} sx={{ px: 0, minHeight: 60 }}>
-                    <Typography sx={{ fontSize: '1rem', fontWeight: 500, pr: 2 }}>{q}</Typography>
-                  </AccordionSummary>
-                  <AccordionDetails sx={{ px: 0, pt: 0, pb: 3 }}>
-                    <Typography sx={{ fontSize: '0.9375rem', color: 'text.secondary', lineHeight: 1.65, maxWidth: 640 }}>{a}</Typography>
-                  </AccordionDetails>
-                </Accordion>
-              ))}
+              <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, borderTop: `1px solid ${PALETTE.border1}` }}>
+                {PRODUCT_FAMILY.map((p) => (
+                  <Box component="li" key={p.name} sx={{ borderBottom: `1px solid ${PALETTE.border1}` }}>
+                    <Box component={RouterLink} to={p.to} sx={{
+                      display: 'grid', gridTemplateColumns: { xs: '1fr auto', sm: '160px 1fr auto' }, alignItems: 'center', columnGap: 3, rowGap: 0.5, py: 2.5,
+                      color: 'text.primary', textDecoration: 'none',
+                      '& .fam-arrow': { transition: 'transform .2s cubic-bezier(.22,1,.36,1)' },
+                      '@media (hover: hover)': { '&:hover .fam-arrow': { transform: 'translateX(4px)', color: PALETTE.blueLt } },
+                      '&:focus-visible': { outline: `2px solid ${PALETTE.blue}`, outlineOffset: 2 },
+                    }}>
+                      <Box>
+                        <Typography sx={{ fontSize: 17, fontWeight: 500 }}>{p.name}</Typography>
+                        <Typography sx={{ ...mono, fontSize: 12, color: 'text.disabled' }}>{p.tag}</Typography>
+                      </Box>
+                      <Typography sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, gridRow: { xs: 2, sm: 'auto' }, fontSize: 15, color: 'text.secondary' }}>{p.desc}</Typography>
+                      <ArrowForward className="fam-arrow" sx={{ fontSize: 20, color: 'text.secondary', gridColumn: { xs: 2, sm: 3 }, gridRow: 1 }} />
+                    </Box>
+                  </Box>
+                ))}
+              </Box>
             </Box>
-          </Grid>
-        </Grid>
-      </Section>
-
-      {/* ── Product family (cross-sell — hero stays focused on Telegram) ── */}
-      <Section alt={HAS_QUOTES}>
-        <SectionHead label="the telegizer family" title="One toolkit for every community you run" />
-        <Grid container spacing={3}>
-          {PRODUCT_FAMILY.map((p) => {
-            const Icon = p.icon;
-            return (
-              <Grid item xs={12} md={4} key={p.name}>
-                <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', p: 3, borderRadius: '12px', bgcolor: PALETTE.bg2, border: `1px solid ${PALETTE.border1}` }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mb: 1.5 }}>
-                    <Icon sx={{ fontSize: 18, color: 'text.secondary' }} />
-                    <Typography sx={{ fontSize: '1rem', fontWeight: 500, flex: 1 }}>{p.name}</Typography>
-                    <Typography sx={{ fontSize: '0.8125rem', color: 'text.disabled' }}>{p.tag}</Typography>
-                  </Box>
-                  <Typography sx={{ fontSize: '0.9375rem', color: 'text.secondary', lineHeight: 1.6, flex: 1 }}>{p.desc}</Typography>
-                  <Box sx={{ mt: 2.5 }}>
-                    {p.to ? (
-                      <Button size="small" endIcon={<ArrowForward sx={{ fontSize: '16px !important' }} />} onClick={() => navigate(p.to)} sx={{ px: 0, color: 'text.primary', '&:hover': { bgcolor: 'transparent', color: PALETTE.blueLt } }}>
-                        {p.cta}
-                      </Button>
-                    ) : (
-                      <Typography sx={{ ...mono, fontSize: '0.8125rem', color: 'text.disabled', py: 0.5 }}>you are here</Typography>
-                    )}
-                  </Box>
-                </Box>
-              </Grid>
-            );
-          })}
-        </Grid>
-      </Section>
-
-      {/* ── Final CTA ── */}
-      <Section alt={!HAS_QUOTES} sx={{ py: { xs: 10, md: 14 } }}>
-        <Box sx={{ textAlign: 'center', maxWidth: 560, mx: 'auto' }}>
-          <Typography component="h2" sx={{ fontSize: { xs: '1.875rem', md: '2.5rem' }, fontWeight: 500, lineHeight: 1.15, letterSpacing: '-0.02em' }}>
-            Give your group a moderator that never logs off
-          </Typography>
-          <Typography color="text.secondary" sx={{ mt: 2, fontSize: '1.0625rem' }}>
-            The free plan has no time limit and needs no card.
-          </Typography>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="center" sx={{ mt: 4 }}>
-            <Button variant="contained" size="large" onClick={() => navigate('/register')} sx={{ px: 3 }}>Create free account</Button>
-            <Button variant="outlined" size="large" onClick={() => navigate('/pricing')} sx={{ px: 3 }}>See pricing</Button>
-          </Stack>
+          </Container>
         </Box>
-      </Section>
 
+        {/* ── Closing: a dark band under one falling glow ── */}
+        <Box component="section" aria-labelledby="close-title" sx={{ position: 'relative', overflow: 'hidden', textAlign: 'center', bgcolor: '#0a0b0c', borderTop: `1px solid ${PALETTE.border1}`, px: { xs: 2.5, sm: 4 }, py: { xs: 11, md: 12 } }}>
+          <Box aria-hidden="true" sx={{
+            position: 'absolute', left: '50%', top: -208, width: 760, maxWidth: '140vw', height: 520, transform: 'translateX(-50%)', pointerEvents: 'none',
+            background: 'radial-gradient(50% 50%, rgba(74,159,245,.24) 0%, rgba(74,159,245,.08) 46%, rgba(0,0,0,0) 100%)', filter: 'blur(22px)',
+          }} />
+          <Box sx={{ position: 'relative', maxWidth: 720, mx: 'auto' }}>
+            <Label sx={{ color: 'rgba(236,236,238,.5)' }}>free plan · no card · no time limit</Label>
+            <Typography id="close-title" component="h2" sx={{ mt: 2, fontSize: 'clamp(2rem, 3.4vw, 2.9rem)', lineHeight: 1.08, fontWeight: 500, letterSpacing: '-0.03em', textWrap: 'balance' }}>
+              Give your group a moderator<br />that never logs off
+            </Typography>
+            <Typography sx={{ maxWidth: 480, mx: 'auto', mt: 2, textWrap: 'pretty', fontSize: 16.5, lineHeight: 1.6, color: 'rgba(236,236,238,.66)' }}>
+              Connect it tonight. The next raid is struck out while you sleep.
+            </Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.75} justifyContent="center" alignItems="center" sx={{ mt: 4 }}>
+              <Button variant="contained" size="large" onClick={() => navigate('/register')} endIcon={<ArrowForward />} sx={{ px: '30px', py: '13px', whiteSpace: 'nowrap' }}>
+                Protect my group, free
+              </Button>
+              <Button variant="outlined" size="large" onClick={() => navigate('/pricing')} sx={{ px: '30px', py: '13px', whiteSpace: 'nowrap', color: 'rgba(236,236,238,.85)', borderColor: 'rgba(236,236,238,.22)', '@media (hover: hover)': { '&:hover': { bgcolor: 'rgba(236,236,238,.08)', borderColor: 'rgba(236,236,238,.3)' } } }}>
+                See pricing
+              </Button>
+            </Stack>
+            <Typography sx={{ mt: 2.5, fontSize: 13, color: 'rgba(236,236,238,.58)' }}>Every new account starts with 14 days of Pro.</Typography>
+          </Box>
+        </Box>
       </Box>
 
       {/* ── Footer ── */}
-      <Box component="footer" sx={{ borderTop: `1px solid ${PALETTE.border1}`, py: 6, bgcolor: PALETTE.bg1 }}>
+      <Box component="footer" sx={{ borderTop: `1px solid ${PALETTE.border1}`, pt: { xs: 7, md: 9 }, pb: 5, bgcolor: PALETTE.bg1 }}>
         <Container maxWidth="lg" sx={{ px: { xs: 2.5, sm: 4 } }}>
-          <Grid container spacing={4} alignItems="flex-start">
-            <Grid item xs={12} md={4}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: '2fr repeat(4, 1fr)' }, gap: { xs: 4, md: 4 } }}>
+            <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
               <TelegizerLogo size="sm" />
-              <Typography sx={{ fontSize: '0.875rem', color: 'text.secondary', mt: 1.5 }}>Moderation and growth for Telegram groups</Typography>
-            </Grid>
-            <Grid item xs={12} md={8}>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: { xs: 2, md: 3 }, justifyContent: { md: 'flex-end' } }}>
-                {[
-                  ['Pricing', '/pricing'], ['About', '/about'], ['Contact', '/contact'], ['Log in', '/login'], ['Register', '/register'],
-                  ['Terms', '/terms'], ['Privacy', '/privacy'], ['Acceptable use', '/acceptable-use'],
-                ].map(([label, to]) => (
-                  <Link key={to} component="button" onClick={() => navigate(to)} underline="hover" sx={{ color: 'text.secondary', fontSize: '0.875rem', '&:hover': { color: 'text.primary' } }}>
-                    {label}
-                  </Link>
-                ))}
+              <Typography sx={{ fontSize: 14, color: 'text.secondary', mt: 1.5, maxWidth: 280, lineHeight: 1.55 }}>
+                A bot that moderates, welcomes and reports on your Telegram group while you are away.
+              </Typography>
+            </Box>
+            {FOOTER_COLS.map(([title, links]) => (
+              <Box key={title} component="nav" aria-label={title}>
+                <Typography sx={{ ...mono, fontSize: 12, color: 'text.disabled', mb: 1.25 }}>{title.toLowerCase()}</Typography>
+                <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                  {links.map(([label, to]) => <li key={label}><FooterLink to={to}>{label}</FooterLink></li>)}
+                </Box>
               </Box>
-            </Grid>
-          </Grid>
-          <Typography sx={{ ...mono, fontSize: '0.75rem', color: 'text.disabled', mt: 5 }}>
+            ))}
+          </Box>
+          <Typography sx={{ ...mono, fontSize: 12, color: 'text.disabled', mt: 7, pt: 3, borderTop: `1px solid ${PALETTE.border1}` }}>
             © {year} Telegizer
           </Typography>
         </Container>
@@ -710,4 +659,3 @@ export default function Landing() {
     </Box>
   );
 }
-

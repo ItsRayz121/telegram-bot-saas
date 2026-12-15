@@ -95,7 +95,7 @@ function Avatar({ name, bot, own, skin, size = 28 }) {
 
 function RemovedNote({ reason }) {
   return (
-    <Typography className="st-removed" sx={{ ...mono, fontSize: 11, color: PALETTE.red, mt: 0.5 }}>
+    <Typography className="st-removed" sx={{ ...mono, fontSize: 11, color: '#f26d71', mt: 0.5 }}>
       removed · {reason}
     </Typography>
   );
@@ -105,7 +105,7 @@ function RemovedNote({ reason }) {
 function Body({ row, removed, skin }) {
   const struck = !!removed;
   return (
-    <Box sx={{ position: 'relative', opacity: struck ? 0.5 : 1, transition: 'opacity 0.3s ease' }}>
+    <Box sx={{ position: 'relative', opacity: struck ? 0.56 : 1, transition: 'opacity 0.3s ease' }}>
       {row.type === 'fwd' && skin !== 'echo' && (
         <Typography sx={{ fontSize: 11.5, color: SKIN[skin].accentLt, mb: 0.25 }}>Forwarded from {row.from}</Typography>
       )}
@@ -427,7 +427,7 @@ function StoryCard({ row, skin, story }) {
   }
 }
 
-function Row({ row, removed, story }) {
+export function Row({ row, removed, story }) {
   if (row.type === 'service') return <ServiceLine row={row} />;
   if (row.type === 'card') return <StoryCard row={row} skin={story.skin} story={story} />;
   if (row.type === 'sticker') return <StickerMsg row={row} story={story} />;
@@ -574,7 +574,7 @@ export function StoryPlayer({ story }) {
                 aria-label={`Chapter ${i + 1}: ${sc.title}`}
                 aria-current={i === sceneIdx ? 'step' : undefined}
                 sx={{
-                  flex: 1, height: 24, p: 0, border: 0, bgcolor: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center',
+                  flex: 1, height: 32, p: 0, border: 0, bgcolor: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center',
                   '&:focus-visible': { outline: `2px solid ${s.accent}`, outlineOffset: 2, borderRadius: '4px' },
                 }}
               >
@@ -634,7 +634,7 @@ export function StoryPlayer({ story }) {
                 <Typography sx={{ ...mono, fontSize: 13, color: sc.tone === 'alarm' ? PALETTE.red : s.accentLt }}>{sc.time}</Typography>
                 <Typography sx={{ fontSize: { xs: 16, sm: 17 }, fontWeight: 500, letterSpacing: '-0.01em' }}>{sc.title}</Typography>
               </Box>
-              <Typography sx={{ fontSize: { xs: 13.5, sm: 14 }, color: 'text.secondary', lineHeight: 1.5, mt: 0.5, maxWidth: 480 }}>{sc.body}</Typography>
+              <Typography sx={{ fontSize: { xs: 13.5, sm: 14 }, color: 'text.secondary', lineHeight: 1.5, mt: 0.5, maxWidth: 480, textWrap: 'pretty' }}>{sc.body.replace(/ (\S+)$/, '\u00a0$1')}</Typography>
             </Box>
           );
         })}
@@ -727,7 +727,7 @@ export default function StoryHero({ story, active, eyebrow, title, sub, subShort
             )}
             {/* Phones: one full-width action, pricing as a quiet link. Wider screens: two buttons side by side. */}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0.5, sm: 1.5 }} alignItems={{ xs: 'stretch', sm: 'center' }} sx={{ mt: { xs: 3, md: 5 } }}>
-              <Button variant="contained" size="large" onClick={() => navigate(primary.to)} endIcon={<ArrowForward />} sx={{ px: 3, whiteSpace: 'nowrap' }}>
+              <Button data-main-action variant="contained" size="large" onClick={() => navigate(primary.to)} endIcon={<ArrowForward />} sx={{ px: 3, whiteSpace: 'nowrap' }}>
                 {primary.label}
               </Button>
               <Button variant="outlined" size="large" onClick={() => navigate(secondary.to)} sx={{ display: { xs: 'none', sm: 'inline-flex' }, px: 3, whiteSpace: 'nowrap' }}>
