@@ -197,3 +197,26 @@ def test_kill_switch(env, monkeypatch):
     r = _add(env)
     monkeypatch.setenv("REWARDS_ENABLED", "0")
     assert rewards.buy(G, r["id"], 7, "ann").startswith("The shop is closed")
+
+
+def test_retention_keeps_pending_and_per_member_limited_redemptions(env):
+    import retention
+    from database import SessionLocal
+    from models import Reward, RewardRedemption
+    db = SessionLocal()
+    free = Reward(guild_id=G, name="Free", cost=1)
+    once = Reward(guild_id=G, name="Once", cost=1, per_member=1)
+    db.add_all([free, once])
+    db.flush()
+    old = datetime.utcnow() - timedelta(days=retention.AUDIT_DAYS + 5)
+    for rid, status in ((free.id, "done"), (free.id, "pending"), (once.id, "done")):
+        db.add(RewardRedemption(reward_id=rid, guild_id=G, user_id=7, reward_name="x", cost=1, status=status,
+                                created_at=old))
+    db.commit()
+    where = next(t[3] for t in retention._TABLES if t[0] == "reward_redemptions")
+    assert retention._prune_table(db, "reward_redemptions", "created_at", retention.AUDIT_DAYS,
+                                  dry_run=False, extra_where=where) == 1
+    left = {(r.reward_id, r.status) for r in db.query(RewardRedemption).all()}
+    assert left == {(free.id, "pending"), (once.id, "done")}
+    db.close()
+    SessionLocal.remove()

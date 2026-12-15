@@ -7,7 +7,7 @@ import { toast } from 'react-toastify';
 import EmptyState from '../EmptyState';
 
 export const COMMUNITY_HELP = {
-  starboard: 'When a message gets enough reactions, the bot forwards it to your Hall of Fame: a topic here, or a channel where the bot is an admin. The bot must be an admin of the group to see reactions.',
+  starboard: 'When a message gets enough reactions, the bot forwards it to your Hall of Fame: a topic here, or a channel you and the bot both admin (connect your Telegram account in Settings first). The bot must be an admin of the group to see reactions.',
   boosts: 'When a member boosts the group with Telegram Premium, they get XP and the bot can thank them. Each boost counts once. The bot must be an admin to see boosts.',
   leave: 'A short note when a member leaves on their own. Removals by admins get no note.',
 };

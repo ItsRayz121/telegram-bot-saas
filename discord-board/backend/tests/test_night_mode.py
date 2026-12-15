@@ -197,3 +197,21 @@ def test_dashboard_checks(env):
     assert r.status_code == 400 and "text channel" in r.get_json()["message"]
     r = env.owner.put(URL, json={"enabled": True, "start": "23:00", "end": "07:00", "channel_ids": []})
     assert r.status_code == 400
+
+
+def test_a_crash_while_locking_never_loses_the_original(env, monkeypatch):
+    """The "before" is saved first: if the process dies mid-lock, reopening still restores it."""
+    import discord_api
+    turn_on(env)
+    original = dict(env.overwrites)
+
+    def dies_after_locking(channel_id, *a, **k):
+        env.put(channel_id, *a, **k)
+        raise RuntimeError("worker killed")
+    monkeypatch.setattr(discord_api, "set_channel_overwrite", dies_after_locking)
+    night_mode.run_due(NIGHT)
+    assert str(CH_A) in (_lock().saved or {})                                # committed before the lock
+    monkeypatch.setattr(discord_api, "set_channel_overwrite", env.put)
+    night_mode.run_due(NIGHT.replace(minute=40))                             # finishes CH_B, keeps CH_A's true "before"
+    night_mode.run_due(DAY)
+    assert env.overwrites == original

@@ -33,6 +33,7 @@ def app():
         db.add(UserGuild(user_id=o, guild_id=gid, is_owner=True, can_manage=True))
     db.add(UserGuild(user_id=MANAGER, guild_id=GUILDS[0], is_owner=False, can_manage=True))
     db.add(Member(guild_id=GUILDS[0], user_id=SPAMMER, username="spammer"))
+    db.add(Member(guild_id=GUILDS[3], user_id=SPAMMER, username="spammer"))
     db.commit()
     db.close()
     SessionLocal.remove()
@@ -161,3 +162,28 @@ def test_ban_here_bans_through_discord(env, monkeypatch):
     assert env[MANAGER].post(url(tail=f"/{eid}/ban")).status_code == 200
     assert calls == [(GUILDS[0], SPAMMER, "Guildizer spam list (suspected)")]
     assert status() == "suspected"                                              # not a new signal
+
+
+def test_a_server_acts_only_on_its_own_members_and_never_sees_review_notes(env, monkeypatch):
+    import discord_api
+    monkeypatch.setattr(discord_api, "ban_member", lambda *a, **k: None)
+    for gid in GUILDS[:3]:
+        spam_list.record_ban(gid, SPAMMER, "spammer", "spam")
+    from database import SessionLocal
+    db = SessionLocal()
+    entry = spam_list.find(db, SPAMMER)
+    spam_list.decide(db, entry.id, True, 1, "private: seen in the abuse queue")
+    eid = entry.id
+    db.close()
+    SessionLocal.remove()
+    env[OWNERS[2]].put(url(GUILDS[2], "/settings"), json={"enabled": True})      # SPAMMER isn't a member there
+    assert env[OWNERS[2]].post(url(GUILDS[2], f"/{eid}/ban")).status_code == 404
+    assert env[OWNERS[2]].post(url(GUILDS[2], f"/{eid}/vouch"), json={}).status_code == 404
+    env[OWNERS[3]].put(url(GUILDS[3], "/settings"), json={"enabled": False})
+    assert env[OWNERS[3]].post(url(GUILDS[3], f"/{eid}/ban")).status_code == 409   # not taking part
+    flagged = env[MANAGER].get(url()).get_json()["flagged"]
+    assert flagged and "review_note" not in flagged[0]
+    banned = env[MANAGER].post(url(tail=f"/{eid}/ban")).get_json()["entry"]
+    assert "review_note" not in banned
+    r = env[OWNERS[0]].post(url(tail="/report"), json={"user_id": str(SPAMMER), "note": "more scam links"})
+    assert r.status_code == 201 and r.get_json() == {"ok": True}

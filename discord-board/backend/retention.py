@@ -83,7 +83,11 @@ _TABLES = [
     ("giveaway_entries", "created_at", DEFAULT_DAYS),
     ("quiz_answers", "created_at", DEFAULT_DAYS),       # feeds a 30-day leaderboard
     ("quiz_rounds", "created_at", AUDIT_DAYS),          # scheduled 60 days ahead at most, open a day at most
-    ("reward_redemptions", "created_at", AUDIT_DAYS),   # a year of history, as for giveaways
+    # A year of history, as for giveaways. A pending request is never deleted, and nor is
+    # a redemption of a reward with a per-member limit: it is what enforces that limit.
+    ("reward_redemptions", "created_at", AUDIT_DAYS,
+     "status <> 'pending' AND reward_id NOT IN "
+     "(SELECT id FROM rewards WHERE per_member IS NOT NULL)"),
     ("activity_streaks", "updated_at", AUDIT_DAYS),     # a member silent for that long
     ("game_guesses", "created_at", AUDIT_DAYS),
     ("game_rounds", "created_at", AUDIT_DAYS, "status <> 'live'"),

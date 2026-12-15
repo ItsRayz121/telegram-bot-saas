@@ -33,8 +33,8 @@ def report_spammer(guild, body):
     note = str(body.get("note") or "").strip()
     if len(note) < 5:
         return jsonify(error="invalid", message="Say what they did, in a few words."), 400
-    e = spam_list.report(g.db, guild, str(body.get("user_id") or "").strip(), note=note[:300])
-    return jsonify(entry=e.to_dict() if e else None), 201
+    spam_list.report(g.db, guild, str(body.get("user_id") or "").strip(), note=note[:300])
+    return jsonify(ok=True), 201          # never the entry: a report must not reveal what others said
 
 
 @guild_route(spam_list_bp, BASE + "/<int:entry_id>/ban", ["POST"])

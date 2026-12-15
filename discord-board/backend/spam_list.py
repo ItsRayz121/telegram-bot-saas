@@ -267,7 +267,14 @@ def overview(db, guild, user_id=None) -> dict:
                                                    SpamListEntry.status.in_(FLAGGED)).all())
     mine = {s.user_id: s.kind for s in db.query(SpamSignal).filter_by(owner_id=guild.owner_id)
             .filter(SpamSignal.user_id.in_([e.user_id for e in flagged] or [0]))}
-    return {**base, "flagged": [{**e.to_dict(), "your_mark": mine.get(e.user_id)} for e in flagged[:100]]}
+    return {**base, "flagged": [{**public(e), "your_mark": mine.get(e.user_id)} for e in flagged[:100]]}
+
+
+def public(entry) -> dict:
+    """What a server's managers see: never the platform team's private review note."""
+    d = entry.to_dict()
+    d.pop("review_note", None)
+    return d
 
 
 def report(db, guild, user_id, name="", note=""):
@@ -279,17 +286,20 @@ def report(db, guild, user_id, name="", note=""):
     return evaluate(db, int(user_id), name)
 
 
-def _flagged(db, entry_id):
+def _flagged(db, guild, entry_id):
+    """A flagged entry this server may act on: it takes part, and the person is one of its members.
+    Anything else reads as not found, so ids can't be probed."""
+    if not _taking_part(db, guild):
+        raise SpamListError("This server doesn't take part in the spam list.", 409, "off")
     entry = db.get(SpamListEntry, entry_id)
-    if entry is None or entry.status not in FLAGGED:
+    if (entry is None or entry.status not in FLAGGED
+            or not db.query(Member.user_id).filter_by(guild_id=guild.id, user_id=entry.user_id).first()):
         raise SpamListError("That person isn't on the list any more.", 404, "not_found")
     return entry
 
 
 def vouch(db, guild, entry_id, note=""):
-    entry = _flagged(db, entry_id)
-    if not _taking_part(db, guild):
-        raise SpamListError("This server doesn't take part in the spam list.", 409, "off")
+    entry = _flagged(db, guild, entry_id)
     _put_signal(db, guild, entry.user_id, "vouch", note or "Not a spammer")
     return evaluate(db, entry.user_id)
 
@@ -299,7 +309,7 @@ def ban_here(db, guild, entry_id, admin_name=""):
     import discord_api
     import requests
     from team_direct import bot_token_for
-    entry = _flagged(db, entry_id)
+    entry = _flagged(db, guild, entry_id)
     try:
         discord_api.ban_member(guild.id, entry.user_id, reason=f"{REASON} ({entry.status})", token=bot_token_for(db, guild))
     except requests.RequestException as exc:
@@ -309,7 +319,7 @@ def ban_here(db, guild, entry_id, admin_name=""):
     protection.log_event(db, guild.id, "spam_list", "ban", user_id=entry.user_id, username=entry.name or "",
                          detail=f"Banned from the dashboard{' by ' + admin_name if admin_name else ''} (spam list, {entry.status}).")
     db.commit()
-    return entry.to_dict()
+    return public(entry)
 
 
 # ── Platform admin ───────────────────────────────────────────────────────────

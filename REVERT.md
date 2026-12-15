@@ -5574,7 +5574,7 @@ git push origin main
 - A boost pays once per boost id and at most 4 times per member per group in 30 days (tests).
 - A leave note only goes out when the person left on their own (tests). A reaction, boost or leave error is logged and never breaks message handling.
 
-## `<sha>` — Skill mini-games on Telegram and Discord (AI & Integrations → Quizzes)
+## `e9c8ac6` — Skill mini-games on Telegram and Discord (AI & Integrations → Quizzes)
 **Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (short group messages are checked against a live game), XP, a scheduler step (Telegram) and a 1-minute loop (Discord worker)
 
 ### What changed
@@ -5586,7 +5586,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert e9c8ac6
 git push origin main
 ```
 
@@ -5604,6 +5604,35 @@ git push origin main
 - The answer is never sent to the dashboard while a game is live, and the scrambled word never contains it in plain form (tests).
 - A 4th guess is ignored; a stopped game reads no more answers; the kill switch pays no XP (tests). A game error never breaks message handling.
 - The Discord win reply pings nobody (`allowed_mentions` none), whatever a member's name contains.
+
+## `<fixsha>` — Review fixes: night-mode lock order, starboard channel owner, spam-list scope, reward retention
+**Date:** 2026-12-15 · **Risk:** medium · **Touches:** data deletion (retention rules), Discord channel permissions, a live dashboard rule (starboard channel)
+
+### What changed
+- **Night mode (Discord):** each channel's original permissions are saved and committed *before* it is locked. Before, a crash between locking and saving could make night mode record its own lock as the original and never open the channel again.
+- **Starboard (Telegram):** a Hall of Fame channel is accepted only if the group owner's connected Telegram account is an admin of it. Before, any channel the bot could see was accepted, including another customer's. Owners without a connected Telegram account must connect it first (or leave the channel empty and post in the group).
+- **Spam list (Guildizer):** a server can ban or vouch only for entries that are its own members and only while it takes part; other ids read as not found. Dashboards never receive the platform team's review note, and a report no longer returns the entry.
+- **Retention (both platforms):** reward redemptions are kept when they are still pending (Discord was deleting them) or when the reward has a per-member limit (deleting them would have let members buy it again). Discord retention gained Telegram's optional where-clause; live game rounds are never pruned.
+
+### To revert
+```bash
+git revert <fixsha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old behaviour of all four, including the bugs above.
+- ⚠️ Starboard channels already saved stay saved either way; the check runs on save.
+- ⚠️ Rows retention already deleted before this fix (pending Discord requests, limited-reward history) do not come back.
+
+### Kill switch
+None new. Existing ones still apply: `NIGHT_MODE=off`, `STARBOARD_ENABLED=0`, `SPAM_LIST_ENABLED=0`, `RETENTION_ENABLED=0` (stops all pruning).
+
+### Safety properties (verified, not assumed)
+- A worker killed right after locking a channel still reopens it exactly as before (test).
+- Retention deletes an old finished redemption but keeps a pending one and one of a per-member-limited reward (tests on both platforms, official and custom bots on Telegram).
+- Starboard refuses a channel the owner doesn't admin and asks for a connected account when there is none (tests, both bot types).
+- A server can't ban or vouch for a non-member's entry, can't act while not taking part, and never sees `review_note` (tests).
 
 ## Template — copy this for the next change
 

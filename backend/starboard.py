@@ -54,6 +54,19 @@ def _channel_ok(value) -> bool:
     return (value.startswith("@") and 5 <= len(v) <= 32 and v.replace("_", "").isalnum()) or value.lstrip("-").isdigit()
 
 
+def _owner_runs(ref, channel):
+    """The bot may be an admin of many channels, some of them other customers'. Posting is
+    only allowed into one the group's owner runs, checked with their linked Telegram account."""
+    from .models import User, db
+    owner = db.session.get(User, ref.owner_id) if ref.owner_id else None
+    tg_id = getattr(owner, "telegram_user_id", None)
+    if not tg_id or not str(tg_id).lstrip("-").isdigit():
+        raise StarboardError("Connect your Telegram account in Settings first, so we can check you run that channel.")
+    ok, res = group_ref.telegram_call(ref.token(), "getChatMember", chat_id=channel, user_id=int(tg_id), timeout=8)
+    if not ok or (res or {}).get("status") not in ("creator", "administrator"):
+        raise StarboardError("You need to be an admin of that channel.")
+
+
 def save_settings(ref, body) -> dict:
     for key, lo, hi, what in (("threshold", 2, 100, "Reactions needed"), ("xp", 0, 500, "XP for the author")):
         if body.get(key) not in (None, "") and _int(body.get(key), lo, hi, None) is None:
@@ -69,6 +82,8 @@ def save_settings(ref, body) -> dict:
         if not ok:
             raise StarboardError("The bot can't see that channel. Add it to the channel as an admin first.")
         channel = str(res.get("id") or channel)
+        if channel != str(ref.chat_id):
+            _owner_runs(ref, channel)
     cfg = config({**body, "channel": channel})
     ref.save_section(KEY, cfg)
     return cfg

@@ -232,3 +232,19 @@ def test_csv_cells_cannot_run_formulas():
     assert rewards._cell("=HYPERLINK(1)") == "'=HYPERLINK(1)"
     assert rewards._cell("@ann") == "'@ann"
     assert rewards._cell("Ann") == "Ann"
+
+
+def test_retention_keeps_pending_and_per_member_limited_redemptions(env):
+    from backend import retention
+    free, once = add(env, name="Free", cost=1), add(env, name="Once", cost=1, per_member=1)
+    old = datetime.utcnow() - timedelta(days=retention.AUDIT_DAYS + 5)
+    with env.app.app_context():
+        for rid, status in ((free["id"], "done"), (free["id"], "pending"), (once["id"], "done")):
+            db.session.add(RewardRedemption(reward_id=rid, chat_id=CHAT, bot_key=env.bot_key, user_id="7",
+                                            reward_name="x", cost=1, status=status, created_at=old))
+        db.session.commit()
+        where = next(t[3] for t in retention._TABLES if t[0] == "reward_redemptions")
+        assert retention._prune_table("reward_redemptions", "created_at", retention.AUDIT_DAYS,
+                                      extra_where=where, dry_run=False) == 1
+        left = {(r.reward_id, r.status) for r in RewardRedemption.query.all()}
+        assert left == {(free["id"], "pending"), (once["id"], "done")}

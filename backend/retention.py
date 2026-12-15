@@ -89,7 +89,10 @@ _TABLES = [
     ("game_guesses", "created_at", DEFAULT_DAYS, None),
     ("game_rounds", "created_at", AUDIT_DAYS, "status IN ('won', 'ended', 'cancelled')"),
     # Never a request an admin still has to answer.
-    ("reward_redemptions", "created_at", AUDIT_DAYS, "status <> 'pending'"),
+    # A redemption of a reward with a per-member limit is kept: it is what enforces it.
+    ("reward_redemptions", "created_at", AUDIT_DAYS,
+     "status <> 'pending' AND reward_id NOT IN "
+     "(SELECT id FROM rewards WHERE per_member IS NOT NULL)"),
     ("activity_streaks", "updated_at", AUDIT_DAYS, None),          # a member silent for that long
     # Never an open ticket or its messages.
     ("ticket_messages", "created_at", AUDIT_DAYS, "ticket_id IN (SELECT id FROM tickets WHERE status = 'closed')"),

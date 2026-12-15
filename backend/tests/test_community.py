@@ -41,6 +41,9 @@ def env(request, monkeypatch):
         if method == "editMessageText":
             e.edits.append(p)
             return True, True
+        if method == "getChatMember":
+            admin = p["chat_id"] == "-1009" and p["user_id"] == 555
+            return True, {"status": "administrator" if admin else "left"}
         if method == "getChat":
             return (True, {"id": -1009}) if p["chat_id"] in ("@halloffame", "-1009") else (False, "Bad Request: chat not found")
         if method == "forwardMessage" and not e.refuse:
@@ -58,6 +61,7 @@ def env(request, monkeypatch):
         db.create_all()
         owner, other = (User(email=f"{n}@x.io", full_name=n, auth_provider="email") for n in "ab")
         owner.subscription_tier = "pro"
+        owner.telegram_user_id = "555"                        # runs @halloffame
         db.session.add_all([owner, other])
         db.session.flush()
         if request.param == "official":
@@ -121,6 +125,20 @@ def test_starboard_settings(env):
     r = env.api("put", "/starboard", enabled=True, threshold=3, emoji="⭐", channel="@halloffame", xp=25)
     assert r.status_code == 200 and r.get_json()["settings"]["channel"] == "-1009"
     assert env.client.get(env.url + "/starboard", headers=env.stranger).status_code == 404
+
+
+def test_starboard_channel_must_be_one_the_owner_runs(env):
+    """The bot may admin other customers' channels: never post into one the owner doesn't run."""
+    def link(tg_id):
+        User.query.filter_by(email="a@x.io").update({"telegram_user_id": tg_id})
+        db.session.commit()
+        db.session.expire_all()
+    link("556")
+    r = env.api("put", "/starboard", enabled=True, channel="@halloffame")
+    assert r.status_code == 400 and "admin of that channel" in r.get_json()["error"]
+    link(None)
+    r = env.api("put", "/starboard", enabled=True, channel="@halloffame")
+    assert r.status_code == 400 and "Connect your Telegram" in r.get_json()["error"]
 
 
 def test_counts_only_the_chosen_emoji_once_per_person(env):

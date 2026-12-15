@@ -136,10 +136,14 @@ def _overwrite(channel, role_id):
 
 
 def close(db, guild, cfg, lock) -> str | None:
-    """Lock the channels. Returns a problem or None. The caller commits."""
+    """Lock the channels. Returns a problem or None. The caller commits.
+
+    Each channel's "before" is committed *before* the lock is applied, so a crash in
+    between can never leave a lock we don't know how to undo. A saved entry for a
+    channel that was never locked is harmless: reopening just puts back what was there."""
     token = bot_token_for(db, guild)
     channels = {str(c["id"]): c for c in discord_api.get_guild_channels(guild.id, token)}
-    saved, problem = {}, None
+    locked, problem = [], None
     for cid in cfg["channel_ids"]:
         ch = channels.get(cid)
         if ch is None or cid in (lock.saved or {}):        # gone, or already locked by us: keep its true "before"
@@ -147,17 +151,20 @@ def close(db, guild, cfg, lock) -> str | None:
         before = _overwrite(ch, guild.id)
         allow = int(before["allow"]) if before else 0
         deny = int(before["deny"]) if before else 0
+        lock.saved = {**(lock.saved or {}), cid: before}
+        db.commit()
         try:
             discord_api.set_channel_overwrite(int(cid), guild.id, allow & ~LOCK, deny | LOCK, token, "Night mode")
-            saved[cid] = before
+            locked.append(cid)
         except requests.RequestException as exc:
+            lock.saved = {k: v for k, v in (lock.saved or {}).items() if k != cid}
+            db.commit()
             problem = f"#{ch.get('name', cid)}: {_why(exc)}"
             break
-    lock.saved = {**(lock.saved or {}), **saved}
     if problem:
         return problem
     if cfg["notify"]:
-        for cid in saved:
+        for cid in locked:
             try:
                 discord_api.post_message(int(cid), token, render(cfg["close_message"] or DEFAULT_CLOSE, cfg))
             except requests.RequestException:
