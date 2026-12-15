@@ -5605,7 +5605,7 @@ git push origin main
 - A 4th guess is ignored; a stopped game reads no more answers; the kill switch pays no XP (tests). A game error never breaks message handling.
 - The Discord win reply pings nobody (`allowed_mentions` none), whatever a member's name contains.
 
-## `<fixsha>` — Review fixes: night-mode lock order, starboard channel owner, spam-list scope, reward retention
+## `b414256` — Review fixes: night-mode lock order, starboard channel owner, spam-list scope, reward retention
 **Date:** 2026-12-15 · **Risk:** medium · **Touches:** data deletion (retention rules), Discord channel permissions, a live dashboard rule (starboard channel)
 
 ### What changed
@@ -5616,7 +5616,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <fixsha>
+git revert b414256
 git push origin main
 ```
 
