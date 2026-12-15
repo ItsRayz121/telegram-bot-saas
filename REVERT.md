@@ -5543,7 +5543,7 @@ git push origin main
 - A spam-list ban never counts as a new signal; our own "Guildizer spam list" bans are never read as spam bans; one owner counts once across servers; an unban withdraws that owner's signal (tests).
 - Only the server owner can change taking part and auto-ban; managers can report, ban here and vouch (tests). A failed check never blocks the welcome flow or the ban event.
 
-## `<sha>` — Telegram starboard, boost rewards and leave message
+## `900eccc` — Telegram starboard, boost rewards and leave message
 **Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (reaction, boost and leave handlers on every bot), XP, messages posted in groups
 
 ### What changed
@@ -5555,7 +5555,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 900eccc
 git push origin main
 ```
 
