@@ -62,6 +62,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `REWARDS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Stops buying in the rewards shop: shop buttons say "closed", no points are spent. The dashboard (rewards, approvals, CSV) still works. |
 | `STREAKS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker), set per service.** Stops counting activity streaks: no milestone posts, no streak XP. Streaks are not reset; days missed while it is off break streaks as usual. |
 | `TICKETS_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** Stops taking ticket messages: the ticket link and Reply button answer "doesn't take messages". Admins can still read, answer and close existing tickets from the dashboard. |
+| `NIGHT_MODE` | `off` | **Guildizer (worker).** Same name as Telegizer's, set per service. Discord night mode never closes channels, but still opens every channel it closed, exactly as it was. |
+| `SPAM_LIST_ENABLED` | `0` | **Guildizer (worker + web API).** The Guildizer spam list stops: no spam bans recorded, joins not checked, nobody auto-banned. People it already banned stay banned. `SPAM_LIST_MIN_OWNERS` (default 3) works the same as on Telegizer. |
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
 | `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
 | `SOCIAL_ALERTS_ENABLED` | `0` | **Guildizer + Telegizer.** Social alerts stop checking and posting. Alerts are kept. |
@@ -5506,6 +5508,37 @@ git push origin main
 - The private handler only acts after the person opened a ticket link or pressed Reply in the last 30 minutes; otherwise it steps aside and appeals (group -2) and the rest run as before.
 - An answer that can't be delivered (member blocked the bot) is not saved, and the admin sees the error (test).
 - A member can close only their own ticket; a closed ticket can't be answered or reopened once a newer one is open (409, tests on official and custom bots).
+
+## `<sha>` — Discord night mode and the Guildizer spam list (Moderation)
+**Date:** 2026-12-15 · **Risk:** medium · **Touches:** channel permissions on Discord, bans (auto-ban on join), bot hot path (ban, unban and join events), a new 1-minute loop
+
+### What changed
+- **Night mode** (Moderation → Behavior): chosen channels (up to 10) go read-only for @everyone in a daily window, in the server's chosen time zone and nights. Before locking, the bot saves the channel's exact @everyone overwrite (or that it had none) and puts it back when the night ends. Roles allowed to send (staff) still can. Optional notices at close and open.
+  - A 1-minute loop in the worker; it only visits servers that use night mode (a `night_locks` row), so it costs nothing elsewhere.
+  - Retry cap: a close is tried 3 times, 5 minutes apart; then whatever got locked is opened again, the night is skipped and the owner is told once. Opening retries every 5 minutes until it works, so nothing stays locked.
+- **Guildizer spam list** (Moderation → AutoMod): Discord accounts banned for spam by 3+ separate server owners within 30 days are "suspected"; dashboard reports are "reported". Only a platform admin confirms or clears (`/api/admin/spam-list`). Servers take part unless the owner switches it off; auto-ban of confirmed spammers is off unless the owner switches it on; "Not a spammer" stops auto-ban in that server. Kept apart from the Telegizer list: a Telegram id says nothing about a Discord account.
+- New tables (created automatically): `night_locks`, `spam_signals`, `spam_list`.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ⚠️ **Open locked channels first.** If a revert lands during the night window, the loop that reopens is gone: the channels stay read-only with our overwrite. Set `NIGHT_MODE=off`, wait a minute until the dashboard no longer says "Closed now", then revert. If it's too late, remove the @everyone Send Messages deny by hand in each channel.
+- ⚠️ People the spam list banned on join stay banned; unban them in Discord if needed. Spam bans other servers recorded stay in `spam_signals`.
+- ⚠️ Notices already posted stay in the channels.
+- ⚠️ The three tables stay; drop them by hand only if you want them gone.
+
+### Kill switch
+`NIGHT_MODE=off` and `SPAM_LIST_ENABLED=0`, on the Guildizer services.
+
+### Safety properties (verified, not assumed)
+- Channels reopen exactly as they were: its own overwrite comes back with the same allow/deny, a channel that had none gets ours removed; a channel already locked by us is never re-saved as "before" (tests).
+- Close gives up after 3 tries and reopens what it locked; reopen keeps trying; the kill switch still opens (tests).
+- A spam-list ban never counts as a new signal; our own "Guildizer spam list" bans are never read as spam bans; one owner counts once across servers; an unban withdraws that owner's signal (tests).
+- Only the server owner can change taking part and auto-ban; managers can report, ban here and vouch (tests). A failed check never blocks the welcome flow or the ban event.
 
 ## Template — copy this for the next change
 

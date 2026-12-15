@@ -1,8 +1,9 @@
-"""Dashboard endpoints for the rewards shop (rewards.py) and activity streaks (streaks.py)."""
+"""Dashboard endpoints for the rewards shop (rewards.py), activity streaks (streaks.py) and night mode (night_mode.py)."""
 from __future__ import annotations
 
 from flask import Blueprint, Response, g, jsonify
 
+import night_mode
 import rewards
 import streaks
 from social_alerts_api import guild_route
@@ -67,3 +68,14 @@ def streaks_overview(guild, body):
 def save_streaks(guild, body):
     streaks.save_settings(g.db, guild, body)
     return jsonify(streaks.overview(g.db, guild))
+
+
+@guild_route(rewards_bp, "/api/guilds/<int:guild_id>/night-mode", ["GET"])
+def night_mode_overview(guild, body):
+    return jsonify(night_mode.overview(g.db, guild))
+
+
+@guild_route(rewards_bp, "/api/guilds/<int:guild_id>/night-mode", ["PUT"])
+def save_night_mode(guild, body):
+    night_mode.save_settings(g.db, guild, body)
+    return jsonify(night_mode.overview(g.db, guild))

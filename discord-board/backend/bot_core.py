@@ -34,6 +34,8 @@ import campaign_runtime
 import raid_auto
 import birthdays
 import counters
+import night_mode
+import spam_list
 import giveaways
 import quizzes
 import suggestions
@@ -1865,6 +1867,11 @@ class CoreMixin:
                 return
         except Exception:  # noqa: BLE001 - a failed check must not block the welcome
             log.exception("shared ban check failed for guild %s", member.guild.id)
+        try:
+            if await spam_list.enforce_join(member):
+                return
+        except Exception:  # noqa: BLE001
+            log.exception("spam list check failed for guild %s", member.guild.id)
         await asyncio.to_thread(member_presence.record_joined, member.guild.id, member.id)
         mod = await asyncio.to_thread(self._load_moderation, member.guild.id)
         if mod:
@@ -2070,6 +2077,8 @@ class CoreMixin:
             await shared_bans.on_ban(guild, user)
         except Exception:  # noqa: BLE001 - sharing must never break the event loop
             log.exception("sharing a ban failed for guild %s", guild.id)
+        # Its own task: it waits a few seconds for the ban to settle (spam_list.py).
+        asyncio.get_running_loop().create_task(self._spam_list_ban(guild, user))
 
     async def on_member_unban(self, guild: discord.Guild, user) -> None:
         if not serves(self, guild.id):
@@ -2079,6 +2088,14 @@ class CoreMixin:
             await shared_bans.on_unban(guild, user)
         except Exception:  # noqa: BLE001
             log.exception("unban handling failed for guild %s", guild.id)
+        await asyncio.to_thread(spam_list.withdraw, guild.id, user.id)
+
+    @staticmethod
+    async def _spam_list_ban(guild, user) -> None:
+        try:
+            await spam_list.on_ban(guild, user)
+        except Exception:  # noqa: BLE001
+            log.exception("spam list: ban in %s not recorded", guild.id)
 
     async def on_member_remove(self, member: discord.Member) -> None:
         if not serves(self, member.guild.id):
@@ -2587,6 +2604,10 @@ class CoreMixin:
     async def counter_loop(self) -> None:
         await self._run_quietly("counters", counters.run_due)
 
+    @tasks.loop(minutes=1)
+    async def night_mode_loop(self) -> None:
+        await self._run_quietly("night mode", night_mode.run_due)
+
     @staticmethod
     async def _run_quietly(name, job) -> None:
         """One pass of a job that covers official and custom-bot servers. An error never ends its loop."""
@@ -2600,6 +2621,7 @@ class CoreMixin:
     @temp_role_loop.before_loop
     @birthday_loop.before_loop
     @counter_loop.before_loop
+    @night_mode_loop.before_loop
     async def _before_small_loops(self) -> None:
         await self.wait_until_ready()
 

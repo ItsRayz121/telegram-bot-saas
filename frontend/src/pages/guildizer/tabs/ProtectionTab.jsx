@@ -26,6 +26,8 @@ import useBotAccess, { missingIn } from '../useBotAccess';
 import ApprovalQueue from './ApprovalQueue';
 import GuildizerCommandCard, { GZ_MOD_COMMANDS } from '../../../components/guildizer/GuildizerCommandCard';
 import StaffReport from './StaffReport';
+import DiscordNightMode from './DiscordNightMode';
+import DiscordSpamList from './DiscordSpamList';
 import DurationPicker, { formatDuration } from '../../../components/DurationPicker';
 import { describeAction } from '../../../components/guildizer/GuildizerPulse';
 import { relativeTime } from '../../../utils/teamAccess';
@@ -768,6 +770,8 @@ export default function ProtectionTab({
             <FeatureAlerts items={alertsFor('gz.moderation.shared_bans')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
+          <DiscordSpamList guildId={guildId} />
+
           {/* 3 ── Raid Mode + Emergency lockdown ───────────────────────────── */}
           <GuildizerCollapsibleCard id="gz.moderation.raid_mode" status={!!cfg.rg_enabled} title="Raid mode" sx={{ mb: 2 }}
             help="Detects coordinated spam: many different accounts breaking the filters or posting the same text in a short burst. It does not react to join rate alone. People who join during a raid are restricted until it settles.">
@@ -1160,6 +1164,10 @@ export default function ProtectionTab({
               "Warning thresholds" card is folded into it as a step). */}
           <Grid item xs={12}>
             <WarningLadderCard guildId={guildId} cfg={cfg} setW={setW} setWl={setWl} />
+          </Grid>
+
+          <Grid item xs={12}>
+            <DiscordNightMode guildId={guildId} channels={channels} />
           </Grid>
 
           <Grid item xs={12}>

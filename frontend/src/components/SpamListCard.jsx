@@ -16,13 +16,16 @@ const day = (iso) => {
 const MARK = { automod: 'AutoMod here banned them', admin: 'You banned them for spam', report: 'You reported them', vouch: 'You marked them as not a spammer' };
 
 /**
- * Telegizer-wide spam list for one Telegram group. The two switches are part of the
- * page's settings (saved with its Save button); reports, bans and "not a spammer"
- * are saved at once.
+ * Platform-wide spam list for one Telegram group or Discord server. On Telegram the two
+ * switches are part of the page's settings (saved with its Save button); reports, bans
+ * and "not a spammer" are saved at once.
  *   api        { list(), report(body), ban(id), vouch(id, body) }
  *   value      settings.spam_list on the page; saved = whether taking part is saved on
+ *   brand      'Telegizer' | 'Guildizer'; place 'group' | 'server'; idHelp under the ID field
  */
-export default function SpamListCard({ api, value, saved, onChange }) {
+export default function SpamListCard({
+  api, value, saved, onChange, brand = 'Telegizer', place = 'group', idHelp = 'Numeric Telegram ID. /whois shows it.', idMax = 15,
+}) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const [form, setForm] = useState(null);
@@ -43,7 +46,7 @@ export default function SpamListCard({ api, value, saved, onChange }) {
     setBusy(true);
     try {
       await api.report({ user_id: form.user_id.trim(), note: form.note.trim() });
-      toast.success('Reported. A Telegizer reviewer will check it.');
+      toast.success(`Reported. A ${brand} reviewer will check it.`);
       setForm(null);
       await load();
     } catch (e) {
@@ -59,7 +62,7 @@ export default function SpamListCard({ api, value, saved, onChange }) {
     try {
       if (action === 'ban') await api.ban(item.id);
       else await api.vouch(item.id);
-      toast.success(action === 'ban' ? 'Banned in this group' : 'Noted. This group won\u2019t remove them automatically.');
+      toast.success(action === 'ban' ? `Banned in this ${place}` : `Noted. This ${place} won\u2019t remove them automatically.`);
       setConfirm(null);
       await load();
     } catch (e) {
@@ -73,7 +76,7 @@ export default function SpamListCard({ api, value, saved, onChange }) {
     <Box>
       <FormControlLabel
         control={<Switch checked={takingPart} disabled={!owner} onChange={(e) => onChange('spam_list.enabled', e.target.checked)} />}
-        label="Take part in the Telegizer spam list"
+        label={`Take part in the ${brand} spam list`}
       />
       <FormControlLabel
         control={<Switch checked={takingPart && value?.auto_ban === true} disabled={!owner || !takingPart}
@@ -81,12 +84,12 @@ export default function SpamListCard({ api, value, saved, onChange }) {
         label="Remove confirmed spammers automatically"
       />
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-        Only people a Telegizer reviewer has confirmed are removed, and only when this is on. Suspected spammers are
+        Only people a {brand} reviewer has confirmed are removed, and only when this is on. Suspected spammers are
         shown below and never removed on their own.
       </Typography>
       {!owner && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Only the group owner can change these switches. You can still report someone and act on the list.
+          Only the {place} owner can change these switches. You can still report someone and act on the list.
         </Typography>
       )}
       {data?.kill_switch && (
@@ -115,11 +118,11 @@ export default function SpamListCard({ api, value, saved, onChange }) {
           {form && (
             <Box component="form" onSubmit={(e) => { e.preventDefault(); report(); }} sx={{ mb: 2 }}>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                <TextField autoFocus size="small" label="User ID" value={form.user_id} helperText="Numeric Telegram ID. /whois shows it."
-                  inputProps={{ inputMode: 'numeric', maxLength: 15 }} sx={{ minWidth: { sm: 180 } }}
+                <TextField autoFocus size="small" label="User ID" value={form.user_id} helperText={idHelp}
+                  inputProps={{ inputMode: 'numeric', maxLength: idMax }} sx={{ minWidth: { sm: 180 } }}
                   onChange={(e) => setForm({ ...form, user_id: e.target.value.replace(/\D/g, '') })} />
                 <TextField size="small" fullWidth label="What did they do?" value={form.note} inputProps={{ maxLength: 300 }}
-                  helperText="Only Telegizer reviewers see this."
+                  helperText={`Only ${brand} reviewers see this.`}
                   onChange={(e) => setForm({ ...form, note: e.target.value })} />
               </Stack>
               <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
@@ -131,7 +134,7 @@ export default function SpamListCard({ api, value, saved, onChange }) {
 
           {flagged.length === 0 ? (
             <EmptyState icon={<ShieldOutlined />}
-              text={`No flagged members. Someone is flagged after ${data.min_owners} separate group owners ban them for spam within ${data.window_days} days.`} />
+              text={`No flagged members. Someone is flagged after ${data.min_owners} separate ${place} owners ban them for spam within ${data.window_days} days.`} />
           ) : (
             <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {flagged.map((f) => (
@@ -143,8 +146,8 @@ export default function SpamListCard({ api, value, saved, onChange }) {
                         label={f.status === 'confirmed' ? 'Confirmed' : 'Suspected'} />
                     </Stack>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                      {[f.status === 'confirmed' ? 'Confirmed by a Telegizer reviewer'
-                        : `Banned for spam by ${f.owner_count} group owners`,
+                      {[f.status === 'confirmed' ? `Confirmed by a ${brand} reviewer`
+                        : `Banned for spam by ${f.owner_count} ${place} owners`,
                       f.last_signal_at ? `last ${day(f.last_signal_at)}` : null,
                       f.your_mark ? MARK[f.your_mark] : null].filter(Boolean).join(' · ')}
                     </Typography>
@@ -164,13 +167,13 @@ export default function SpamListCard({ api, value, saved, onChange }) {
 
       <Dialog open={!!confirm} onClose={() => setConfirm(null)}>
         <DialogTitle>
-          {confirm?.action === 'ban' ? 'Ban' : 'Mark as not a spammer:'} {confirm?.item.name || confirm?.item.user_id}{confirm?.action === 'ban' ? ' from this group?' : '?'}
+          {confirm?.action === 'ban' ? 'Ban' : 'Mark as not a spammer:'} {confirm?.item.name || confirm?.item.user_id}{confirm?.action === 'ban' ? ` from this ${place}?` : '?'}
         </DialogTitle>
         <DialogContent>
           <DialogContentText>
             {confirm?.action === 'ban'
-              ? 'They are banned in this group only. You can unban them later from the member list.'
-              : 'This group will never remove them automatically, and the Telegizer reviewer sees your answer.'}
+              ? `They are banned in this ${place} only. You can unban them later from the member list.`
+              : `This ${place} will never remove them automatically, and the ${brand} reviewer sees your answer.`}
           </DialogContentText>
         </DialogContent>
         <DialogActions>

@@ -1313,6 +1313,62 @@ class ActivityStreak(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class SpamSignal(Base):
+    """One server owner's word on one Discord account for the Guildizer-wide spam list
+    (spam_list.py): a spam ban, a report, or "not a spammer" (vouch). One row per owner and
+    account, so an owner counts once however many servers they run."""
+    __tablename__ = "spam_signals"
+    __table_args__ = (UniqueConstraint("user_id", "owner_id", name="uq_spam_signal_owner"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(BigInteger, nullable=False, index=True)
+    owner_id = Column(BigInteger, nullable=False)
+    guild_id = Column(BigInteger, nullable=True)
+    kind = Column(String(10), nullable=False)          # automod | admin | report | vouch
+    reason = Column(String(300))
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class SpamListEntry(Base):
+    """A Discord account on the Guildizer-wide spam list. suspected and reported come from
+    owners; only a platform admin makes someone confirmed or cleared."""
+    __tablename__ = "spam_list"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(BigInteger, nullable=False, unique=True)
+    name = Column(String(120))
+    status = Column(String(20), nullable=False, index=True)   # reported | suspected | confirmed | cleared
+    owner_count = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    last_signal_at = Column(DateTime, nullable=True)
+    reviewed_by = Column(BigInteger, nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    review_note = Column(String(500))
+
+    def to_dict(self) -> dict:
+        def iso(d):
+            return d.isoformat() + "Z" if d else None
+        return {"id": self.id, "user_id": str(self.user_id), "name": self.name or "", "status": self.status,
+                "owner_count": self.owner_count, "created_at": iso(self.created_at),
+                "last_signal_at": iso(self.last_signal_at), "reviewed_at": iso(self.reviewed_at),
+                "review_note": self.review_note or ""}
+
+
+class NightLock(Base):
+    """Night mode state for one server (night_mode.py). A row exists while night mode is used
+    or something is still locked. `saved` maps channel id -> the @everyone overwrite it had
+    before we locked it ({"allow", "deny"}, or null for none)."""
+    __tablename__ = "night_locks"
+
+    guild_id = Column(BigInteger, primary_key=True, autoincrement=False)
+    saved = Column(JSON, nullable=True)
+    closed_channels = Column(JSON, nullable=True)
+    state = Column(String(10), default="open", nullable=False)       # open | closed | skipped
+    attempts = Column(Integer, default=0, nullable=False)
+    next_try_at = Column(DateTime, nullable=True)
+    closed_at = Column(DateTime, nullable=True)
+
+
 class Reward(Base):
     """Something members can buy with the XP they earned (rewards.py)."""
 

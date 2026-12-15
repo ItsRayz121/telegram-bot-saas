@@ -333,6 +333,24 @@ def delete_channel(channel_id: int, token: str | None = None, reason: str | None
         resp.raise_for_status()
 
 
+def set_channel_overwrite(channel_id: int, role_id: int, allow: int, deny: int, token: str | None = None,
+                          reason: str | None = None) -> None:
+    """Create or replace one role's permission overwrite on a channel. Needs Manage Roles
+    (Manage Permissions) on that channel."""
+    resp = requests.put(f"{API_BASE}/channels/{int(channel_id)}/permissions/{int(role_id)}",
+                        headers=_mod_headers(reason, token),
+                        json={"type": 0, "allow": str(int(allow)), "deny": str(int(deny))}, timeout=_TIMEOUT)
+    resp.raise_for_status()
+
+
+def delete_channel_overwrite(channel_id: int, role_id: int, token: str | None = None,
+                             reason: str | None = None) -> None:
+    """Remove one role's overwrite. Raises on 404 so the caller can tell a deleted channel."""
+    resp = requests.delete(f"{API_BASE}/channels/{int(channel_id)}/permissions/{int(role_id)}",
+                           headers=_mod_headers(reason, token), timeout=_TIMEOUT)
+    resp.raise_for_status()
+
+
 def get_role_member_counts(guild_id: int, token: str | None = None) -> dict:
     """{role id: members with it}, without @everyone."""
     resp = requests.get(f"{API_BASE}/guilds/{int(guild_id)}/roles/member-counts", headers=_bot_headers(token),

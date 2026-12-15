@@ -61,6 +61,13 @@ async function extraStubs(page) {
     redemptions: [{ id: 1, reward_id: 1, reward: long, user_id: '7', name: long, cost: 1250000, wallet: '0x' + 'a'.repeat(60), status: 'pending', created_at: ago(30) }],
     pending: 1, shop: { posted: true, channel_id: '1', posted_at: ago(60) }, giveaways: [{ id: 1, name: 'Nitro' }],
     kinds: ['custom', 'role', 'whitelist', 'giveaway'], limit: 50, kill_switch: false }));
+  await page.route('**/api/guilds/101/spam-list', (r) => json(r, {
+    settings: { enabled: true, auto_ban: false }, taking_part: true, is_owner: true, kill_switch: false, min_owners: 3, window_days: 30,
+    flagged: [{ id: 1, user_id: '670000000000000001', name: long, status: 'suspected', owner_count: 4, last_signal_at: ago(60), your_mark: 'admin' }] }));
+  await page.route('**/api/guilds/101/night-mode', (r) => json(r, {
+    settings: { enabled: true, start: '23:30', end: '07:00', days: [0, 1, 2, 3, 4], timezone: 'America/Argentina/Buenos_Aires', channel_ids: ['1'],
+      close_message: long, open_message: '', notify: true },
+    kill_switch: false, closed: true, state: 'closed', default_close: 'closed', default_open: 'open' }));
   await page.route('**/api/guilds/101/counters', (r) => json(r, { counters: [], limit: 3 }));
   const longQ = 'Which wallet feature lets a member swap tokens across chains without leaving the app, according to the agency brief?';
   await page.route('**/api/guilds/101/quizzes', (r) => json(r, {
