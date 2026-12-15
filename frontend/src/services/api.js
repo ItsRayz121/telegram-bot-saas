@@ -338,6 +338,16 @@ export const communitySection = (botId, groupId, name) => {
   return { get: () => api.get(url), save: (body) => api.put(url, body) };
 };
 
+export const games = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/games`;
+  return {
+    get: () => api.get(url),
+    start: (body) => api.post(url, body),
+    stop: (id) => api.post(`${url}/${id}/stop`),
+    saveWords: (body) => api.put(`${url}/words`, body),
+  };
+};
+
 export const streaks = (botId, groupId) => {
   const url = `${groupBase(botId, groupId)}/streaks`;
   return { get: () => api.get(url), save: (body) => api.put(url, body) };

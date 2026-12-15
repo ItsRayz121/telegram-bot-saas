@@ -16,6 +16,7 @@ import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
 import KnowledgeTab from './KnowledgeTab';
 import Quizzes from '../../../components/quizzes/Quizzes';
+import MiniGames from '../../../components/games/MiniGames';
 
 export function KnowledgeBaseSubtab({ guildId }) {
   return (
@@ -508,8 +509,21 @@ export function QuizzesSubtab({ guildId, channels = [], onOpenKnowledge }) {
       );
     },
   };
+  const gamesApi = useMemo(() => {
+    const url = `/api/guilds/${guildId}/games`;
+    return {
+      get: () => guildizerApi.get(url),
+      start: (body) => guildizerApi.post(url, body),
+      stop: (id) => guildizerApi.post(`${url}/${id}/stop`),
+      saveWords: (body) => guildizerApi.put(`${url}/words`, body),
+    };
+  }, [guildId]);
   return (
-    <Quizzes api={api} place="server" Card={GuildizerCollapsibleCard} target={target} onOpenKnowledge={onOpenKnowledge}
-      billingUrl={`/guildizer/servers/${guildId}?tab=Settings&sub=Billing`} />
+    <>
+      <Quizzes api={api} place="server" Card={GuildizerCollapsibleCard} target={target} onOpenKnowledge={onOpenKnowledge}
+        billingUrl={`/guildizer/servers/${guildId}?tab=Settings&sub=Billing`} />
+      <MiniGames api={gamesApi} Card={GuildizerCollapsibleCard} idPrefix="gz.games"
+        target={{ ready: (form) => !!form.channel_id, fields: target.fields }} />
+    </>
   );
 }

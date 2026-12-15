@@ -64,6 +64,10 @@ async function extraStubs(page) {
   await page.route('**/api/guilds/101/spam-list', (r) => json(r, {
     settings: { enabled: true, auto_ban: false }, taking_part: true, is_owner: true, kill_switch: false, min_owners: 3, window_days: 30,
     flagged: [{ id: 1, user_id: '670000000000000001', name: long, status: 'suspected', owner_count: 4, last_signal_at: ago(60), your_mark: 'admin' }] }));
+  await page.route('**/api/guilds/101/games', (r) => json(r, {
+    games: [{ id: 2, kind: 'number', answer: null, status: 'live', ends_at: ago(-300), winner_name: '', created_at: ago(1) },
+      { id: 1, kind: 'unscramble', answer: 'lighthouse', status: 'won', winner_name: long, created_at: ago(60) }],
+    kinds: ['unscramble', 'number'], open_minutes: [2, 5, 10, 15, 30, 60], settings: { words: ['moon'], only_mine: false }, builtin_words: 68, kill_switch: false }));
   await page.route('**/api/guilds/101/night-mode', (r) => json(r, {
     settings: { enabled: true, start: '23:30', end: '07:00', days: [0, 1, 2, 3, 4], timezone: 'America/Argentina/Buenos_Aires', channel_ids: ['1'],
       close_message: long, open_message: '', notify: true },

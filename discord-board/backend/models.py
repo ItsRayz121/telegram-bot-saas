@@ -1354,6 +1354,44 @@ class SpamListEntry(Base):
                 "review_note": self.review_note or ""}
 
 
+class GameRound(Base):
+    """One skill mini-game in a server channel (games.py): unscramble or guess the number."""
+    __tablename__ = "game_rounds"
+    __table_args__ = (Index("idx_game_rounds_live", "channel_id", "status"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    channel_id = Column(BigInteger, nullable=False)
+    kind = Column(String(12), nullable=False)
+    answer = Column(String(40), nullable=False)
+    xp = Column(Integer, default=0, nullable=False)
+    status = Column(String(10), default="live", nullable=False)     # live | won | ended | cancelled
+    message_id = Column(BigInteger, nullable=True)
+    ends_at = Column(DateTime, nullable=False, index=True)
+    ended_at = Column(DateTime, nullable=True)
+    winner_id = Column(BigInteger, nullable=True)
+    winner_name = Column(String(120))
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self) -> dict:
+        def iso(d):
+            return d.isoformat() + "Z" if d else None
+        return {"id": self.id, "kind": self.kind, "answer": None if self.status == "live" else self.answer,
+                "xp": self.xp, "status": self.status, "channel_id": str(self.channel_id), "ends_at": iso(self.ends_at),
+                "ended_at": iso(self.ended_at), "winner_name": self.winner_name or "", "created_at": iso(self.created_at)}
+
+
+class GameGuess(Base):
+    __tablename__ = "game_guesses"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    round_id = Column(Integer, nullable=False, index=True)
+    user_id = Column(BigInteger, nullable=False)
+    name = Column(String(120))
+    value = Column(Integer, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class NightLock(Base):
     """Night mode state for one server (night_mode.py). A row exists while night mode is used
     or something is still locked. `saved` maps channel id -> the @everyone overwrite it had

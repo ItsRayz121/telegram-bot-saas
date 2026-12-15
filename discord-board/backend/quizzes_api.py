@@ -1,8 +1,9 @@
-"""Dashboard endpoints for quizzes (quizzes.py)."""
+"""Dashboard endpoints for quizzes (quizzes.py) and skill mini-games (games.py)."""
 from __future__ import annotations
 
 from flask import Blueprint, g, jsonify
 
+import games
 import quizzes
 from social_alerts_api import guild_route
 
@@ -68,3 +69,23 @@ def act_on_quiz_round(guild, body, round_id, action):
     else:
         return jsonify(error="not_found"), 404
     return jsonify(ok=True)
+
+
+@guild_route(quizzes_bp, "/api/guilds/<int:guild_id>/games", ["GET"])
+def games_overview(guild, body):
+    return jsonify(games.overview(g.db, guild))
+
+
+@guild_route(quizzes_bp, "/api/guilds/<int:guild_id>/games", ["POST"])
+def start_game(guild, body):
+    return jsonify(game=games.start(g.db, guild, body)), 201
+
+
+@guild_route(quizzes_bp, "/api/guilds/<int:guild_id>/games/<int:game_id>/stop", ["POST"])
+def stop_game(guild, body, game_id):
+    return jsonify(games.stop(g.db, guild, game_id))
+
+
+@guild_route(quizzes_bp, "/api/guilds/<int:guild_id>/games/words", ["PUT"])
+def save_game_words(guild, body):
+    return jsonify(settings=games.save_words(g.db, guild, body))

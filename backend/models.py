@@ -3660,6 +3660,47 @@ class TicketMessage(db.Model):
                 "text": self.text, "created_at": self.created_at.isoformat() + "Z" if self.created_at else None}
 
 
+class GameRound(db.Model):
+    """One skill mini-game in a group (games.py): unscramble or guess the number."""
+    __tablename__ = "game_rounds"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    kind = db.Column(db.String(12), nullable=False)               # unscramble | number
+    answer = db.Column(db.String(40), nullable=False)
+    xp = db.Column(db.Integer, default=0, nullable=False)
+    status = db.Column(db.String(10), default="live", nullable=False)   # live | won | ended | cancelled
+    topic_id = db.Column(db.BigInteger, nullable=True)
+    message_id = db.Column(db.BigInteger, nullable=True)
+    ends_at = db.Column(db.DateTime, nullable=False, index=True)
+    ended_at = db.Column(db.DateTime, nullable=True)
+    winner_id = db.Column(db.BigInteger, nullable=True)
+    winner_name = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.Index("idx_game_rounds_board", "chat_id", "bot_key", "status"),)
+
+    def to_dict(self):
+        def iso(t):
+            return t.isoformat() + "Z" if t else None
+        live = self.status == "live"
+        return {"id": self.id, "kind": self.kind, "answer": None if live else self.answer, "xp": self.xp,
+                "status": self.status, "topic_id": self.topic_id, "ends_at": iso(self.ends_at),
+                "ended_at": iso(self.ended_at), "winner_name": self.winner_name or "", "created_at": iso(self.created_at)}
+
+
+class GameGuess(db.Model):
+    __tablename__ = "game_guesses"
+
+    id = db.Column(db.Integer, primary_key=True)
+    round_id = db.Column(db.Integer, nullable=False, index=True)
+    user_id = db.Column(db.BigInteger, nullable=False)
+    name = db.Column(db.String(120), nullable=True)
+    value = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
 class ActivityStreak(db.Model):
     """Days in a row a member wrote in a group (streaks.py). One row per member per group."""
     __tablename__ = "activity_streaks"

@@ -324,6 +324,8 @@ def create_app():
     app.register_blueprint(tickets_bp)
     from .routes.community import community_bp
     app.register_blueprint(community_bp)
+    from .routes.games import games_bp
+    app.register_blueprint(games_bp)
     app.register_blueprint(billing_bp)
     app.register_blueprint(analytics_bp)
     app.register_blueprint(admin_bp)
@@ -3285,6 +3287,8 @@ def _scheduler_loop(app):
             _run_task_with_timeout(_run_giveaways, timeout=55, label="_run_giveaways", flask_app=app)
             # Post, close and run automatic quizzes (quizzes.py).
             _run_task_with_timeout(_run_quizzes, timeout=55, label="_run_quizzes", flask_app=app)
+            # Close mini-games whose time is up (games.py).
+            _run_task_with_timeout(_run_games, timeout=55, label="_run_games", flask_app=app)
             if _job_due(app, "birthdays", 600):
                 _run_task_with_timeout(_run_birthdays, timeout=55, label="_run_birthdays", flask_app=app)
             # New videos, articles, posts and streams people follow (social_alerts.py).
@@ -3702,6 +3706,13 @@ def _run_quizzes():
     stats = quizzes.run_due()
     if any(stats.values()):
         _scheduler_log.info("[SCHEDULER] quizzes: %s", stats)
+
+
+def _run_games():
+    from . import games
+    n = games.run_due()
+    if n:
+        _scheduler_log.info("[SCHEDULER] games: %s closed", n)
 
 
 def _run_birthdays():

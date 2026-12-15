@@ -3287,6 +3287,20 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception as _se:
                 _log.debug("streak failed: %s", _se)
 
+        # Mini-games (games.py): answers are short; a group without a live game costs a cache hit.
+        if (message.from_user and not message.from_user.is_bot and flask_app and message.text
+                and len(message.text) <= 25):
+            try:
+                _gu = message.from_user
+                with flask_app.app_context():
+                    from . import games as _games
+                    win = _games.answer(group_id, "official", _gu.id,
+                                        _gu.first_name or (f"@{_gu.username}" if _gu.username else "A member"), message.text)
+                if win:
+                    await message.reply_text(win)
+            except Exception as _ge:
+                _log.debug("game answer failed: %s", _ge)
+
     # ── Assistant Hub: buffer this message for extraction ─────────────────────
     # Only buffer here when Echo is not configured. When ECHO_BOT_TOKEN is set,
     # Echo handles buffering — doing it here too would double-buffer every message

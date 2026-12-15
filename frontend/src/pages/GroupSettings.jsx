@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, sharedBans, spamList, banAppeals, socialAlerts, giveaways, quizzes, rewards, tickets, communitySection, streaks, suggestions, birthdays, digest as digestApi, insights } from '../services/api';
+import { settings, sharedBans, spamList, banAppeals, socialAlerts, giveaways, quizzes, rewards, tickets, communitySection, games, streaks, suggestions, birthdays, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -72,6 +72,7 @@ import BanAppeals from '../components/BanAppeals';
 import SocialAlerts from '../components/SocialAlerts';
 import Giveaways from '../components/Giveaways';
 import Quizzes from '../components/quizzes/Quizzes';
+import MiniGames from '../components/games/MiniGames';
 import Suggestions from '../components/Suggestions';
 import Birthdays from '../components/Birthdays';
 import Rewards from '../components/rewards/Rewards';
@@ -978,6 +979,7 @@ function GroupSettingsInner() {
   const socialAlertsApi = useMemo(() => socialAlerts(botId, groupId), [botId, groupId]);
   const giveawaysApi = useMemo(() => giveaways(botId, groupId), [botId, groupId]);
   const quizzesApi = useMemo(() => quizzes(botId, groupId), [botId, groupId]);
+  const gamesApi = useMemo(() => games(botId, groupId), [botId, groupId]);
   const suggestionsApi = useMemo(() => suggestions(botId, groupId), [botId, groupId]);
   const birthdaysApi = useMemo(() => birthdays(botId, groupId), [botId, groupId]);
   const rewardsApi = useMemo(() => rewards(botId, groupId), [botId, groupId]);
@@ -2883,8 +2885,9 @@ function GroupSettingsInner() {
           </>
         )}
 
-        {/* AI › Quizzes */}
+        {/* AI › Quizzes (and skill mini-games) */}
         {cat === 'ai' && subTab === quizzesSubTabIdx && quizzesSubTabIdx >= 0 && (
+          <>
           <Quizzes api={quizzesApi} place="group" Card={CollapsibleCard} billingUrl="/billing"
             onOpenKnowledge={() => goTab('ai', getSubTabIndex(CATEGORIES, 'ai', 'Knowledge Base'))}
             target={{
@@ -2895,6 +2898,13 @@ function GroupSettingsInner() {
                 <ForumTopicSelector botId={botId} groupId={groupId} value={form.topic_id || null} onChange={(id) => set({ topic_id: id })} label="Post in" />
               ),
             }} />
+          <MiniGames api={gamesApi} Card={CollapsibleCard} idPrefix="tg.games"
+            target={{
+              fields: (form, set) => (
+                <ForumTopicSelector botId={botId} groupId={groupId} value={form.topic_id || null} onChange={(id) => set({ topic_id: id })} label="Post in" />
+              ),
+            }} />
+          </>
         )}
 
         {/* AI › Escalation — global settings for all AI + Automation triggers */}

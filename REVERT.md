@@ -62,6 +62,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `REWARDS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Stops buying in the rewards shop: shop buttons say "closed", no points are spent. The dashboard (rewards, approvals, CSV) still works. |
 | `STREAKS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker), set per service.** Stops counting activity streaks: no milestone posts, no streak XP. Streaks are not reset; days missed while it is off break streaks as usual. |
 | `TICKETS_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** Stops taking ticket messages: the ticket link and Reply button answer "doesn't take messages". Admins can still read, answer and close existing tickets from the dashboard. |
+| `GAMES_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** No new mini-games; live ones end at their time without XP, and answers are no longer read. |
 | `STARBOARD_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** Reactions aren't counted and nothing is forwarded to the Hall of Fame. Posts already forwarded stay. |
 | `BOOST_REWARDS_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** Boosts give no XP and no thank-you. XP already given stays. |
 | `LEAVE_MESSAGES_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** No note when someone leaves. Notes already posted still delete themselves on time (until a restart). |
@@ -5572,6 +5573,37 @@ git push origin main
 - A message is forwarded once: the post row is unique and claimed with a conditional update; forwarding is tried at most 3 times, then left alone and logged (tests).
 - A boost pays once per boost id and at most 4 times per member per group in 30 days (tests).
 - A leave note only goes out when the person left on their own (tests). A reaction, boost or leave error is logged and never breaks message handling.
+
+## `<sha>` — Skill mini-games on Telegram and Discord (AI & Integrations → Quizzes)
+**Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (short group messages are checked against a live game), XP, a scheduler step (Telegram) and a 1-minute loop (Discord worker)
+
+### What changed
+- Two skill games, started by an admin from the Quizzes tab: **Unscramble** (first member to write the word wins) and **Guess the number** (1–100, 3 tries each, closest wins when time is up, earliest on a tie). XP 0–500 for the winner. One game at a time per group or server. Optional custom word list.
+- No luck and no stakes: no coin flips, slots, bets or anything a member can lose.
+- Messages up to 25 characters are checked; whether a game is live comes from a 20-second in-memory cache, so a group without a game costs nothing extra. On Discord only the game's channel counts.
+- Closing: Telegram's existing scheduler tick and a 1-minute Discord loop close games whose time is up (one indexed query when nothing is live).
+- New tables `game_rounds`, `game_guesses` on both platforms (created automatically). Retention removes guesses and finished rounds.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The Mini-games card, endpoints, message check and closing job disappear.
+- ⚠️ A game live during the revert never posts its result; its message stays in the chat.
+- ⚠️ XP already won stays on members.
+- ⚠️ The two tables stay; drop them by hand only if you want them gone.
+
+### Kill switch
+`GAMES_ENABLED=0`, per service.
+
+### Safety properties (verified, not assumed)
+- One winner: winning is a conditional update (`live → won`); a second right answer gets nothing (tests on both platforms, official and custom bots on Telegram).
+- The answer is never sent to the dashboard while a game is live, and the scrambled word never contains it in plain form (tests).
+- A 4th guess is ignored; a stopped game reads no more answers; the kill switch pays no XP (tests). A game error never breaks message handling.
+- The Discord win reply pings nobody (`allowed_mentions` none), whatever a member's name contains.
 
 ## Template — copy this for the next change
 

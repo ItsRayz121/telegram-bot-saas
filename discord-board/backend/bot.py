@@ -88,6 +88,7 @@ class GuildizerBot(bot_core.CoreMixin, discord.AutoShardedClient):
         self.birthday_loop.start()
         self.counter_loop.start()
         self.night_mode_loop.start()
+        self.game_loop.start()
 
     async def on_ready(self) -> None:
         log.info("Guildizer is online as %s (id=%s)", self.user, self.user.id)

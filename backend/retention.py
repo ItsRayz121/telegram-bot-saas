@@ -86,6 +86,8 @@ _TABLES = [
     # Quiz answers feed a 30-day leaderboard; a round is open for a day at most.
     ("quiz_answers", "created_at", DEFAULT_DAYS, None),
     ("quiz_rounds", "created_at", AUDIT_DAYS, "status IN ('ended', 'cancelled')"),
+    ("game_guesses", "created_at", DEFAULT_DAYS, None),
+    ("game_rounds", "created_at", AUDIT_DAYS, "status IN ('won', 'ended', 'cancelled')"),
     # Never a request an admin still has to answer.
     ("reward_redemptions", "created_at", AUDIT_DAYS, "status <> 'pending'"),
     ("activity_streaks", "updated_at", AUDIT_DAYS, None),          # a member silent for that long

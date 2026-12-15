@@ -34,6 +34,7 @@ import campaign_runtime
 import raid_auto
 import birthdays
 import counters
+import games
 import night_mode
 import spam_list
 import giveaways
@@ -695,6 +696,17 @@ class CoreMixin:
         # XP applies to everyone (including staff); moderation skips staff.
         counted = await self._maybe_award_xp(message)
         _note_activity(message.guild.id, message.author.id, str(message.author), counted)
+
+        # Mini-games (games.py): short messages in a channel with a live game; cached otherwise.
+        if message.content and len(message.content) <= 25:
+            win = await asyncio.to_thread(games.answer, message.guild.id, message.channel.id, message.author.id,
+                                          message.author.display_name, message.content)
+            if win:
+                try:
+                    await message.reply(win, mention_author=False,
+                                        allowed_mentions=discord.AllowedMentions.none())
+                except discord.HTTPException:
+                    pass
 
         # Staff skip moderation + AI layers, but content features (auto-responses,
         # mirrors, workflows) still run for them.
@@ -2608,6 +2620,10 @@ class CoreMixin:
     async def night_mode_loop(self) -> None:
         await self._run_quietly("night mode", night_mode.run_due)
 
+    @tasks.loop(minutes=1)
+    async def game_loop(self) -> None:
+        await self._run_quietly("mini-games", games.run_due)
+
     @staticmethod
     async def _run_quietly(name, job) -> None:
         """One pass of a job that covers official and custom-bot servers. An error never ends its loop."""
@@ -2622,6 +2638,7 @@ class CoreMixin:
     @birthday_loop.before_loop
     @counter_loop.before_loop
     @night_mode_loop.before_loop
+    @game_loop.before_loop
     async def _before_small_loops(self) -> None:
         await self.wait_until_ready()
 

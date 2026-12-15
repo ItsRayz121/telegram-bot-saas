@@ -2752,6 +2752,19 @@ class BotInstance:
             except Exception as _se:
                 logger.debug("streak failed: %s", _se)
 
+        # Mini-games (games.py): answers are short; a group without a live game costs a cache hit.
+        _gt = getattr(update.message, "text", None)
+        if _gt and len(_gt) <= 25 and not getattr(user, "is_bot", False):
+            try:
+                with self.app_context.app_context():
+                    from . import games as _games
+                    win = _games.answer(chat_id, f"bot:{self.bot_id}", user.id,
+                                        user.first_name or (f"@{user.username}" if user.username else "A member"), _gt)
+                if win:
+                    await update.message.reply_text(win)
+            except Exception as _ge:
+                logger.debug("game answer failed: %s", _ge)
+
         # Cross-bot forwarding + automation workflows — shared, bot-agnostic
         # runtime so custom bots have the SAME behavior as the official bot
         # (many→many, forum topics, anti-ban governor). Runs before the admin

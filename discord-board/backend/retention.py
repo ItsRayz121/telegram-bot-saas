@@ -73,7 +73,7 @@ AUDIT_DAYS = _env_int("RETENTION_AUDIT_DAYS", 365)
 DEFAULT_DAYS = _env_int("RETENTION_DEFAULT_DAYS", 180)
 SUPPORT_DAYS = _env_int("RETENTION_SUPPORT_DAYS", 90)   # bot DM log (dm_support.py)
 
-# (table, timestamp column, days). Hardcoded — never taken from user input, since these
+# (table, timestamp column, days[, extra where]). Hardcoded — never taken from user input, since these
 # are interpolated into SQL.
 _TABLES = [
     ("admin_audit_logs", "created_at", AUDIT_DAYS),
@@ -85,6 +85,8 @@ _TABLES = [
     ("quiz_rounds", "created_at", AUDIT_DAYS),          # scheduled 60 days ahead at most, open a day at most
     ("reward_redemptions", "created_at", AUDIT_DAYS),   # a year of history, as for giveaways
     ("activity_streaks", "updated_at", AUDIT_DAYS),     # a member silent for that long
+    ("game_guesses", "created_at", AUDIT_DAYS),
+    ("game_rounds", "created_at", AUDIT_DAYS, "status <> 'live'"),
     ("suggestions", "created_at", AUDIT_DAYS),
     ("suggestion_votes", "created_at", AUDIT_DAYS),
     ("temp_roles", "ends_at", AUDIT_DAYS),             # by end date: a running one is never deleted
@@ -96,24 +98,30 @@ _TABLES = [
 ]
 
 
-def _count_older(db, table, ts_col, cutoff):
+def _count_older(db, table, ts_col, cutoff, extra_where=None):
+    where = f"{ts_col} < :cutoff"
+    if extra_where:
+        where += f" AND ({extra_where})"
     n = db.execute(
-        text(f"SELECT COUNT(*) FROM {table} WHERE {ts_col} < :cutoff"), {"cutoff": cutoff}
+        text(f"SELECT COUNT(*) FROM {table} WHERE {where}"), {"cutoff": cutoff}
     ).scalar()
     return int(n or 0)
 
 
-def _prune_table(db, table, ts_col, days, dry_run=True):
+def _prune_table(db, table, ts_col, days, dry_run=True, extra_where=None):
     cutoff = datetime.utcnow() - timedelta(days=days)
+    where = f"{ts_col} < :cutoff"
+    if extra_where:
+        where += f" AND ({extra_where})"
 
     if dry_run:
-        n = _count_older(db, table, ts_col, cutoff)
+        n = _count_older(db, table, ts_col, cutoff, extra_where)
         logger.info("[RETENTION][dry-run] %s: %d rows older than %dd would be deleted", table, n, days)
         return n
 
     sql = text(
         f"DELETE FROM {table} WHERE id IN ("
-        f"  SELECT id FROM {table} WHERE {ts_col} < :cutoff ORDER BY id LIMIT :batch"
+        f"  SELECT id FROM {table} WHERE {where} ORDER BY id LIMIT :batch"
         f")"
     )
     total = 0
@@ -206,9 +214,10 @@ def run_retention_sweep(dry_run=None):
             db.rollback()
             logger.error("[RETENTION] xp_events sweep failed: %s", exc)
 
-        for table, ts_col, days in _TABLES:
+        for table, ts_col, days, *rest in _TABLES:
             try:
-                report[table] = _prune_table(db, table, ts_col, days, dry_run=dry)
+                extra_where = rest[0] if rest else None
+                report[table] = _prune_table(db, table, ts_col, days, dry_run=dry, extra_where=extra_where)
             except Exception as exc:
                 # A missing table on an older database is expected, not fatal — one bad
                 # table must not stop the rest.
