@@ -5667,7 +5667,7 @@ None new. Existing: `GAMES_ENABLED=0`, `NIGHT_MODE=off`, `REWARDS_ENABLED=0`, `S
 - The per-member limit and role re-checks catch a second, already-committed press (tests); a linked bot's tap on the official-page shop finds that shop, and another bot's token doesn't (test).
 - The spam-list admin page lists, confirms and refreshes, on phone and desktop (browser test).
 
-## `<sha>` — Official ↔ custom bot parity, slower idle loops
+## `e293924` — Official ↔ custom bot parity, slower idle loops
 **Date:** 2026-12-15 · **Risk:** low · **Touches:** bot command handlers, the welcome DM (sends DMs), loop pace
 
 ### What changed
@@ -5678,7 +5678,7 @@ None new. Existing: `GAMES_ENABLED=0`, `NIGHT_MODE=off`, `REWARDS_ENABLED=0`, `S
 
 ### To revert
 ```bash
-git revert <sha>
+git revert e293924
 git push origin main
 ```
 
