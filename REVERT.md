@@ -5477,7 +5477,7 @@ git push origin main
 - A streak error never breaks message handling: it is logged and rolled back.
 - Highlights never stop the digest: any error drops the block and the digest goes out as before.
 
-## `<sha>` — Support tickets on Telegram (Engagement → Tickets)
+## `e2494a6` — Support tickets on Telegram (Engagement → Tickets)
 **Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (a private-chat handler on every bot, group -3), messages sent to members
 
 ### What changed
@@ -5489,7 +5489,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert e2494a6
 git push origin main
 ```
 
