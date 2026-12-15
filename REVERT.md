@@ -5634,7 +5634,7 @@ None new. Existing ones still apply: `NIGHT_MODE=off`, `STARBOARD_ENABLED=0`, `S
 - Starboard refuses a channel the owner doesn't admin and asks for a connected account when there is none (tests, both bot types).
 - A server can't ban or vouch for a non-member's entry, can't act while not taking part, and never sees `review_note` (tests).
 
-## `<sha>` — Cost and cross-check fixes: game cache, retry cap, linked bots, double taps, spam-list admin page
+## `cd35914` — Cost and cross-check fixes: game cache, retry cap, linked bots, double taps, spam-list admin page
 **Date:** 2026-12-15 · **Risk:** medium · **Touches:** bot hot path (game check), rewards buying (XP spend), Discord channel permissions (night mode), a scheduled loop's pace
 
 ### What changed
@@ -5649,7 +5649,7 @@ None new. Existing ones still apply: `NIGHT_MODE=off`, `STARBOARD_ENABLED=0`, `S
 
 ### To revert
 ```bash
-git revert <sha>
+git revert cd35914
 git push origin main
 ```
 
