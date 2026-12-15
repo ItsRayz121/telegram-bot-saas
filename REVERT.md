@@ -5413,7 +5413,7 @@ git push origin main
 - A failed scheduled post is retried twice, then cancelled and the owner told once; automatic quizzes stop after 5 failures in a row and tell the owner once (retry cap policy).
 - AI calls are capped per group per day and counted before the call, so a failing provider can't be retried without limit.
 
-## `<sha>` — Rewards shop on Telegram and Discord (Engagement → Rewards)
+## `ffc725f` — Rewards shop on Telegram and Discord (Engagement → Rewards)
 **Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (new shop-button handler on every bot), plan limits (new), XP spending, roles given to members
 
 ### What changed
@@ -5427,7 +5427,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert ffc725f
 git push origin main
 ```
 
@@ -5447,7 +5447,7 @@ git push origin main
 - A request is decided once: `pending → done/declined` is conditional; the second answer gets 409.
 - Telegram asks for a second tap within 60 s before spending; Discord shows the price to the member alone before the Buy button.
 
-## `<sha>` — Activity streaks and digest highlights (Members → XP & Roles)
+## `ec203f9` — Activity streaks and digest highlights (Members → XP & Roles)
 **Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (every group message), XP
 
 ### What changed
@@ -5458,7 +5458,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert ec203f9
 git push origin main
 ```
 
