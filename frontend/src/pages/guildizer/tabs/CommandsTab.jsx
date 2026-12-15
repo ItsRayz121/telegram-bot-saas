@@ -51,7 +51,7 @@ export default function CommandsTab({ guildId }) {
     <Grid container spacing={1.5}>
       <Grid item xs={12}>
         <GuildizerCollapsibleCard id="settings.commands.slash_commands" title="Slash commands"
-          help="Members run these as /name. Changes go live within about 30 seconds.">
+          help="Members run these as /name. Changes go live within about a minute.">
           {commands.length === 0 && <Typography variant="body2" color="text.secondary">No commands yet.</Typography>}
           <List dense>
             {commands.map((c) => (

@@ -6268,6 +6268,34 @@ async def cmd_removewarning(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"ℹ️ {target_name} has no active warnings.")
 
 
+async def cmd_rules(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """The group's rules, from Members → Welcome (same as custom bots)."""
+    if not _is_group_chat(update):
+        return
+    flask_app = context.bot_data.get("flask_app")
+    rules = ""
+    if flask_app:
+        try:
+            with flask_app.app_context():
+                from .models import TelegramGroup
+                tg = TelegramGroup.query.filter_by(telegram_group_id=str(update.effective_chat.id)).first()
+                rules = (((tg.settings or {}).get("welcome") or {}).get("rules_text") or "").strip() if tg else ""
+        except Exception:
+            rules = ""
+    await update.message.reply_text(f"📜 Rules\n\n{rules}" if rules else "This group hasn't set its rules yet.")
+
+
+async def cmd_support(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Where to get help (same as custom bots)."""
+    frontend = os.environ.get("FRONTEND_URL", "https://telegizer.com").rstrip("/")
+    await update.message.reply_text(
+        "💬 Need help?\n\n"
+        f"• Open your dashboard: {frontend}/dashboard\n"
+        f"• Help center: {frontend}/support",
+        disable_web_page_preview=True,
+    )
+
+
 async def cmd_groupinfo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Show group statistics."""
     if not _is_group_chat(update):
@@ -7328,6 +7356,12 @@ class OfficialBotRunner:
         a.add_handler(CommandHandler("removewarning",  cmd_removewarning))
         a.add_handler(CommandHandler("unwarn",         cmd_removewarning))
         a.add_handler(CommandHandler("groupinfo",      cmd_groupinfo))
+        # Same command set as custom bots: /stats and /level are the names the command table lists.
+        a.add_handler(CommandHandler("stats",          cmd_groupinfo))
+        a.add_handler(CommandHandler("level",          cmd_xp))
+        a.add_handler(CommandHandler("rules",          cmd_rules))
+        a.add_handler(CommandHandler("support",        cmd_support))
+        a.add_handler(CommandHandler("userinfo",       cmd_me))
         a.add_handler(CommandHandler("auditlog",       cmd_auditlog))
         a.add_handler(CommandHandler("wallet",         cmd_wallet))
         a.add_handler(CommandHandler("mywallet",       cmd_wallet))

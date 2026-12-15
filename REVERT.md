@@ -5667,6 +5667,32 @@ None new. Existing: `GAMES_ENABLED=0`, `NIGHT_MODE=off`, `REWARDS_ENABLED=0`, `S
 - The per-member limit and role re-checks catch a second, already-committed press (tests); a linked bot's tap on the official-page shop finds that shop, and another bot's token doesn't (test).
 - The spam-list admin page lists, confirms and refreshes, on phone and desktop (browser test).
 
+## `<sha>` — Official ↔ custom bot parity, slower idle loops
+**Date:** 2026-12-15 · **Risk:** low · **Touches:** bot command handlers, the welcome DM (sends DMs), loop pace
+
+### What changed
+- **Telegram commands, same on both bots:** custom bots now answer `/xp`, `/level`, `/warnings`, `/rules`, `/stats`; the official bot now answers `/level`, `/rules`, `/stats`, `/support`, `/userinfo`. Before, the dashboard's command table listed commands some bots never answered. `/remind` and `/assist` (Assistant Hub, official bot only) are no longer listed for custom bots. A test now fails if the table lists a command a bot doesn't answer.
+- **Private welcome DM** is offered for official-page groups too (the official bot already ran the same welcome code). A bad placeholder in the DM text no longer breaks the join flow.
+- **Discord:** servers run by a custom bot now get the 5-minute level-role catch-up (`level_role_loop`), which only the official bot ran.
+- **Discord idle loops:** command clean-up recovery 15s → 30s; command re-sync, reminders, DM outbox, giveaways and scheduled content 30s → 60s. Custom bots run several of these too, so this scales with the number of custom bots. Dashboard copy now says "about a minute".
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The previous command sets, the hidden DM card and the faster loops.
+- ⚠️ Welcome DMs already sent by the official bot stay sent; turning the DM off in Members → Welcome stops new ones at once.
+
+### Kill switch
+Welcome DM: switch it off per group in Members → Welcome. Commands: each can be turned off in the command table.
+
+### Safety properties (verified, not assumed)
+- Every command in the table has a handler in each bot it is listed for (new static test).
+- Full Telegram, Guildizer and frontend suites pass.
+
 ## Template — copy this for the next change
 
 ```markdown

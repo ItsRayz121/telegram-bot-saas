@@ -76,6 +76,7 @@ class CustomBotClient(bot_core.CoreMixin, discord.Client):
         self.process_mod_actions.start()
         self.content_loop.start()
         self.voice_loop.start()
+        self.level_role_loop.start()      # its servers only (serves()); every 5 minutes
 
     async def on_ready(self) -> None:
         log.info("Custom bot #%s online as %s (id=%s, %d guild(s))",

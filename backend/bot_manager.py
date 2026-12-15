@@ -1539,6 +1539,30 @@ class BotInstance:
             parse_mode="Markdown",
         )
 
+    async def handle_warnings(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """/warnings: a member's warning count (reply to someone, or your own). Same as the official bot."""
+        if update.effective_chat.type == "private":
+            return
+        msg = update.message
+        target = msg.reply_to_message.from_user if msg.reply_to_message else update.effective_user
+        group = await self._get_or_create_group(update.effective_chat.id, update.effective_chat.title, context.bot)
+        if not group:
+            return
+        with self.app_context.app_context():
+            from .models import Member
+            member = Member.query.filter_by(group_id=group.id, telegram_user_id=str(target.id)).first()
+            count = int(member.warnings or 0) if member else 0
+        name = target.first_name or (f"@{target.username}" if target.username else "This member")
+        await msg.reply_text(f"⚠️ {name} has {count} warning{'' if count == 1 else 's'}.")
+
+    async def handle_rules(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """/rules: the group's rules from Members → Welcome. Same as the official bot."""
+        if update.effective_chat.type == "private":
+            return
+        group = await self._get_or_create_group(update.effective_chat.id, update.effective_chat.title, context.bot)
+        rules = (((group.settings or {}).get("welcome") or {}).get("rules_text") or "").strip() if group else ""
+        await update.message.reply_text(f"📜 Rules\n\n{rules}" if rules else "This group hasn't set its rules yet.")
+
     async def handle_auditlog(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         if update.effective_chat.type == "private":
             return
@@ -3555,6 +3579,11 @@ class BotInstance:
         app.add_handler(CommandHandler("removewarning", self.handle_removewarning))
         app.add_handler(CommandHandler("unwarn", self.handle_removewarning))
         app.add_handler(CommandHandler("groupinfo", self.handle_groupinfo))
+        # Same command set as the official bot (and the dashboard's command table).
+        app.add_handler(CommandHandler("stats", self.handle_groupinfo))
+        app.add_handler(CommandHandler(["xp", "level"], self.handle_rank))
+        app.add_handler(CommandHandler("warnings", self.handle_warnings))
+        app.add_handler(CommandHandler("rules", self.handle_rules))
         app.add_handler(CommandHandler("ask", self.handle_ask))
         app.add_handler(CommandHandler("invitelink", self.handle_invitelink))
         app.add_handler(CommandHandler("myinvite", self.handle_myinvite))

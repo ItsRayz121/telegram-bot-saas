@@ -19,6 +19,7 @@ TELEGRAM_COMMANDS = [
     ("roles", "Roles"),
     ("help", "General"), ("rules", "General"), ("stats", "General"), ("status", "General"),
     ("admins", "General"), ("whois", "General"), ("groupinfo", "General"), ("warnings", "General"),
+    ("userinfo", "General"), ("support", "General"),
     ("invitelink", "Engagement"), ("myinvite", "Engagement"), ("wallet", "Engagement"), ("mywallet", "Engagement"),
     ("remind", "Automation"),
     ("ask", "AI"), ("assist", "AI"), ("report", "Moderation"),
@@ -29,6 +30,8 @@ TELEGRAM_COMMANDS = [
     ("purge", "Moderation"), ("auditlog", "Moderation"),
 ]
 _MODULE = dict(TELEGRAM_COMMANDS)
+# The Assistant Hub lives on the official bot only, so custom bots don't answer these.
+OFFICIAL_ONLY = {"remind", "assist"}
 
 # Which dashboard section shows which commands (the frontend mirrors this).
 MODERATION_COMMANDS = [c for c, m in TELEGRAM_COMMANDS if m == "Moderation" and c != "report"]
@@ -64,13 +67,15 @@ def bot_group_command_names(group_id):
         return []
 
 
-def build_table(settings, custom_names=()):
+def build_table(settings, custom_names=(), official=True):
     """Resolved rows for every known command (saved row, else the legacy mapping)."""
     settings = settings or {}
     routing = settings.get("command_routing") or {}
     saved = settings.get("command_table") or {}
     rows = []
     for cmd, module in TELEGRAM_COMMANDS + [(n, "Custom commands") for n in custom_names]:
+        if not official and cmd in OFFICIAL_ONLY:
+            continue
         row = cc.resolve_row(settings, cmd)
         rule = _routing_rule(routing, cmd)
         scope = rule.get("scope", "all_group")

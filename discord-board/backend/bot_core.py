@@ -2375,7 +2375,7 @@ class CoreMixin:
         await voice_features.handle_voice_state(self, member, before, after,
                                                 cfg.get("voice") or {})
 
-    @tasks.loop(seconds=15)
+    @tasks.loop(seconds=30)         # crash recovery only; live clean-ups are scheduled in-process
     async def command_cleanup_loop(self) -> None:
         """Recover and run this bot's overdue command-cleanup jobs (restart / crash safety)."""
         try:
@@ -2422,7 +2422,7 @@ class CoreMixin:
         await self.wait_until_ready()
 
     # --- periodic resync of dashboard command changes + routing refresh ---------
-    @tasks.loop(seconds=30)
+    @tasks.loop(seconds=60)
     async def resync_commands(self) -> None:
         await asyncio.to_thread(refresh_routing_if_stale)
         await command_registrar.resync_dirty(
@@ -2500,7 +2500,7 @@ class CoreMixin:
         await self.wait_until_ready()
 
     # --- deliver due reminders (DM the user) -------------------------------------
-    @tasks.loop(seconds=30)
+    @tasks.loop(seconds=60)
     async def deliver_reminders(self) -> None:
         due = await asyncio.to_thread(self._fetch_due_reminders)
         for rid, user_id, text, gid in due:
@@ -2546,7 +2546,7 @@ class CoreMixin:
         await self.wait_until_ready()
 
     # --- DMs the API queued (dm_outbox.py); official bot only ---------------------
-    @tasks.loop(seconds=30)
+    @tasks.loop(seconds=60)
     async def dm_outbox_loop(self) -> None:
         try:
             import dm_outbox
@@ -2576,7 +2576,7 @@ class CoreMixin:
         await self.wait_until_ready()
 
     # --- giveaways: draw, announce, refresh entry counts (giveaways.py) ----------------
-    @tasks.loop(seconds=30)
+    @tasks.loop(seconds=60)
     async def giveaway_loop(self) -> None:
         try:
             stats = await asyncio.to_thread(giveaways.run_due)
@@ -2974,7 +2974,7 @@ class CoreMixin:
         await self.wait_until_ready()
 
     # --- scheduled messages + polls (Phase 12) ---------------------------------
-    @tasks.loop(seconds=30)
+    @tasks.loop(seconds=60)
     async def content_loop(self) -> None:
         served = [gd.id for gd in self.guilds if serves(self, gd.id)]
 

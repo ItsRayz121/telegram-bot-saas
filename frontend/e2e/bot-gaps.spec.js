@@ -690,3 +690,20 @@ test('admin spam list review', async ({ page }) => {
   await confirmBtn.click();
   await expect.poll(() => decided[0]).toEqual(['/api/admin/spam-list/11/confirm', { note: 'Checked: airdrop scam in 4 groups' }]);
 });
+
+// ── Private welcome DM: offered on official-page groups too (same welcome code on both bots) ──
+test('telegram-official: private welcome DM card is there and saves', async ({ page }) => {
+  const state = await setupTelegram(page, { welcome: { enabled: true, message: 'Hi {first_name}' } });
+  await page.goto(`/groups/${TG}?tab=members&sub=Welcome`);
+  const header = page.getByRole('button', { name: /^Private welcome DM/ });
+  await header.click({ timeout: 20000 });
+  await expect(page.getByText(/started @telegizer_bot in Telegram/)).toBeVisible();
+  await page.getByLabel('Send DM to new members').check();
+  await page.getByLabel('DM message').fill('Welcome to {group_name}! Read the pinned post first.');
+  await header.scrollIntoViewIfNeeded();
+  await shot(page, 'official-welcome-dm');
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect.poll(() => state.saved?.welcome?.dm_enabled).toBe(true);
+  expect(state.saved.welcome.dm_message).toContain('{group_name}');
+  await noSideScroll(page);
+});

@@ -95,7 +95,7 @@ export function DigestCard({ guildId, channels, children = null }) {
     setBusy(true); setMsg(null);
     try {
       await guildizerApi.post(`/api/guilds/${guildId}/digest/send-now`);
-      setMsg({ ok: true, text: 'Queued - the digest posts within about 30 seconds.' });
+      setMsg({ ok: true, text: 'Queued - the digest posts within about a minute.' });
     } catch (e) {
       setMsg({ ok: false, text: e?.response?.data?.message || 'Could not queue the digest.' });
     }

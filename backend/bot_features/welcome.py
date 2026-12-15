@@ -143,14 +143,15 @@ class WelcomeSystem:
         # Send DM if enabled
         dm_settings = settings.get("welcome", {})
         if dm_settings.get("dm_enabled") and dm_settings.get("dm_message"):
-            dm_text = dm_settings["dm_message"].format(
-                name=_smart_name(new_user),
-                first_name=new_user.first_name or "Unknown",
-                last_name=new_user.last_name or "",
-                username=f"@{new_user.username}" if new_user.username else new_user.first_name,
-                group_name=group.group_name or "the group",
-            )
             try:
+                # Inside the try: a typo like {nme} in the owner's text must not break joins.
+                dm_text = dm_settings["dm_message"].format(
+                    name=_smart_name(new_user),
+                    first_name=new_user.first_name or "Unknown",
+                    last_name=new_user.last_name or "",
+                    username=f"@{new_user.username}" if new_user.username else new_user.first_name,
+                    group_name=getattr(group, "group_name", None) or "the group",
+                )
                 await bot.send_message(
                     chat_id=new_user.id,
                     text=dm_text,

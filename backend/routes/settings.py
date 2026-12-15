@@ -2214,7 +2214,7 @@ def get_custom_command_table(bot_id, group_id):
         if err:
             return err
         from ..command_table import build_table, recent_failures, bot_group_command_names
-        out = build_table(group.settings or {}, bot_group_command_names(group.id))
+        out = build_table(group.settings or {}, bot_group_command_names(group.id), official=False)
         out["delete_failures_24h"] = recent_failures([group.telegram_group_id])
         return jsonify(out)
     except Exception as e:
@@ -2243,7 +2243,7 @@ def update_custom_command_table(bot_id, group_id):
         group.settings = new
         flag_modified(group, "settings")
         db.session.commit()
-        return jsonify(build_table(group.settings, customs))
+        return jsonify(build_table(group.settings, customs, official=False))
     except Exception as e:
         logger.error(f"update_custom_command_table error: {e}", exc_info=True)
         db.session.rollback()

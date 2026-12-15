@@ -2396,13 +2396,12 @@ function GroupSettingsInner() {
                 </Grid>
             </CollapsibleCard>
 
-            {!isOfficial && (
-              <CollapsibleCard id="tg.members.private_welcome_dm" status={!!w.dm_enabled} title="Private welcome DM">
+            <CollapsibleCard id="tg.members.private_welcome_dm" status={!!w.dm_enabled} title="Private welcome DM">
                   <Typography variant="body2" color="text.secondary" mb={2}>
                     Send a private message to each new member in addition to the group welcome.
                   </Typography>
                   <Alert severity="warning" sx={{ mb: 2 }}>
-                    DMs only work for users who have already started this bot in Telegram. Sending unsolicited DMs may cause Telegram to restrict your bot.
+                    DMs only reach people who have already started {isOfficial ? '@telegizer_bot' : 'this bot'} in Telegram. Sending unsolicited DMs may cause Telegram to restrict the bot.
                   </Alert>
                   <FormControlLabel
                     control={<Switch checked={!!w.dm_enabled} onChange={e => updateSetting('welcome.dm_enabled', e.target.checked)} />}
@@ -2421,7 +2420,6 @@ function GroupSettingsInner() {
                     </PreviewPanel>
                   )}
               </CollapsibleCard>
-            )}
             <LeaveCard api={leaveApi} Card={CollapsibleCard} />
           </>
         )}
