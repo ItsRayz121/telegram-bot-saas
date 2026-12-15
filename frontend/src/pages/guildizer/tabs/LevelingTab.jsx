@@ -14,6 +14,7 @@ import { useSaveBar } from './saveBar';
 import { CreateRoleDialog } from './RoleHub';
 import GuildizerCommandCard, { GZ_LEVELING_COMMANDS } from '../../../components/guildizer/GuildizerCommandCard';
 import HelpTip from '../../../components/HelpTip';
+import Streaks from '../../../components/streaks/Streaks';
 
 const TEXT_TYPES = new Set([0, 5]);
 const PENALTY_ROWS = [['warn', 'Warn'], ['timeout', 'Timeout'], ['kick', 'Kick'], ['ban', 'Ban']];
@@ -50,7 +51,11 @@ function RankCardPreview({ card }) {
   );
 }
 
-export default function LevelingTab({ guildId, channels = [], roles = [] }) {
+export default function LevelingTab({ guildId, channels = [], roles = [], onOpenDigest }) {
+  const streaksApi = useMemo(() => {
+    const url = `/api/guilds/${guildId}/streaks`;
+    return { get: () => guildizerApi.get(url), save: (body) => guildizerApi.put(url, body) };
+  }, [guildId]);
   const [cfg, setCfg] = useState(null);
   const [orig, setOrig] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -370,6 +375,10 @@ export default function LevelingTab({ guildId, channels = [], roles = [] }) {
         </GuildizerCollapsibleCard>
       </Grid>
 
+
+      <Grid item xs={12}>
+        <Streaks api={streaksApi} Card={GuildizerCollapsibleCard} withTimezone onOpenDigest={onOpenDigest} />
+      </Grid>
 
       <Grid item xs={12}>
         <GuildizerCommandCard

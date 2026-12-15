@@ -479,7 +479,10 @@ function GuildizerServerDetailInner() {
             {/* MEMBERS */}
             {key === 'Members/Verification' && <ProtectionTab guildId={guildId} channels={channels} section="verification" />}
             {key === 'Members/Welcome' && <SettingsTab guildId={guildId} channels={channels} roles={roles} />}
-            {key === 'Members/XP & Roles' && <LevelingTab guildId={guildId} channels={channels} roles={roles} />}
+            {key === 'Members/XP & Roles' && (
+              <LevelingTab guildId={guildId} channels={channels} roles={roles}
+                onOpenDigest={() => setSearchParams({ tab: 'Analytics', sub: 'Digest' })} />
+            )}
             {key === 'Members/Self-roles' && <SelfRolesSubtab guildId={guildId} channels={channels} roles={roles} />}
 
             {/* ENGAGEMENT */}

@@ -60,6 +60,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `JOIN_REQUESTS_ENABLED` | `0` | **Telegizer.** The bot stops answering join requests; they wait for an admin in Telegram. |
 | `QUIZZES_ENABLED` / `QUIZ_AI_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** `QUIZZES_ENABLED=0` stops quizzes: nothing is posted, answer buttons say "paused", no XP is given; rounds that end meanwhile close when it's back on. `QUIZ_AI_ENABLED=0` stops only the AI writing questions. |
 | `REWARDS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Stops buying in the rewards shop: shop buttons say "closed", no points are spent. The dashboard (rewards, approvals, CSV) still works. |
+| `STREAKS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker), set per service.** Stops counting activity streaks: no milestone posts, no streak XP. Streaks are not reset; days missed while it is off break streaks as usual. |
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
 | `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
 | `SOCIAL_ALERTS_ENABLED` | `0` | **Guildizer + Telegizer.** Social alerts stop checking and posting. Alerts are kept. |
@@ -5445,6 +5446,35 @@ git push origin main
 - A delivery that fails (role can't be given, giveaway ended) rolls back the spend; a failed approval declines and gives the points back.
 - A request is decided once: `pending → done/declined` is conditional; the second answer gets 409.
 - Telegram asks for a second tap within 60 s before spending; Discord shows the price to the member alone before the Buy button.
+
+## `<sha>` — Activity streaks and digest highlights (Members → XP & Roles)
+**Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (every group message), XP
+
+### What changed
+- Members keep a streak by writing at least once a day; at milestone days (admin-set, default 3/7/14/30/60/100) the bot can post a short note and give XP. Off by default.
+- The message path writes at most once per member per day: a member already counted today is answered from memory. Days follow the group's time zone (Telegram) or the time zone saved with the streak settings (Discord).
+- The digest gets a Highlights block (longest running streaks, quiz winners, rewards bought) when there is something to show. Telegram: official groups' digest; Discord: every digest.
+- New table `activity_streaks` on both platforms (created automatically). Retention removes members silent for the audit period.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ No more streak counting, milestone posts or highlights; the Streaks card disappears.
+- ⚠️ XP already given at milestones stays on members' totals.
+- ⚠️ Milestone messages already posted stay in the chats.
+- ⚠️ The `activity_streaks` table stays; drop it by hand only if you want it gone.
+
+### Kill switch
+`STREAKS_ENABLED=0`, per service.
+
+### Safety properties (verified, not assumed)
+- A day is counted once: an in-memory check, then a conditional update (`last_day != today`), so a restart or a second process can't count it twice or pay a milestone twice (tests on both platforms, official and custom bots).
+- A streak error never breaks message handling: it is logged and rolled back.
+- Highlights never stop the digest: any error drops the block and the digest goes out as before.
 
 ## Template — copy this for the next change
 

@@ -1,8 +1,9 @@
-"""Dashboard endpoints for the rewards shop (rewards.py), for official groups and custom bots."""
+"""Dashboard endpoints for the rewards shop (rewards.py) and activity streaks (streaks.py),
+for official groups and custom bots."""
 from flask import Blueprint, Response, jsonify, request
 from flask_jwt_extended import get_jwt_identity
 
-from .. import rewards
+from .. import rewards, streaks
 from ..group_ref import dual_route
 from ..middleware.rate_limit import rate_limit
 
@@ -14,6 +15,7 @@ def _body():
 
 
 @rewards_bp.errorhandler(rewards.RewardError)
+@rewards_bp.errorhandler(streaks.StreakError)
 def _refused(exc):
     return jsonify({"error": exc.message, "code": exc.code}), exc.status
 
@@ -64,3 +66,17 @@ def export_redemptions(ref):
     return Response(rewards.export_csv(ref), mimetype="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="reward-redemptions.csv"'})
 
+
+# ── Activity streaks (streaks.py) ───────────────────────────────────────────
+
+@dual_route(rewards_bp, "/streaks", ["GET"])
+@rate_limit(requests_per_minute=60)
+def streaks_overview(ref):
+    return jsonify(streaks.overview(ref))
+
+
+@dual_route(rewards_bp, "/streaks", ["PUT"])
+@rate_limit(requests_per_minute=30)
+def save_streaks(ref):
+    streaks.save_settings(ref, _body())
+    return jsonify(streaks.overview(ref))

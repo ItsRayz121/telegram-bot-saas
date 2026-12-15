@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -1294,6 +1295,22 @@ class QuizAnswer(Base):
     choice = Column(Integer, nullable=False)
     is_correct = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class ActivityStreak(Base):
+    """Days in a row a member wrote in a server (streaks.py). One row per member per server."""
+    __tablename__ = "activity_streaks"
+    __table_args__ = (UniqueConstraint("guild_id", "user_id", name="uq_activity_streak"),
+                      Index("idx_activity_streaks_board", "guild_id", "last_day"))
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False)
+    user_id = Column(BigInteger, nullable=False)
+    name = Column(String(120))
+    current = Column(Integer, default=0, nullable=False)
+    best = Column(Integer, default=0, nullable=False)
+    last_day = Column(Date)                                 # in the server's streak time zone
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
 class Reward(Base):

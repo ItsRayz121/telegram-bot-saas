@@ -3170,6 +3170,7 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not text.startswith("/"):
         am_cfg = {}
         full_settings = {}
+        group_tz = None
         try:
             with flask_app.app_context():
                 from .models import TelegramGroup
@@ -3179,6 +3180,7 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if tg_obj:
                     full_settings = (tg_obj.settings or {})
                     am_cfg = full_settings.get("automod", {})
+                    group_tz = tg_obj.timezone or full_settings.get("timezone")
         except Exception:
             pass
 
@@ -3268,6 +3270,22 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                             )
                 except Exception:
                     pass
+
+        # Activity streaks (streaks.py): one write per member per day, a post at milestones.
+        if (message.from_user and not message.from_user.is_bot and flask_app
+                and (full_settings.get("streaks") or {}).get("enabled")):
+            try:
+                _su = message.from_user
+                with flask_app.app_context():
+                    from . import streaks as _streaks
+                    note = _streaks.touch(group_id, "official", _su.id,
+                                          _su.first_name or (f"@{_su.username}" if _su.username else None),
+                                          full_settings, group_tz)
+                if note:
+                    thread = message.message_thread_id if getattr(message, "is_topic_message", False) else None
+                    await context.bot.send_message(chat_id=chat.id, text=note, message_thread_id=thread)
+            except Exception as _se:
+                _log.debug("streak failed: %s", _se)
 
     # ── Assistant Hub: buffer this message for extraction ─────────────────────
     # Only buffer here when Echo is not configured. When ECHO_BOT_TOKEN is set,
@@ -7524,6 +7542,16 @@ def _build_official_digest_text(tg, days: int = 7, include_ai: bool = True) -> s
         for i, m in enumerate(top_members):
             name = m.first_name or m.username or f"User {m.telegram_user_id}"
             lines.append(f"{medals[i]} {name} — Lv.{m.level} ({m.xp} XP)")
+
+    # Highlights: streaks, quiz winners, rewards bought (streaks.py). Empty when none of them ran.
+    try:
+        from . import streaks as _streaks
+        extra = _streaks.highlights(group_id, "official", tg.timezone, days)
+        if extra:
+            lines.append("\n✨ *Highlights*")
+            lines.extend(extra)
+    except Exception as hl_exc:
+        _log.debug("digest highlights failed for group %s: %s", group_id, hl_exc)
 
     lines.append(f"\n_Generated {datetime.utcnow().strftime('%Y-%m-%d %H:%M')} UTC_")
 

@@ -3567,6 +3567,24 @@ class QuizAnswer(db.Model):
                       db.Index("idx_quiz_answers_chat_bot", "chat_id", "bot_key", "created_at"))
 
 
+class ActivityStreak(db.Model):
+    """Days in a row a member wrote in a group (streaks.py). One row per member per group."""
+    __tablename__ = "activity_streaks"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    user_id = db.Column(db.BigInteger, nullable=False)           # Telegram user id
+    name = db.Column(db.String(120), nullable=True)
+    current = db.Column(db.Integer, default=0, nullable=False)
+    best = db.Column(db.Integer, default=0, nullable=False)
+    last_day = db.Column(db.Date, nullable=True)                 # in the group's time zone
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("chat_id", "bot_key", "user_id", name="uq_activity_streak"),
+                      db.Index("idx_activity_streaks_board", "chat_id", "bot_key", "last_day"))
+
+
 class Reward(db.Model):
     """Something members can buy with the XP they earned (rewards.py)."""
     __tablename__ = "rewards"

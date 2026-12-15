@@ -22,7 +22,7 @@ import { MessagePreview, PreviewPanel } from '../components/preview/MessagePrevi
 import { WELCOME_VARS, WELCOME_DM_VARS } from '../components/preview/previewText';
 import { VerificationPreview, ModerationNoticePreview } from '../components/preview/FeaturePreviews';
 import { toast } from 'react-toastify';
-import { settings, sharedBans, spamList, banAppeals, socialAlerts, giveaways, quizzes, rewards, suggestions, birthdays, digest as digestApi, insights } from '../services/api';
+import { settings, sharedBans, spamList, banAppeals, socialAlerts, giveaways, quizzes, rewards, streaks, suggestions, birthdays, digest as digestApi, insights } from '../services/api';
 import MembersOverview from '../components/analytics/MembersOverview';
 import MembersTable from '../components/analytics/MembersTable';
 import LeaderboardPanel from '../components/analytics/LeaderboardPanel';
@@ -75,6 +75,7 @@ import Quizzes from '../components/quizzes/Quizzes';
 import Suggestions from '../components/Suggestions';
 import Birthdays from '../components/Birthdays';
 import Rewards from '../components/rewards/Rewards';
+import Streaks from '../components/streaks/Streaks';
 import CustomBotPageNotice from '../components/CustomBotPageNotice';
 import { FlowSteps } from '../components/FlowEmptyState';
 import { EscalationCards } from '../components/EscalationActivity';
@@ -975,6 +976,7 @@ function GroupSettingsInner() {
   const suggestionsApi = useMemo(() => suggestions(botId, groupId), [botId, groupId]);
   const birthdaysApi = useMemo(() => birthdays(botId, groupId), [botId, groupId]);
   const rewardsApi = useMemo(() => rewards(botId, groupId), [botId, groupId]);
+  const streaksApi = useMemo(() => streaks(botId, groupId), [botId, groupId]);
   // Where the bot posts an alert, giveaway, suggestion or birthday: this group, or one of its topics.
   const postTarget = {
     empty: { topic_id: null },
@@ -2581,6 +2583,8 @@ function GroupSettingsInner() {
               />
             </CollapsibleCard>
 
+            <Streaks api={streaksApi} Card={CollapsibleCard}
+              onOpenDigest={isOfficial ? () => goTab('analytics', getSubTabIndex(CATEGORIES, 'analytics', 'Digest')) : undefined} />
           </>
         )}
 

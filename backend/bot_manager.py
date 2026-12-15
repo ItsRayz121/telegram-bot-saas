@@ -2727,6 +2727,21 @@ class BotInstance:
                 context.bot, chat_id, user.id, user.username, user.first_name, group
             )
 
+        # Activity streaks (streaks.py): one write per member per day, a post at milestones.
+        if (group.settings.get("streaks") or {}).get("enabled") and not getattr(user, "is_bot", False):
+            try:
+                with self.app_context.app_context():
+                    from . import streaks as _streaks
+                    note = _streaks.touch(chat_id, f"bot:{self.bot_id}", user.id,
+                                          user.first_name or (f"@{user.username}" if user.username else None),
+                                          group.settings, getattr(group, "timezone", None) or group.settings.get("timezone"))
+                if note:
+                    msg = update.message
+                    thread = msg.message_thread_id if getattr(msg, "is_topic_message", False) else None
+                    await context.bot.send_message(chat_id=chat_id, text=note, message_thread_id=thread)
+            except Exception as _se:
+                logger.debug("streak failed: %s", _se)
+
         # Cross-bot forwarding + automation workflows — shared, bot-agnostic
         # runtime so custom bots have the SAME behavior as the official bot
         # (many→many, forum topics, anti-ban governor). Runs before the admin

@@ -320,6 +320,11 @@ export const rewards = (botId, groupId) => {
   };
 };
 
+export const streaks = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/streaks`;
+  return { get: () => api.get(url), save: (body) => api.put(url, body) };
+};
+
 export const suggestions = (botId, groupId) => {
   const url = `${groupBase(botId, groupId)}/suggestions`;
   return { get: () => api.get(url), save: (body) => api.put(url, body), decide: (id, body) => api.post(`${url}/${id}`, body) };

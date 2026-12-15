@@ -53,6 +53,9 @@ async function extraStubs(page) {
   await page.route('**/api/guilds/101/giveaways', (r) => json(r, { giveaways: [{ id: 1, status: 'active', prize: 'Nitro', winner_count: 1, entries: 12, ends_at: ago(-600), channel_id: '1', role_id: '' }], limit: 3 }));
   await page.route('**/api/guilds/101/suggestions', (r) => json(r, { settings: { enabled: true, channel_id: '1' }, suggestions: [] }));
   await page.route('**/api/guilds/101/birthdays', (r) => json(r, { settings: { enabled: true, channel_id: '1', role_id: '', hour: 9, message: '' }, timezone: 'UTC', default_message: 'Happy birthday {names}!', upcoming: [], total: 0 }));
+  await page.route('**/api/guilds/101/streaks', (r) => json(r, {
+    settings: { enabled: true, announce: true, timezone: 'Asia/Karachi', milestones: [{ days: 3, xp: 10 }, { days: 365, xp: 1000 }] },
+    kill_switch: false, timezone: 'Asia/Karachi', active: 1, top: [{ id: '7', name: long, days: 365 }], best: [{ id: '7', name: long, days: 365 }] }));
   await page.route('**/api/guilds/101/rewards', (r) => json(r, {
     rewards: [{ id: 1, name: long, details: long, kind: 'role', cost: 1250000, stock: 0, per_member: 1000, needs_approval: true, role_id: '1', role_days: 365, giveaway_id: null, active: true }],
     redemptions: [{ id: 1, reward_id: 1, reward: long, user_id: '7', name: long, cost: 1250000, wallet: '0x' + 'a'.repeat(60), status: 'pending', created_at: ago(30) }],

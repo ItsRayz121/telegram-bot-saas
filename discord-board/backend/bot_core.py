@@ -1732,6 +1732,8 @@ class CoreMixin:
     async def _maybe_award_xp(self, message: discord.Message) -> bool:
         """Returns True when leveling counted this message (levels enabled)."""
         cfg = await asyncio.to_thread(self._load_leveling, message.guild.id)
+        if cfg and (cfg.get("streaks") or {}).get("enabled"):
+            await self._count_streak(message, cfg["streaks"])
         if not cfg or not cfg.get("levels_enabled"):
             return False
         result = await asyncio.to_thread(
@@ -1745,6 +1747,16 @@ class CoreMixin:
             await self._announce_level_up(message.guild, message.author, new_level,
                                           cfg, message.channel)
         return True
+
+    async def _count_streak(self, message: discord.Message, streak_cfg: dict) -> None:
+        """Activity streaks (streaks.py): one write per member per day, a post at milestones."""
+        import streaks
+        author = message.author
+        note = await asyncio.to_thread(streaks.touch, message.guild.id, author.id,
+                                       getattr(author, "display_name", None) or author.name, streak_cfg)
+        if note and hasattr(message.channel, "send"):
+            await governor.safe(message.channel.send(note, allowed_mentions=discord.AllowedMentions.none()),
+                                what="streak milestone")
 
     async def _announce_level_up(self, guild: discord.Guild, member, new_level: int,
                                  cfg: dict, fallback_channel) -> None:
@@ -3279,6 +3291,7 @@ class CoreMixin:
                                 **((row.extra or {}).get("leveling2") or {})}
             cfg["voice"] = {**settings_mod.VOICE_DEFAULTS,
                             **((row.extra or {}).get("voice") or {})}
+            cfg["streaks"] = (row.extra or {}).get("streaks") or {}
             return cfg
         finally:
             db.close()

@@ -1,9 +1,10 @@
-"""Dashboard endpoints for the rewards shop (rewards.py)."""
+"""Dashboard endpoints for the rewards shop (rewards.py) and activity streaks (streaks.py)."""
 from __future__ import annotations
 
 from flask import Blueprint, Response, g, jsonify
 
 import rewards
+import streaks
 from social_alerts_api import guild_route
 
 rewards_bp = Blueprint("rewards", __name__)
@@ -56,3 +57,13 @@ def export_redemptions(guild, body):
     return Response(rewards.export_csv(g.db, guild.id), mimetype="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="reward-redemptions.csv"'})
 
+
+@guild_route(rewards_bp, "/api/guilds/<int:guild_id>/streaks", ["GET"])
+def streaks_overview(guild, body):
+    return jsonify(streaks.overview(g.db, guild))
+
+
+@guild_route(rewards_bp, "/api/guilds/<int:guild_id>/streaks", ["PUT"])
+def save_streaks(guild, body):
+    streaks.save_settings(g.db, guild, body)
+    return jsonify(streaks.overview(g.db, guild))

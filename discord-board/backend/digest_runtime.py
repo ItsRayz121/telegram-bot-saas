@@ -186,6 +186,12 @@ def build_stats_text(guild_id: int, guild_name: str, label: str = "Daily") -> st
         ]
         if top is not None and (top.messages or 0) > 0:
             lines.append(f"• Most active: {top.username or top.user_id}")
+        # Highlights: streaks, quiz winners, rewards bought (streaks.py). Empty when none of them ran.
+        import streaks
+        extra = streaks.highlights(guild_id, {"Weekly": 7, "Monthly": 30}.get(label, 1))
+        if extra:
+            lines.append("✨ **Highlights**")
+            lines.extend(extra)
         return "\n".join(lines)
     finally:
         db.close()
