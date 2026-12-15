@@ -27,7 +27,7 @@ CHAT = "-5003"
 @pytest.fixture(params=["official", "custom"])
 def env(request, monkeypatch):
     monkeypatch.delenv("GAMES_ENABLED", raising=False)
-    games._live_cache.clear()
+    games._forget()
     monkeypatch.setattr("backend.middleware.rate_limit._get_redis", lambda: None)
     monkeypatch.setattr("backend.middleware.rate_limit._fallback_check", lambda *a: True)
     app = Flask(__name__)

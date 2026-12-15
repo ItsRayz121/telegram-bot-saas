@@ -37,9 +37,9 @@ WORDS = ("garden", "planet", "rocket", "bridge", "castle", "market", "silver", "
          "galaxy", "horizon", "jungle", "kingdom", "lighthouse", "mountain", "notebook", "orchestra", "penguin", "quantum",
          "satellite", "telescope", "umbrella", "vacation", "waterfall", "keyboard", "blockchain", "community", "treasure",
          "adventure", "champion", "dinosaur", "elephant", "festival", "giraffe", "hospital", "invention", "language")
-_live_cache: dict = {}          # (chat_id, bot_key) -> (expires, round id or None)
+LIVE_TTL = 5                    # seconds: a game started from the dashboard is seen within this
+_live = {"at": 0.0, "boards": {}}     # every (chat_id, bot_key) with a live game -> round id, one query
 _cache_lock = threading.Lock()
-CACHE_SECONDS = 20
 _WORD = re.compile(r"^[a-z]{3,20}$")
 
 
@@ -86,9 +86,10 @@ def scramble(word, rng=random) -> str:
     return "".join(letters).upper()
 
 
-def _forget(ref):
+def _forget(ref=None):
+    """Read the live set again on the next message (this process)."""
     with _cache_lock:
-        _live_cache.pop((ref.chat_id, ref.bot_key), None)
+        _live["at"] = 0.0
 
 
 def start(ref, kind, minutes, xp, topic_id=None, rng=random) -> dict:
@@ -128,28 +129,31 @@ def start(ref, kind, minutes, xp, topic_id=None, rng=random) -> dict:
     return g.to_dict()
 
 
+def maybe_live(chat_id, bot_key) -> bool:
+    """In-memory check for the message path, no app context needed: False means no game here for
+    sure. True when the set is stale (answer() reads it again) or this group has a game."""
+    with _cache_lock:
+        return time.time() - _live["at"] >= LIVE_TTL or (str(chat_id), bot_key) in _live["boards"]
+
+
 def has_live(chat_id, bot_key):
-    """The live round id in this chat, or None. Cached for a few seconds. Needs an app context."""
-    key = (str(chat_id), bot_key)
+    """The live round id in this chat, or None. Needs an app context. One query for every group at
+    most every LIVE_TTL seconds, and only while messages arrive."""
     now = time.time()
     with _cache_lock:
-        hit = _live_cache.get(key)
-        if hit and hit[0] > now:
-            return hit[1]
+        if now - _live["at"] < LIVE_TTL:
+            return _live["boards"].get((str(chat_id), bot_key))
     from .models import GameRound
-    g = (GameRound.query.with_entities(GameRound.id)
-         .filter_by(chat_id=str(chat_id), bot_key=bot_key, status=LIVE).first())
-    rid = g[0] if g else None
+    rows = (GameRound.query.with_entities(GameRound.chat_id, GameRound.bot_key, GameRound.id)
+            .filter(GameRound.status == LIVE).limit(5000).all())
     with _cache_lock:
-        if len(_live_cache) > 20_000:
-            _live_cache.clear()
-        _live_cache[key] = (now + CACHE_SECONDS, rid)
-    return rid
+        _live["boards"], _live["at"] = {(str(c), k): r for c, k, r in rows}, now
+        return _live["boards"].get((str(chat_id), bot_key))
 
 
 def answer(chat_id, bot_key, user_id, name, text):
     """A group message while a game may be live. Returns text to post, or None. Needs an app context."""
-    if not enabled():
+    if not enabled() or not maybe_live(chat_id, bot_key):
         return None
     rid = has_live(chat_id, bot_key)
     if not rid:
@@ -168,8 +172,7 @@ def answer(chat_id, bot_key, user_id, name, text):
         db.session.commit()
         if not won:
             return None
-        with _cache_lock:
-            _live_cache.pop((str(chat_id), bot_key), None)
+        _forget()
         _pay(g, user_id, name)
         return f"🎉 {name} got it: {g.answer.upper()}!" + (f" +{g.xp} XP" if g.xp else "")
     if not re.fullmatch(r"\d{1,3}", guess) or not 1 <= int(guess) <= 100:
@@ -229,8 +232,7 @@ def run_due(now=None) -> int:
                 if ref is not None:
                     params = {"message_thread_id": g.topic_id} if g.topic_id else {}
                     group_ref.telegram_call(ref.token(), "sendMessage", chat_id=g.chat_id, text=text, **params)
-                with _cache_lock:
-                    _live_cache.pop((g.chat_id, g.bot_key), None)
+                _forget()
                 done += 1
         except Exception as exc:  # noqa: BLE001 - one group never stops the others
             db.session.rollback()

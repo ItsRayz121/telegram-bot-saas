@@ -698,7 +698,7 @@ class CoreMixin:
         _note_activity(message.guild.id, message.author.id, str(message.author), counted)
 
         # Mini-games (games.py): short messages in a channel with a live game; cached otherwise.
-        if message.content and len(message.content) <= 25:
+        if message.content and len(message.content) <= 25 and games.maybe_live(message.channel.id):
             win = await asyncio.to_thread(games.answer, message.guild.id, message.channel.id, message.author.id,
                                           message.author.display_name, message.content)
             if win:
@@ -2590,7 +2590,7 @@ class CoreMixin:
         await self.wait_until_ready()
 
     # --- quizzes: close, post, refresh answer counts, automatic quizzes (quizzes.py) ----
-    @tasks.loop(seconds=30)
+    @tasks.loop(minutes=1)          # same pace as Telegram's scheduler; half the idle queries of 30s
     async def quiz_loop(self) -> None:
         try:
             stats = await asyncio.to_thread(quizzes.run_due)

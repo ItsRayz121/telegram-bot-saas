@@ -53,7 +53,7 @@ def env(app, monkeypatch):
     db.close()
     SessionLocal.remove()
     monkeypatch.delenv("GAMES_ENABLED", raising=False)
-    games._live_cache.clear()
+    games._forget()
     posts = []
     monkeypatch.setattr(discord_api, "get_guild_channels", lambda gid, token=None: [{"id": str(CH), "name": "games", "type": 0}])
     monkeypatch.setattr(discord_api, "post_message", lambda cid, token, content, *a, **k: posts.append(content) or {"id": "1"})
@@ -142,3 +142,15 @@ def _guild():
     from database import SessionLocal
     from models import Guild
     return SessionLocal().get(Guild, G)
+
+
+def test_a_game_started_by_the_api_process_is_seen_within_seconds(env):
+    """The bot's cache isn't cleared by the API process: a stale "no game" lasts LIVE_TTL at most."""
+    import time
+    env["owner"].post(URL, json={"kind": "unscramble", "minutes": 5, "xp": 0, "channel_id": str(CH)})
+    word = _round().answer
+    games._live.update(at=time.time(), channels={})                          # the bot's view from before the start
+    assert games.maybe_live(CH) is False and games.answer(G, CH, 7, "ann", word) is None
+    games._live["at"] -= games.LIVE_TTL                                      # LIVE_TTL seconds later
+    assert games.maybe_live(CH) is True
+    assert games.answer(G, CH, 7, "ann", word).startswith("🎉 ann got it")

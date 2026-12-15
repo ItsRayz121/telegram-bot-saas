@@ -678,7 +678,10 @@ def answer(round_id, chat_id, user_id, name, choice):
     counts = {"answer_count": QuizRound.answer_count + 1}
     if right:
         counts["correct_count"] = QuizRound.correct_count + 1
-    QuizRound.query.filter_by(id=r.id).update(counts, synchronize_session=False)
+    # Conditional on still live: if the quiz closed meanwhile, this answer would never be paid.
+    if not QuizRound.query.filter_by(id=r.id, status=LIVE).update(counts, synchronize_session=False):
+        db.session.rollback()
+        return "This quiz has closed."
     first = right and QuizRound.query.filter(QuizRound.id == r.id, QuizRound.first_user_id.is_(None)).update(
         {"first_user_id": user_id, "first_name": (name or "")[:120]}, synchronize_session=False)
     db.session.commit()

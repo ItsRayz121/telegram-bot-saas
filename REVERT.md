@@ -5634,6 +5634,39 @@ None new. Existing ones still apply: `NIGHT_MODE=off`, `STARBOARD_ENABLED=0`, `S
 - Starboard refuses a channel the owner doesn't admin and asks for a connected account when there is none (tests, both bot types).
 - A server can't ban or vouch for a non-member's entry, can't act while not taking part, and never sees `review_note` (tests).
 
+## `<sha>` — Cost and cross-check fixes: game cache, retry cap, linked bots, double taps, spam-list admin page
+**Date:** 2026-12-15 · **Risk:** medium · **Touches:** bot hot path (game check), rewards buying (XP spend), Discord channel permissions (night mode), a scheduled loop's pace
+
+### What changed
+- **Games, both platforms:** whether a game is live now comes from one query for all groups, at most every 5 seconds and only while messages arrive; a group or channel without a game costs an in-memory check, no thread and no query. A game started from the dashboard is seen by the bot within 5 seconds (before: up to 20 seconds of ignored answers).
+- **Linked custom bots (Telegram):** in an official-page group run by a linked custom bot, shop buttons and games started from the official page now work (before: "This shop isn't open any more" and games nobody could win).
+- **Night mode (Discord):** reopening stops after 5 failed tries (it retried every 5 minutes forever) and tells the owner; pressing Save tries again. The closing notice is posted before the lock (the lock stopped the bot posting it), once a night.
+- **Rewards, both platforms:** the per-member limit is counted again after the wallet row is locked, so a double tap can't buy twice; on Discord the same role can't be bought twice within a minute.
+- **Quizzes, both platforms:** an answer that arrives as the quiz closes is refused ("This quiz has closed") instead of being saved and never paid.
+- **Starboard (Telegram):** a group with the starboard off is remembered for a minute, so reactions there cost no query.
+- **Discord quiz loop:** every minute instead of every 30 seconds.
+- **Guildizer admin → Users & Access → Spam list:** the review queue (confirm or clear) now has a page; before, nothing could become "confirmed".
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The previous behaviour of each item above, including its bugs.
+- ⚠️ Spam-list decisions made on the new page stay.
+- ⚠️ Night-mode servers marked "stuck" stay stuck until the owner presses Save; after a revert the old code never reads that state, so turn night mode off and on to reset it.
+
+### Kill switch
+None new. Existing: `GAMES_ENABLED=0`, `NIGHT_MODE=off`, `REWARDS_ENABLED=0`, `STARBOARD_ENABLED=0`, `SPAM_LIST_ENABLED=0`.
+
+### Safety properties (verified, not assumed)
+- A game started in another process is answered once the 5-second window passes (Discord test); Telegram and Discord game suites pass.
+- Night mode stops after 5 reopen tries, tells the owner once, and opens on the next Save (test); the closing notice is posted while the channel is still open (test).
+- The per-member limit and role re-checks catch a second, already-committed press (tests); a linked bot's tap on the official-page shop finds that shop, and another bot's token doesn't (test).
+- The spam-list admin page lists, confirms and refreshes, on phone and desktop (browser test).
+
 ## Template — copy this for the next change
 
 ```markdown

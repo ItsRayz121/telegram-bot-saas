@@ -24,7 +24,7 @@ import csv
 import io
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import discord
 import requests
@@ -349,6 +349,17 @@ def preview(guild_id: int, reward_id: int, user_id: int) -> tuple[str, bool]:
         SessionLocal.remove()
 
 
+
+def _raced(db, r, user_id):
+    """After the wallet lock: the per-member limit, and the same role bought a moment ago."""
+    mine = db.query(RewardRedemption).filter(RewardRedemption.reward_id == r.id, RewardRedemption.user_id == user_id,
+                                            RewardRedemption.status != DECLINED)
+    if r.per_member and mine.count() >= r.per_member:
+        return f"You can buy {r.name} {r.per_member} time{'' if r.per_member == 1 else 's'} at most."
+    if r.kind == "role" and mine.filter(RewardRedemption.created_at >= datetime.utcnow() - timedelta(minutes=1)).first():
+        return "You already have that role."
+    return None
+
 def buy(guild_id: int, reward_id: int, user_id: int, name: str, role_ids=()) -> str:
     """The text for the member. Sync; opens its own session."""
     db = SessionLocal()
@@ -389,6 +400,10 @@ def buy(guild_id: int, reward_id: int, user_id: int, name: str, role_ids=()) -> 
                 {"spent": RewardWallet.spent + r.cost}, synchronize_session=False):
             db.rollback()
             return f"{r.name} costs {r.cost:,} points. You have {balance(db, guild_id, user_id)[0]:,}."
+        # The wallet row is locked now, so a double press waits here: check again what it raced.
+        if again := _raced(db, r, user_id):
+            db.rollback()
+            return again
         if r.stock is not None and not db.query(Reward).filter(Reward.id == r.id, Reward.stock > 0).update(
                 {"stock": Reward.stock - 1}, synchronize_session=False):
             db.rollback()

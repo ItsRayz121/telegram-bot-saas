@@ -34,6 +34,7 @@ export const GUILDIZER_ADMIN_CATEGORIES = [
       { key: 'roles', label: 'Roles & Access', icon: Security, superOnly: true },
       { key: 'referrals', label: 'Referrals', icon: VerifiedUser },
       { key: 'suspicious', label: 'Suspicious', icon: Warning },
+      { key: 'spam-list', label: 'Spam list', icon: Gavel },
     ],
   },
   {

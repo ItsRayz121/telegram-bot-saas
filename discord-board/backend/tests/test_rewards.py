@@ -220,3 +220,21 @@ def test_retention_keeps_pending_and_per_member_limited_redemptions(env):
     assert left == {(free.id, "pending"), (once.id, "done")}
     db.close()
     SessionLocal.remove()
+
+
+def test_a_double_press_is_caught_after_the_wallet_lock(env):
+    from database import SessionLocal
+    from models import Reward, RewardRedemption
+    db = SessionLocal()
+    once = Reward(guild_id=G, name="Once", cost=1, per_member=1)
+    role = Reward(guild_id=G, name="VIP", cost=1, kind="role", role_id=SAFE)
+    db.add_all([once, role])
+    db.flush()
+    assert rewards._raced(db, once, 7) is None and rewards._raced(db, role, 7) is None
+    for r in (once, role):                                                     # the first press, committed
+        db.add(RewardRedemption(reward_id=r.id, guild_id=G, user_id=7, reward_name=r.name, cost=1))
+    db.commit()
+    assert "at most" in rewards._raced(db, once, 7)
+    assert rewards._raced(db, role, 7) == "You already have that role."
+    db.close()
+    SessionLocal.remove()

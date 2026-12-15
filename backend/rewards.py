@@ -386,6 +386,12 @@ def buy(ref, reward_id, user_id, name, confirm=None):
             {"spent": RewardWallet.spent + r.cost}, synchronize_session=False):
         db.session.rollback()
         return f"{r.name} costs {r.cost:,} points. You have {balance(ref, user_id)[0]:,}."
+    # The wallet row is locked now, so a repeated tap waits here: count again.
+    if r.per_member and _scope(RewardRedemption, ref).filter(
+            RewardRedemption.reward_id == r.id, RewardRedemption.user_id == user_id,
+            RewardRedemption.status != DECLINED).count() >= r.per_member:
+        db.session.rollback()
+        return f"You can buy {r.name} {r.per_member} time{'' if r.per_member == 1 else 's'} at most."
     if r.stock is not None and not Reward.query.filter(Reward.id == r.id, Reward.stock > 0).update(
             {"stock": Reward.stock - 1}, synchronize_session=False):
         db.session.rollback()
@@ -413,6 +419,19 @@ def buy(ref, reward_id, user_id, name, confirm=None):
     return f"Done! You bought {r.name}. You have {left:,} points left."
 
 
+def _press_ref(chat_id, bot_key, bot_id, message_id):
+    """The group whose shop was tapped. An official-page group can be run by a linked custom bot:
+    its shop is stored under "official", so a tap on that shop message belongs there."""
+    from .models import RewardShop
+    if bot_key != "official":
+        off = group_ref.get(chat_id, "official")
+        if (off and str(off.token() or "").split(":")[0] == str(bot_id)
+                and RewardShop.query.filter_by(chat_id=str(chat_id), bot_key="official",
+                                               message_id=message_id).first()):
+            return off
+    return group_ref.get(chat_id, bot_key)
+
+
 def register(application, app, bot_key):
     """Add the shop buttons to a bot. Must be registered before its catch-all button handler."""
     from telegram.ext import CallbackQueryHandler
@@ -424,7 +443,7 @@ def register(application, app, bot_key):
 
         def work():
             with app.app_context():
-                ref = group_ref.get(chat.id, bot_key)
+                ref = _press_ref(chat.id, bot_key, context.bot.id, query.message.message_id)
                 if ref is None:
                     return "This shop isn't open any more."
                 name = f"@{user.username}" if user.username else user.full_name

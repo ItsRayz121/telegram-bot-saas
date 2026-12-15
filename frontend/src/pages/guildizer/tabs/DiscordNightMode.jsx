@@ -59,6 +59,7 @@ export default function DiscordNightMode({ guildId, channels = [] }) {
       <Stack spacing={2}>
         {data.kill_switch && <Alert severity="warning">Night mode is paused for maintenance. Locked channels still open on time.</Alert>}
         {data.state === 'skipped' && <Alert severity="warning">Tonight was skipped: the bot couldn’t lock a channel. Check that it has Manage Channels.</Alert>}
+        {data.state === 'stuck' && <Alert severity="error">The bot couldn’t open the channels again. Give it Manage Channels, then press Save to open them.</Alert>}
         <Box><FormControlLabel control={<Switch checked={!!form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
           label="Close channels at night" /></Box>
         <Autocomplete multiple disableCloseOnSelect size="small" options={text}

@@ -855,6 +855,81 @@ function ReferralsSection() {
   );
 }
 
+// ── Users & Access / Spam list (access/spam-list) ───────────────────────────
+// Reports and "suspected" people from the Guildizer-wide spam list. Confirming makes
+// "Remove confirmed spammers automatically" act on them; clearing takes them off.
+function SpamListSection() {
+  const [filter, setFilter] = useState('');
+  const [rows, setRows] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const load = (status) => {
+    setFailed(false);
+    const qs = status ? `?status=${status}` : '';
+    guildizerApi.get(`/api/admin/spam-list${qs}`)
+      .then(({ data }) => setRows(Array.isArray(data?.entries) ? data.entries : []))
+      .catch(() => setFailed(true));
+  };
+  useEffect(() => { load(filter); }, [filter]);
+  const decide = async (id, decision) => {
+    setBusy(id);
+    try {
+      await guildizerApi.post(`/api/admin/spam-list/${id}`, { decision });
+      load(filter);
+    } catch { setFailed(true); } finally { setBusy(null); }
+  };
+  const wide = { display: { xs: 'none', sm: 'table-cell' } };
+  const actions = (e) => (
+    <>
+      {e.status !== 'confirmed' && (
+        <Button size="small" color="error" disabled={busy === e.id} onClick={() => decide(e.id, 'confirm')}>Confirm</Button>
+      )}
+      {e.status !== 'cleared' && (
+        <Button size="small" disabled={busy === e.id} onClick={() => decide(e.id, 'clear')}>Clear</Button>
+      )}
+    </>
+  );
+  if (failed && !rows) return <Alert severity="error" action={<Button onClick={() => load(filter)}>Retry</Button>}>Couldn't load the spam list.</Alert>;
+  if (!rows) return null;
+  return (
+    <Card variant="outlined"><CardContent>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={1.5}>
+        <Typography variant="subtitle1" fontWeight={600}>Waiting for review</Typography>
+        <ToggleButtonGroup size="small" exclusive value={filter} onChange={(_, v) => setFilter(v ?? '')}>
+          <ToggleButton value="" sx={{ px: 1.25, py: 0.25 }}>To review</ToggleButton>
+          <ToggleButton value="confirmed" sx={{ px: 1.25, py: 0.25 }}>Confirmed</ToggleButton>
+          <ToggleButton value="cleared" sx={{ px: 1.25, py: 0.25 }}>Cleared</ToggleButton>
+        </ToggleButtonGroup>
+      </Stack>
+      <Box sx={{ overflowX: 'auto' }}>
+        <Table size="small">
+          <TableHead><TableRow>
+            <TableCell>Person</TableCell><TableCell>Status</TableCell><TableCell sx={wide}>Owners</TableCell>
+            <TableCell sx={wide}>Last signal</TableCell><TableCell align="right" sx={wide}>Decision</TableCell>
+          </TableRow></TableHead>
+          <TableBody>
+            {rows.length === 0 && <EmptyRow colSpan={5} label="Nothing here." />}
+            {/* On phones the decision buttons sit under the name; owners and date are hidden. */}
+            {rows.map((e) => (
+              <TableRow key={e.id} hover>
+                <TableCell>
+                  <Typography variant="body2">{e.name || 'Unknown'}</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{e.user_id}</Typography>
+                  <Box sx={{ display: { xs: 'flex', sm: 'none' }, gap: 1, ml: -1, mt: 0.5 }}>{actions(e)}</Box>
+                </TableCell>
+                <TableCell><StatusChip label={e.status} /></TableCell>
+                <TableCell sx={wide}>{e.owner_count}</TableCell>
+                <TableCell sx={wide}><Typography variant="caption" color="text.disabled">{fmtDate(e.last_signal_at)}</Typography></TableCell>
+                <TableCell align="right" sx={{ ...wide, whiteSpace: 'nowrap' }}>{actions(e)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Box>
+    </CardContent></Card>
+  );
+}
+
 // ── Users & Access / Suspicious (access/suspicious) ──────────────────────────
 function SuspiciousSection() {
   const [data, setData] = useState(null);
@@ -1392,6 +1467,7 @@ const SECTION_COMPONENTS = {
   users: UsersSection,
   referrals: ReferralsSection,
   suspicious: SuspiciousSection,
+  'spam-list': SpamListSection,
   servers: ServersSection,
   bots: CustomBotsSection,
   diagnostics: DiagnosticsSection,

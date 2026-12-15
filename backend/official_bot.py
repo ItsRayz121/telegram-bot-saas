@@ -3287,13 +3287,13 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception as _se:
                 _log.debug("streak failed: %s", _se)
 
-        # Mini-games (games.py): answers are short; a group without a live game costs a cache hit.
+        # Mini-games (games.py): answers are short; with no live game it's an in-memory check only.
+        from . import games as _games
         if (message.from_user and not message.from_user.is_bot and flask_app and message.text
-                and len(message.text) <= 25):
+                and len(message.text) <= 25 and _games.maybe_live(group_id, "official")):
             try:
                 _gu = message.from_user
                 with flask_app.app_context():
-                    from . import games as _games
                     win = _games.answer(group_id, "official", _gu.id,
                                         _gu.first_name or (f"@{_gu.username}" if _gu.username else "A member"), message.text)
                 if win:
@@ -7292,10 +7292,10 @@ class OfficialBotRunner:
         from . import appeals
         appeals.register(a, flask_app, "official")     # before the catch-all callback handler
         from . import birthdays, giveaways, quizzes, rewards, suggestions, tickets
-        tickets.register(a, flask_app, "official")
+        tickets.register(a, flask_app, "official")   # handler group -3: its /start and texts are seen before appeals (-2)
         from . import boosts as _boosts, starboard as _starboard
         _starboard.register(a, flask_app, "official")
-        _boosts.register(a, flask_app, "official")   # handler group -3: its /start and texts are seen before appeals (-2)
+        _boosts.register(a, flask_app, "official")
         giveaways.register(a, flask_app)
         quizzes.register(a, flask_app)
         rewards.register(a, flask_app, "official")

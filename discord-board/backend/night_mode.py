@@ -39,6 +39,7 @@ CREATE_PRIVATE_THREADS = 1 << 36
 LOCK = SEND | SEND_IN_THREADS | CREATE_PUBLIC_THREADS | CREATE_PRIVATE_THREADS
 CLOSE_TRIES = 3
 REOPEN_EVERY = timedelta(minutes=5)
+REOPEN_TRIES = 5          # then it stops and waits for the owner: a Save in Night mode tries again
 DEFAULT_CLOSE = "🌙 This channel is closed for the night and opens again at {open_time}."
 DEFAULT_OPEN = "☀️ Good morning! The channel is open again."
 TEXT_MAX = 500
@@ -101,8 +102,11 @@ def save_settings(db, guild, body) -> dict:
     for cid in cfg["channel_ids"]:
         if cid not in old:
             _channel(db, guild, cid)          # a text channel of this very server
-    if cfg["enabled"] and db.get(NightLock, guild.id) is None:
+    lock = db.get(NightLock, guild.id)
+    if cfg["enabled"] and lock is None:
         db.add(NightLock(guild_id=guild.id, saved={}, closed_channels=[], state="open", attempts=0))
+    elif lock is not None and lock.state == "stuck":             # the owner fixed it: try opening again
+        lock.state, lock.attempts, lock.next_try_at = "closed", 0, None
     return settings_mod.save_extra(db, guild.id, KEY, cfg)
 
 
@@ -143,7 +147,7 @@ def close(db, guild, cfg, lock) -> str | None:
     channel that was never locked is harmless: reopening just puts back what was there."""
     token = bot_token_for(db, guild)
     channels = {str(c["id"]): c for c in discord_api.get_guild_channels(guild.id, token)}
-    locked, problem = [], None
+    problem = None
     for cid in cfg["channel_ids"]:
         ch = channels.get(cid)
         if ch is None or cid in (lock.saved or {}):        # gone, or already locked by us: keep its true "before"
@@ -153,23 +157,19 @@ def close(db, guild, cfg, lock) -> str | None:
         deny = int(before["deny"]) if before else 0
         lock.saved = {**(lock.saved or {}), cid: before}
         db.commit()
+        if cfg["notify"] and not lock.attempts:   # before the lock (it stops the bot posting too); once a night
+            try:
+                discord_api.post_message(int(cid), token, render(cfg["close_message"] or DEFAULT_CLOSE, cfg))
+            except requests.RequestException:
+                pass
         try:
             discord_api.set_channel_overwrite(int(cid), guild.id, allow & ~LOCK, deny | LOCK, token, "Night mode")
-            locked.append(cid)
         except requests.RequestException as exc:
             lock.saved = {k: v for k, v in (lock.saved or {}).items() if k != cid}
             db.commit()
             problem = f"#{ch.get('name', cid)}: {_why(exc)}"
             break
-    if problem:
-        return problem
-    if cfg["notify"]:
-        for cid in locked:
-            try:
-                discord_api.post_message(int(cid), token, render(cfg["close_message"] or DEFAULT_CLOSE, cfg))
-            except requests.RequestException:
-                pass
-    return None
+    return problem
 
 
 def reopen(db, guild, cfg, lock) -> str | None:
@@ -238,7 +238,7 @@ def run_due(now=None) -> int:
 def _step(db, lock, now) -> int:
     cfg = load(db, lock.guild_id)
     want = cfg["enabled"] and not kill_switch_on() and should_be_closed(cfg, now)
-    if want and lock.state in ("closed", "skipped"):
+    if lock.state == "stuck" or (want and lock.state in ("closed", "skipped")):
         return 0
     if not want:
         if lock.state == "skipped":
@@ -272,8 +272,10 @@ def _step(db, lock, now) -> int:
     if problem:
         lock.attempts += 1
         lock.next_try_at = now + REOPEN_EVERY
-        if lock.attempts == CLOSE_TRIES:            # told once; it keeps trying so nothing stays locked
-            _tell(db, guild, "Night mode couldn't open channels", f"{guild.name}: {problem} It keeps trying every 5 minutes.")
+        if lock.attempts >= REOPEN_TRIES:           # capped: never retry forever
+            lock.state, lock.next_try_at = "stuck", None
+            _tell(db, guild, "Night mode couldn't open channels",
+                  f"{guild.name}: {problem} Fix that, then press Save in Night mode to open them.")
         return 0
     lock.state, lock.attempts, lock.next_try_at, lock.closed_channels = "open", 0, None, []
     return 1

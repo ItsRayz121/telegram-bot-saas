@@ -215,3 +215,43 @@ def test_a_crash_while_locking_never_loses_the_original(env, monkeypatch):
     night_mode.run_due(NIGHT.replace(minute=40))                             # finishes CH_B, keeps CH_A's true "before"
     night_mode.run_due(DAY)
     assert env.overwrites == original
+
+
+def test_reopen_stops_after_five_tries_and_a_save_tries_again(env):
+    from datetime import timedelta
+    from database import SessionLocal
+    from models import UserNotification as Notification
+    turn_on(env)
+    night_mode.run_due(NIGHT)
+    env.fail_delete = 99
+    t = DAY
+    for _ in range(night_mode.REOPEN_TRIES):
+        night_mode.run_due(t)
+        t += timedelta(minutes=6)
+    assert _lock().state == "stuck" and _lock().saved
+    calls = env.fail_delete
+    night_mode.run_due(t + timedelta(hours=2))
+    assert env.fail_delete == calls                                          # no more tries on its own
+    db = SessionLocal()
+    assert db.query(Notification).filter_by(user_id=OWNER).count() == 1
+    db.close()
+    SessionLocal.remove()
+    env.fail_delete = 0
+    assert env.owner.get(URL).get_json()["state"] == "stuck"
+    turn_on(env)                                                             # the owner presses Save
+    assert night_mode.run_due(t + timedelta(hours=2, minutes=1)) == 1
+    assert env.overwrites[str(CH_B)] is None and not _lock().saved
+
+
+def test_the_closing_notice_goes_out_before_the_lock(env, monkeypatch):
+    import discord_api
+    seen = []
+
+    def post(channel_id, token, content, *a, **k):
+        ow = env.overwrites[str(channel_id)]
+        seen.append(bool(ow and int(ow["deny"]) & night_mode.SEND))              # locked already?
+        return {"id": "1"}
+    monkeypatch.setattr(discord_api, "post_message", post)
+    turn_on(env)
+    night_mode.run_due(NIGHT)
+    assert seen == [False, False]

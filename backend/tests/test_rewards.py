@@ -248,3 +248,19 @@ def test_retention_keeps_pending_and_per_member_limited_redemptions(env):
                                       extra_where=where, dry_run=False) == 1
         left = {(r.reward_id, r.status) for r in RewardRedemption.query.all()}
         assert left == {(free["id"], "pending"), (once["id"], "done")}
+
+
+def test_a_linked_custom_bot_finds_the_official_page_shop(env, monkeypatch):
+    """An official-page group run by a linked custom bot stores its shop under "official"."""
+    from backend.models import RewardShop
+    if env.kind != "official":
+        pytest.skip("one run is enough")
+    official = NS(chat_id=CHAT, bot_key="official", token=lambda: "4242:abc")
+    legacy = NS(chat_id=CHAT, bot_key="bot:9", token=lambda: "4242:abc")
+    monkeypatch.setattr(group_ref, "get", lambda chat, key: official if key == "official" else legacy)
+    with env.app.app_context():
+        db.session.add(RewardShop(chat_id=CHAT, bot_key="official", message_id=77))
+        db.session.commit()
+        assert rewards._press_ref(CHAT, "bot:9", 4242, 77) is official      # the shop message
+        assert rewards._press_ref(CHAT, "bot:9", 4242, 78) is legacy        # another message
+        assert rewards._press_ref(CHAT, "bot:9", 5555, 77) is legacy        # another bot's token

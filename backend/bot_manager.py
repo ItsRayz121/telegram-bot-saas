@@ -2752,14 +2752,25 @@ class BotInstance:
             except Exception as _se:
                 logger.debug("streak failed: %s", _se)
 
-        # Mini-games (games.py): answers are short; a group without a live game costs a cache hit.
+        # Mini-games (games.py): answers are short; with no live game it's an in-memory check only.
+        # An official-page group run by this (linked) bot keeps its game under "official".
         _gt = getattr(update.message, "text", None)
-        if _gt and len(_gt) <= 25 and not getattr(user, "is_bot", False):
+        from . import games as _games
+        _gkeys = [k for k in (f"bot:{self.bot_id}", "official") if _games.maybe_live(chat_id, k)]
+        if _gt and len(_gt) <= 25 and not getattr(user, "is_bot", False) and _gkeys:
             try:
+                win = None
                 with self.app_context.app_context():
-                    from . import games as _games
-                    win = _games.answer(chat_id, f"bot:{self.bot_id}", user.id,
-                                        user.first_name or (f"@{user.username}" if user.username else "A member"), _gt)
+                    for _gk in _gkeys:
+                        if _gk == "official":
+                            from . import group_ref as _gr
+                            _off = _gr.get(chat_id, "official")
+                            if not _off or str(_off.token() or "").split(":")[0] != str(context.bot.id):
+                                continue
+                        win = _games.answer(chat_id, _gk, user.id,
+                                            user.first_name or (f"@{user.username}" if user.username else "A member"), _gt)
+                        if win:
+                            break
                 if win:
                     await update.message.reply_text(win)
             except Exception as _ge:

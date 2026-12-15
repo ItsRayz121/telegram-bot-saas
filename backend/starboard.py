@@ -12,6 +12,7 @@ Kill switch: STARBOARD_ENABLED=0 (votes are not counted, nothing is forwarded).
 """
 import logging
 import os
+import time
 from datetime import datetime
 
 from . import group_ref
@@ -181,6 +182,10 @@ def overview(ref) -> dict:
                        "link": f"https://t.me/c/{short}/{p.message_id}" if short else None} for p in posts]}
 
 
+OFF_CACHE_SECONDS = 60         # turning the starboard on reaches the bot within a minute
+_off: dict = {}                # (chat id, bot key) -> until when the starboard is known to be off
+
+
 def register(application, app, bot_key):
     """Count reactions. Runs in its own handler group, so the reaction-XP handler still runs."""
     import asyncio
@@ -189,16 +194,21 @@ def register(application, app, bot_key):
 
     async def on_reaction(update, context):
         r = update.message_reaction
-        if not r or not r.user or r.user.is_bot:
+        if not r or not r.user or r.user.is_bot or not enabled():
+            return
+        key = (r.chat.id, bot_key)
+        hit = _off.get(key)
+        if hit and hit > time.time():           # starboard off here: no thread, no query
             return
 
         def work():
             with app.app_context():
                 ref = _ref(r.chat.id, bot_key, context.bot.id)
-                if ref is None or not enabled():
-                    return
-                cfg = config(ref.section(KEY))
+                cfg = config(ref.section(KEY)) if ref is not None else {"enabled": False}
                 if not cfg["enabled"]:
+                    if len(_off) > 50_000:
+                        _off.clear()
+                    _off[key] = time.time() + OFF_CACHE_SECONDS
                     return
                 delta = counts_for(cfg, r.old_reaction, r.new_reaction)
                 if not delta:

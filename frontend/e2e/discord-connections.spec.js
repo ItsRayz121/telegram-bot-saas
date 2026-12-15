@@ -208,6 +208,29 @@ test('Admin: Bot DMs & Support shows stats, unanswered questions and a thread', 
   await page.screenshot({ path: path.join(OUT, `admin-support-${test.info().project.name}.png`), fullPage: true });
 });
 
+test('Admin: Spam list shows reports and confirms one', async ({ page }) => {
+  await setup(page);
+  await page.route(/\/(?<!api\/)auth\/me$/, (r) => json(r, { id: '555', username: 'rayz', is_admin: true, admin_role: 'super' }));
+  let entries = [
+    { id: 7, user_id: '123456789012345678', name: 'spammy', status: 'suspected', owner_count: 3, last_signal_at: '2026-12-14T10:00:00Z' },
+    { id: 8, user_id: '223456789012345678', name: '', status: 'reported', owner_count: 1, last_signal_at: '2026-12-13T10:00:00Z' },
+  ];
+  let decided = null;
+  await page.route('**/api/admin/spam-list/7', (r) => {
+    decided = JSON.parse(r.request().postData());
+    entries = entries.filter((e) => e.id !== 7);
+    return json(r, { entry: { id: 7, status: 'confirmed' } });
+  });
+  await page.route(/\/api\/admin\/spam-list(\?.*)?$/, (r) => json(r, { entries }));
+  await page.goto('/guildizer/admin/access/spam-list');
+  await expect(page.getByText('spammy')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('Unknown')).toBeVisible();
+  await page.screenshot({ path: path.join(OUT, `admin-spam-list-${test.info().project.name}.png`), fullPage: true });
+  await page.getByRole('row', { name: /spammy/ }).getByRole('button', { name: 'Confirm' }).filter({ visible: true }).click();
+  await expect(page.getByText('spammy')).toBeHidden();
+  expect(decided).toEqual({ decision: 'confirm' });
+});
+
 test('Already signed in: Discord sign-in connects Discord to that account, no new account', async ({ page }) => {
   await setup(page);   // signed in as e2e@example.com
   let signinCalled = false;

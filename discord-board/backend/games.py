@@ -5,8 +5,8 @@ Telegram board's backend/games.py: XP for skill, never for luck. No bets, no sta
   * Guess the number: 1-100, 3 tries per member; when time is up the closest guess wins
     (the earliest on a tie).
 
-Messages are checked only in a channel with a live game: has_live() answers from a short
-in-memory cache, so a server without a game pays nothing. Winning is a conditional update.
+Messages are checked only in a channel with a live game: the set of channels with one is read
+in a single query at most every 5 seconds, and only while messages arrive. Winning is a conditional update.
 One game at a time per server. Kill switch: GAMES_ENABLED=0 (no new games; live ones end
 without XP).
 """
@@ -47,8 +47,8 @@ WORDS = ("garden", "planet", "rocket", "bridge", "castle", "market", "silver", "
          "satellite", "telescope", "umbrella", "vacation", "waterfall", "keyboard", "blockchain", "community", "treasure",
          "adventure", "champion", "dinosaur", "elephant", "festival", "giraffe", "hospital", "invention", "language")
 _WORD = re.compile(r"^[a-z]{3,20}$")
-CACHE_SECONDS = 20
-_live_cache: dict = {}          # channel id -> (expires, round id or None)
+LIVE_TTL = 5                    # seconds: a new game is seen by the bot within this
+_live = {"at": 0.0, "channels": {}}   # every channel with a live game -> round id, from one query
 _cache_lock = threading.Lock()
 
 
@@ -90,9 +90,10 @@ def scramble(word, rng=random) -> str:
     return "".join(letters).upper()
 
 
-def _forget(channel_id):
+def _forget(channel_id=None):
+    """Read the live set again on the next message (this process)."""
     with _cache_lock:
-        _live_cache.pop(int(channel_id), None)
+        _live["at"] = 0.0
 
 
 def start(db, guild, body, rng=random) -> dict:
@@ -132,30 +133,31 @@ def start(db, guild, body, rng=random) -> dict:
     return g.to_dict()
 
 
+def maybe_live(channel_id) -> bool:
+    """In-memory check for the message path: False means no game here for sure, so skip the thread
+    hop. True when the set is stale (answer() then reads it again) or the channel has a game."""
+    with _cache_lock:
+        return time.time() - _live["at"] >= LIVE_TTL or int(channel_id) in _live["channels"]
+
+
 def has_live(db, channel_id):
-    """The live round id in this channel, or None. Cached for a few seconds."""
-    key = int(channel_id)
+    """The live round id in this channel, or None. One query for every server at most every
+    LIVE_TTL seconds, and only while messages arrive: when no game runs anywhere it reads nothing."""
     now = time.time()
     with _cache_lock:
-        hit = _live_cache.get(key)
-        if hit and hit[0] > now:
-            return hit[1]
-    row = db.query(GameRound.id).filter_by(channel_id=key, status=LIVE).first()
-    rid = row[0] if row else None
+        if now - _live["at"] < LIVE_TTL:
+            return _live["channels"].get(int(channel_id))
+    rows = db.query(GameRound.channel_id, GameRound.id).filter(GameRound.status == LIVE).limit(5000).all()
     with _cache_lock:
-        if len(_live_cache) > 20_000:
-            _live_cache.clear()
-        _live_cache[key] = (now + CACHE_SECONDS, rid)
-    return rid
+        _live["channels"], _live["at"] = {int(c): r for c, r in rows}, now
+        return _live["channels"].get(int(channel_id))
 
 
 def answer(guild_id, channel_id, user_id, name, text):
     """A message in a channel that may have a live game. Returns text to reply with, or None. Sync."""
     if not enabled() or not text or len(text) > 25:
         return None
-    with _cache_lock:                                   # the common case: no game, no session at all
-        hit = _live_cache.get(int(channel_id))
-    if hit and hit[0] > time.time() and hit[1] is None:
+    if not maybe_live(channel_id):                      # the common case: no game, no session at all
         return None
     db = SessionLocal()
     try:
