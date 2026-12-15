@@ -35,6 +35,7 @@ from social_alerts_api import social_alerts_bp
 from engagement_api import engagement_bp
 from giveaways_api import giveaways_bp
 from quizzes_api import quizzes_bp
+from rewards_api import rewards_bp
 from self_roles_api import self_roles_bp
 from roles_api import roles_bp
 from role_apps_api import role_apps_bp
@@ -107,6 +108,7 @@ def create_app() -> Flask:
     app.register_blueprint(social_alerts_bp)
     app.register_blueprint(giveaways_bp)
     app.register_blueprint(quizzes_bp)
+    app.register_blueprint(rewards_bp)
     app.register_blueprint(engagement_bp)
     app.register_blueprint(self_roles_bp)
     app.register_blueprint(roles_bp)

@@ -307,6 +307,19 @@ export const quizzes = (botId, groupId) => {
   };
 };
 
+export const rewards = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/rewards`;
+  return {
+    get: () => api.get(url),
+    create: (body) => api.post(url, body),
+    update: (id, body) => api.put(`${url}/${id}`, body),
+    remove: (id) => api.delete(`${url}/${id}`),
+    postShop: (body) => api.post(`${url}/shop`, body),
+    decide: (id, decision) => api.post(`${url}/redemptions/${id}`, { decision }),
+    exportCsv: () => api.get(`${url}/redemptions.csv`, { responseType: 'blob' }),
+  };
+};
+
 export const suggestions = (botId, groupId) => {
   const url = `${groupBase(botId, groupId)}/suggestions`;
   return { get: () => api.get(url), save: (body) => api.put(url, body), decide: (id, body) => api.post(`${url}/${id}`, body) };

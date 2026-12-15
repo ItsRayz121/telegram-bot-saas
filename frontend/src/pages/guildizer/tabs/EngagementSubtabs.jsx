@@ -17,6 +17,7 @@ import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCol
 import Giveaways from '../../../components/Giveaways';
 import Suggestions, { SUGGESTIONS_HELP } from '../../../components/Suggestions';
 import Birthdays, { birthdaysHelp } from '../../../components/Birthdays';
+import Rewards from '../../../components/rewards/Rewards';
 import TimezoneSelect from '../../../components/TimezoneSelect';
 import { FlowSteps } from '../../../components/FlowEmptyState';
 
@@ -31,6 +32,31 @@ function PostIn({ channels, form, set }) {
       error={!!form.channel_id && !known} helperText={form.channel_id && !known ? 'That channel doesn’t exist any more. Choose another.' : ''}>
       {list.map((c) => <MenuItem key={c.id} value={c.id}># {c.name}</MenuItem>)}
     </TextField>
+  );
+}
+
+/** Rewards shop: members spend earned XP (shared with Telegizer). */
+export function RewardsSubtab({ guildId, channels = [], roles = [], onOpenGiveaways, onOpenXp }) {
+  const api = useMemo(() => {
+    const url = `/api/guilds/${guildId}/rewards`;
+    return {
+      get: () => guildizerApi.get(url),
+      create: (body) => guildizerApi.post(url, body),
+      update: (id, body) => guildizerApi.put(`${url}/${id}`, body),
+      remove: (id) => guildizerApi.delete(`${url}/${id}`),
+      postShop: (body) => guildizerApi.post(`${url}/shop`, body),
+      decide: (id, decision) => guildizerApi.post(`${url}/redemptions/${id}`, { decision }),
+      exportCsv: () => guildizerApi.get(`${url}/redemptions.csv`, { responseType: 'blob' }),
+    };
+  }, [guildId]);
+  const target = {
+    fromShop: (s) => ({ channel_id: s.channel_id || '' }),
+    ready: (form) => !!form.channel_id,
+    fields: (form, set) => <PostIn channels={channels} form={form} set={set} />,
+  };
+  return (
+    <Rewards api={api} place="server" Card={GuildizerCollapsibleCard} target={target} roles={roles}
+      onOpenGiveaways={onOpenGiveaways} onOpenXp={onOpenXp} billingUrl={`/guildizer/servers/${guildId}?tab=Settings&sub=Billing`} />
   );
 }
 

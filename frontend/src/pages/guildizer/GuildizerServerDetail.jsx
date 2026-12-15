@@ -35,7 +35,7 @@ import {
   WorkflowsSubtab, WebhooksSubtab, ThreadsSubtab, SocialAlertsSubtab,
 } from './tabs/AutomationSubtabs';
 import {
-  InviteLinksSubtab, GiveawaysSubtab, SuggestionsSubtab, BirthdaysSubtab, TicketsSubtab, StarboardSubtab, BoostsSubtab,
+  InviteLinksSubtab, GiveawaysSubtab, SuggestionsSubtab, BirthdaysSubtab, RewardsSubtab, TicketsSubtab, StarboardSubtab, BoostsSubtab,
   EventsSubtab,
 } from './tabs/EngagementSubtabs';
 import { KnowledgeBaseSubtab, QuizzesSubtab } from './tabs/AiSubtabs';
@@ -60,7 +60,7 @@ const AREAS = [
   { label: 'Moderation', icon: Shield, subs: ['AutoMod', 'Behavior', 'Reports'] },
   { label: 'Members', icon: People, subs: ['Verification', 'Welcome', 'XP & Roles', 'Self-roles', 'Roles'] },
   // Raids are a campaign type and live in Campaigns (as on Telegizer), not in their own subtab.
-  { label: 'Engagement', icon: ForumIcon, subs: ['Invite Links', 'Campaigns', 'Giveaways', 'Suggestions', 'Birthdays', 'Tickets', 'Starboard', 'Boosts', 'Events', 'Counters'] },
+  { label: 'Engagement', icon: ForumIcon, subs: ['Invite Links', 'Campaigns', 'Giveaways', 'Suggestions', 'Birthdays', 'Rewards', 'Tickets', 'Starboard', 'Boosts', 'Events', 'Counters'] },
   { label: 'AI & Integrations', icon: SmartToy, subs: ['Knowledge Base', 'Quizzes', 'Escalation'] },
   // Telegizer Automation order is Scheduler · Auto Reply · Polls · Forwarding · Workflows · Webhooks · Social Alerts;
   // the Discord-only "Threads" subtab trails so the shared subtabs keep Telegizer's order/positions.
@@ -488,6 +488,11 @@ function GuildizerServerDetailInner() {
             {key === 'Engagement/Giveaways' && <GiveawaysSubtab guildId={guildId} channels={channels} roles={roles} />}
             {key === 'Engagement/Suggestions' && <SuggestionsSubtab guildId={guildId} channels={channels} />}
             {key === 'Engagement/Birthdays' && <BirthdaysSubtab guildId={guildId} channels={channels} roles={roles} />}
+            {key === 'Engagement/Rewards' && (
+              <RewardsSubtab guildId={guildId} channels={channels} roles={roles}
+                onOpenGiveaways={() => setSearchParams({ tab: 'Engagement', sub: 'Giveaways' })}
+                onOpenXp={() => setSearchParams({ tab: 'Members', sub: 'XP & Roles' })} />
+            )}
             {key === 'Engagement/Counters' && (
               <GuildizerCollapsibleCard id="gz.engagement.live_counters" title="Live counters" help={LIVE_COUNTERS_HELP} defaultOpen sx={{ mt: 0 }}>
                 <LiveCounters guildId={guildId} roles={roles} />

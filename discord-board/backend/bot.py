@@ -18,6 +18,7 @@ from discord import app_commands
 import appeals
 import giveaways
 import quizzes
+import rewards
 import suggestions
 import bot_core
 import bot_policy
@@ -62,7 +63,8 @@ class GuildizerBot(bot_core.CoreMixin, discord.AutoShardedClient):
         self.add_dynamic_items(verification.VerifyButton,
                                bot_policy.TrustBotButton, bot_policy.KickBotButton)
         self.add_dynamic_items(self_roles.SelfRoleButton, appeals.AppealButton, giveaways.GiveawayButton,
-                               suggestions.VoteButton, quizzes.QuizButton)
+                               suggestions.VoteButton, quizzes.QuizButton,
+                               rewards.ShopButton, rewards.BuyButton)
         self.add_dynamic_items(tickets.TicketOpenButton, tickets.TicketClaimButton, tickets.TicketCloseButton)
         self.add_dynamic_items(onboarding.LaunchActivityButton)
         self.resync_commands.start()

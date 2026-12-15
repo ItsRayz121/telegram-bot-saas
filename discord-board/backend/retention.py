@@ -83,6 +83,7 @@ _TABLES = [
     ("giveaway_entries", "created_at", DEFAULT_DAYS),
     ("quiz_answers", "created_at", DEFAULT_DAYS),       # feeds a 30-day leaderboard
     ("quiz_rounds", "created_at", AUDIT_DAYS),          # scheduled 60 days ahead at most, open a day at most
+    ("reward_redemptions", "created_at", AUDIT_DAYS),   # a year of history, as for giveaways
     ("suggestions", "created_at", AUDIT_DAYS),
     ("suggestion_votes", "created_at", AUDIT_DAYS),
     ("temp_roles", "ends_at", AUDIT_DAYS),             # by end date: a running one is never deleted

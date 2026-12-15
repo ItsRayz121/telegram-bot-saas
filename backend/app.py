@@ -318,6 +318,8 @@ def create_app():
     app.register_blueprint(join_requests_bp)
     from .routes.quizzes import quizzes_bp
     app.register_blueprint(quizzes_bp)
+    from .routes.rewards import rewards_bp
+    app.register_blueprint(rewards_bp)
     app.register_blueprint(billing_bp)
     app.register_blueprint(analytics_bp)
     app.register_blueprint(admin_bp)

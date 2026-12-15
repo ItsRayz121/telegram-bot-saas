@@ -59,6 +59,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `SPAM_LIST_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** The Telegizer-wide spam list stops: no spam bans are recorded, joins aren't checked, nothing is banned or flagged. People it already banned stay banned. `SPAM_LIST_MIN_OWNERS` (default 3) sets how many separate owners make someone "suspected". |
 | `JOIN_REQUESTS_ENABLED` | `0` | **Telegizer.** The bot stops answering join requests; they wait for an admin in Telegram. |
 | `QUIZZES_ENABLED` / `QUIZ_AI_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** `QUIZZES_ENABLED=0` stops quizzes: nothing is posted, answer buttons say "paused", no XP is given; rounds that end meanwhile close when it's back on. `QUIZ_AI_ENABLED=0` stops only the AI writing questions. |
+| `REWARDS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Stops buying in the rewards shop: shop buttons say "closed", no points are spent. The dashboard (rewards, approvals, CSV) still works. |
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
 | `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
 | `SOCIAL_ALERTS_ENABLED` | `0` | **Guildizer + Telegizer.** Social alerts stop checking and posting. Alerts are kept. |
@@ -5410,6 +5411,40 @@ git push origin main
 - A question that fails the checks (fewer than 2 answers, duplicates, no marked answer, "all of the above") is never saved, whether typed or from AI.
 - A failed scheduled post is retried twice, then cancelled and the owner told once; automatic quizzes stop after 5 failures in a row and tell the owner once (retry cap policy).
 - AI calls are capped per group per day and counted before the call, so a failing provider can't be retried without limit.
+
+## `<sha>` — Rewards shop on Telegram and Discord (Engagement → Rewards)
+**Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (new shop-button handler on every bot), plan limits (new), XP spending, roles given to members
+
+### What changed
+- Members spend the XP they earned on rewards the admins list. No second currency: a member's points are XP minus what they spent in that group/server, so XP, level and rank never go down.
+- Kinds: handed over by an admin, whitelist spot (saved wallet attached), giveaway entry; on Discord also a role (optionally for N days, via temp roles). Roles with staff permissions are refused.
+- Optional stock, per-member limit and approval (points held until approved; a decline gives them back). Request log with CSV export (formula-safe).
+- A shop message with one button per reward, refreshed when rewards or stock change.
+- New tables (created automatically): `rewards`, `reward_redemptions`, `reward_wallets`, `reward_shops` on both platforms. Retention removes requests older than the audit period (Telegram keeps pending ones; on Discord a request left pending for that long goes too).
+- Limit: 3 rewards on free, 50 on Pro (100 Enterprise on Telegram).
+- No gambling: no coin flips, slots or bets. Telegram custom titles are not offered (Telegram only lets admins carry a title).
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The Rewards sub-tab, shop buttons and endpoints disappear; XP and levels were never touched, so members keep them.
+- ⚠️ Rewards already handed over stay given: roles stay on members (timed roles still end on schedule, they live in temp roles), giveaway entries stay in their giveaways.
+- ⚠️ Shop messages already posted stay in the groups; their buttons stop answering.
+- ⚠️ Pending requests stay pending with their points spent; approve or decline them before reverting, or the points stay held.
+- ⚠️ The four new tables stay; drop them by hand only if you want them gone.
+
+### Kill switch
+`REWARDS_ENABLED=0`, per service.
+
+### Safety properties (verified, not assumed)
+- No overspending: spending is one conditional update (`spent + cost <= XP`) and stock another (`stock > 0`), so two fast presses can't overspend or oversell (tests on both platforms).
+- A delivery that fails (role can't be given, giveaway ended) rolls back the spend; a failed approval declines and gives the points back.
+- A request is decided once: `pending → done/declined` is conditional; the second answer gets 409.
+- Telegram asks for a second tap within 60 s before spending; Discord shows the price to the member alone before the Buy button.
 
 ## Template — copy this for the next change
 

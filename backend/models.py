@@ -3567,6 +3567,88 @@ class QuizAnswer(db.Model):
                       db.Index("idx_quiz_answers_chat_bot", "chat_id", "bot_key", "created_at"))
 
 
+class Reward(db.Model):
+    """Something members can buy with the XP they earned (rewards.py)."""
+    __tablename__ = "rewards"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)           # "official" | "bot:<id>"
+    name = db.Column(db.String(80), nullable=False)
+    details = db.Column(db.String(300), nullable=True)
+    kind = db.Column(db.String(12), default="custom", nullable=False)   # custom | whitelist | giveaway
+    cost = db.Column(db.Integer, nullable=False)
+    stock = db.Column(db.Integer, nullable=True)                 # None = unlimited
+    per_member = db.Column(db.Integer, nullable=True)            # None = no limit
+    needs_approval = db.Column(db.Boolean, default=False, nullable=False)
+    giveaway_id = db.Column(db.Integer, nullable=True)           # kind "giveaway"
+    active = db.Column(db.Boolean, default=True, nullable=False)
+    deleted = db.Column(db.Boolean, default=False, nullable=False)
+    position = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.Index("idx_rewards_chat_bot", "chat_id", "bot_key"),)
+
+    def to_dict(self):
+        return {"id": self.id, "name": self.name, "details": self.details or "", "kind": self.kind, "cost": self.cost,
+                "stock": self.stock, "per_member": self.per_member, "needs_approval": self.needs_approval,
+                "giveaway_id": self.giveaway_id, "active": self.active}
+
+
+class RewardRedemption(db.Model):
+    __tablename__ = "reward_redemptions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    reward_id = db.Column(db.Integer, nullable=False, index=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    user_id = db.Column(db.BigInteger, nullable=False)           # Telegram user id
+    name = db.Column(db.String(120), nullable=True)
+    reward_name = db.Column(db.String(80), nullable=False)       # copied: the reward may be renamed or deleted
+    cost = db.Column(db.Integer, nullable=False)
+    wallet = db.Column(db.String(500), nullable=True)            # whitelist rewards: the member's saved wallet
+    status = db.Column(db.String(10), default="done", nullable=False)   # pending | done | declined
+    decided_by = db.Column(db.Integer, nullable=True)
+    decided_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.Index("idx_reward_redemptions_chat_bot", "chat_id", "bot_key", "created_at"),)
+
+    def to_dict(self):
+        def iso(t):
+            return t.isoformat() + "Z" if t else None
+        return {"id": self.id, "reward_id": self.reward_id, "reward": self.reward_name, "user_id": str(self.user_id),
+                "name": self.name or "Member", "cost": self.cost, "wallet": self.wallet or "", "status": self.status,
+                "created_at": iso(self.created_at), "decided_at": iso(self.decided_at)}
+
+
+class RewardWallet(db.Model):
+    """XP a member has spent in one group. Spending never lowers XP or level: balance = XP - spent."""
+    __tablename__ = "reward_wallets"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    user_id = db.Column(db.BigInteger, nullable=False)
+    spent = db.Column(db.Integer, default=0, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("chat_id", "bot_key", "user_id", name="uq_reward_wallet"),)
+
+
+class RewardShop(db.Model):
+    """Where a group's shop message is (rewards.py)."""
+    __tablename__ = "reward_shops"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    topic_id = db.Column(db.BigInteger, nullable=True)
+    message_id = db.Column(db.BigInteger, nullable=True)
+    posted_at = db.Column(db.DateTime, nullable=True)
+
+    __table_args__ = (db.UniqueConstraint("chat_id", "bot_key", name="uq_reward_shop"),)
+
+
 class Suggestion(db.Model):
     """A member's idea with votes (suggestions.py)."""
     __tablename__ = "suggestions"

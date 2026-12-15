@@ -86,6 +86,8 @@ _TABLES = [
     # Quiz answers feed a 30-day leaderboard; a round is open for a day at most.
     ("quiz_answers", "created_at", DEFAULT_DAYS, None),
     ("quiz_rounds", "created_at", AUDIT_DAYS, "status IN ('ended', 'cancelled')"),
+    # Never a request an admin still has to answer.
+    ("reward_redemptions", "created_at", AUDIT_DAYS, "status <> 'pending'"),
     ("suggestion_votes", "created_at", AUDIT_DAYS, "suggestion_id NOT IN (SELECT id FROM suggestions WHERE status = 'open')"),
     ("suggestions", "created_at", AUDIT_DAYS, "status <> 'open'"),
     # Never drop a row an admin still has to action — escalation_events doubles as

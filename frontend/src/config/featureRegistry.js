@@ -50,6 +50,7 @@ export const FEATURE_TABS = [
       { label: 'Giveaways',    officialOnly: false },
       { label: 'Suggestions',  officialOnly: false },
       { label: 'Birthdays',    officialOnly: false },
+      { label: 'Rewards',      officialOnly: false },
     ],
   },
   {

@@ -1296,6 +1296,81 @@ class QuizAnswer(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class Reward(Base):
+    """Something members can buy with the XP they earned (rewards.py)."""
+
+    __tablename__ = "rewards"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    name = Column(String(80), nullable=False)
+    details = Column(String(300))
+    kind = Column(String(12), default="custom", nullable=False)  # custom | role | whitelist | giveaway
+    cost = Column(Integer, nullable=False)
+    stock = Column(Integer)                                      # None = unlimited
+    per_member = Column(Integer)                                 # None = no limit
+    needs_approval = Column(Boolean, default=False, nullable=False)
+    role_id = Column(BigInteger)                                 # kind "role"
+    role_days = Column(Integer)                                  # None = keep the role
+    giveaway_id = Column(Integer)                                # kind "giveaway"
+    active = Column(Boolean, default=True, nullable=False)
+    deleted = Column(Boolean, default=False, nullable=False)
+    position = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "name": self.name, "details": self.details or "", "kind": self.kind, "cost": self.cost,
+                "stock": self.stock, "per_member": self.per_member, "needs_approval": self.needs_approval,
+                "role_id": str(self.role_id) if self.role_id else "", "role_days": self.role_days,
+                "giveaway_id": self.giveaway_id, "active": self.active}
+
+
+class RewardRedemption(Base):
+    __tablename__ = "reward_redemptions"
+    __table_args__ = (Index("idx_reward_redemptions_guild", "guild_id", "created_at"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    reward_id = Column(Integer, nullable=False, index=True)
+    guild_id = Column(BigInteger, nullable=False)
+    user_id = Column(BigInteger, nullable=False)
+    name = Column(String(120))
+    reward_name = Column(String(80), nullable=False)             # copied: the reward may be renamed or deleted
+    cost = Column(Integer, nullable=False)
+    wallet = Column(String(120))                                 # whitelist rewards: the member's saved wallet
+    status = Column(String(10), default="done", nullable=False)  # pending | done | declined
+    decided_by = Column(BigInteger)
+    decided_at = Column(DateTime)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self) -> dict:
+        def iso(t):
+            return t.isoformat() + "Z" if t else None
+        return {"id": self.id, "reward_id": self.reward_id, "reward": self.reward_name, "user_id": str(self.user_id),
+                "name": self.name or "Member", "cost": self.cost, "wallet": self.wallet or "", "status": self.status,
+                "created_at": iso(self.created_at), "decided_at": iso(self.decided_at)}
+
+
+class RewardWallet(Base):
+    """XP a member has spent in one server. Spending never lowers XP or level: balance = XP - spent."""
+
+    __tablename__ = "reward_wallets"
+
+    guild_id = Column(BigInteger, primary_key=True)
+    user_id = Column(BigInteger, primary_key=True)
+    spent = Column(Integer, default=0, nullable=False)
+
+
+class RewardShop(Base):
+    """Where a server's shop message is (rewards.py)."""
+
+    __tablename__ = "reward_shops"
+
+    guild_id = Column(BigInteger, primary_key=True)
+    channel_id = Column(BigInteger)
+    message_id = Column(BigInteger)
+    posted_at = Column(DateTime)
+
+
 class Suggestion(Base):
     """A member's idea from /suggest, posted with vote buttons (suggestions.py)."""
 

@@ -24,6 +24,7 @@ LIMITS = {
         "quiz_questions": 50,
         "quiz_queued": 3,         # scheduled + running quizzes at once
         "quiz_ai_batches": 3,     # AI question batches per server per UTC day
+        "rewards": 3,             # rewards listed in the shop
     },
     "pro": {
         "active_campaigns": 10,
@@ -40,6 +41,7 @@ LIMITS = {
         "quiz_questions": 500,
         "quiz_queued": 20,
         "quiz_ai_batches": 20,
+        "rewards": 50,
     },
 }
 
