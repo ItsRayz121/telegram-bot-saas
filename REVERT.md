@@ -5509,7 +5509,7 @@ git push origin main
 - An answer that can't be delivered (member blocked the bot) is not saved, and the admin sees the error (test).
 - A member can close only their own ticket; a closed ticket can't be answered or reopened once a newer one is open (409, tests on official and custom bots).
 
-## `<sha>` — Discord night mode and the Guildizer spam list (Moderation)
+## `7470aa4` — Discord night mode and the Guildizer spam list (Moderation)
 **Date:** 2026-12-15 · **Risk:** medium · **Touches:** channel permissions on Discord, bans (auto-ban on join), bot hot path (ban, unban and join events), a new 1-minute loop
 
 ### What changed
@@ -5521,7 +5521,7 @@ git push origin main
 
 ### To revert
 ```bash
-git revert <sha>
+git revert 7470aa4
 git push origin main
 ```
 
