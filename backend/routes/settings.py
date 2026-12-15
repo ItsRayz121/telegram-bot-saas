@@ -46,7 +46,7 @@ _ALLOWED_SETTING_KEYS = {
 # the whole settings object and sends it all back on Save, so these come along
 # as a stale copy. Drop them: a stale copy must never undo the dedicated save,
 # and on the official board it used to fail the whole save as an unknown key.
-_SERVER_MANAGED_KEYS = {"command_table", "suggestions", "birthdays", "streaks"}
+_SERVER_MANAGED_KEYS = {"command_table", "suggestions", "birthdays", "streaks", "tickets"}
 
 LEADERBOARD_EXPORT_MAX = 20000
 

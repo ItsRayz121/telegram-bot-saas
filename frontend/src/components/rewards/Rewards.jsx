@@ -52,7 +52,10 @@ export default function Rewards({ api, place, Card, target, roles = [], billingU
   const [busy, setBusy] = useState('');
 
   const load = useCallback(() => api.get()
-    .then(({ data: d }) => { setData(d); setFailed(false); return d; })
+    .then(({ data: d }) => {
+      if (!Array.isArray(d?.rewards) || !Array.isArray(d?.redemptions) || !d?.shop) { setFailed(true); return null; }
+      setData(d); setFailed(false); return d;
+    })
     .catch(() => setFailed(true)), [api]);
   useEffect(() => {
     load().then((d) => {

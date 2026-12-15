@@ -320,6 +320,8 @@ def create_app():
     app.register_blueprint(quizzes_bp)
     from .routes.rewards import rewards_bp
     app.register_blueprint(rewards_bp)
+    from .routes.tickets import tickets_bp
+    app.register_blueprint(tickets_bp)
     app.register_blueprint(billing_bp)
     app.register_blueprint(analytics_bp)
     app.register_blueprint(admin_bp)

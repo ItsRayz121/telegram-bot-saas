@@ -61,6 +61,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `QUIZZES_ENABLED` / `QUIZ_AI_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** `QUIZZES_ENABLED=0` stops quizzes: nothing is posted, answer buttons say "paused", no XP is given; rounds that end meanwhile close when it's back on. `QUIZ_AI_ENABLED=0` stops only the AI writing questions. |
 | `REWARDS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker + web API), set per service.** Stops buying in the rewards shop: shop buttons say "closed", no points are spent. The dashboard (rewards, approvals, CSV) still works. |
 | `STREAKS_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (worker), set per service.** Stops counting activity streaks: no milestone posts, no streak XP. Streaks are not reset; days missed while it is off break streaks as usual. |
+| `TICKETS_ENABLED` | `0` | **Telegizer (telegram-bot-saas).** Stops taking ticket messages: the ticket link and Reply button answer "doesn't take messages". Admins can still read, answer and close existing tickets from the dashboard. |
 | `MESSAGE_LOG_ENABLED` | `0` | **Guildizer + Telegizer.** Deleted and edited messages are no longer logged. |
 | `BAN_APPEALS_ENABLED` | `0` | **Guildizer + Telegizer.** No new appeals and no ban messages. Bans work as before. |
 | `SOCIAL_ALERTS_ENABLED` | `0` | **Guildizer + Telegizer.** Social alerts stop checking and posting. Alerts are kept. |
@@ -5475,6 +5476,36 @@ git push origin main
 - A day is counted once: an in-memory check, then a conditional update (`last_day != today`), so a restart or a second process can't count it twice or pay a milestone twice (tests on both platforms, official and custom bots).
 - A streak error never breaks message handling: it is logged and rolled back.
 - Highlights never stop the digest: any error drops the block and the digest goes out as before.
+
+## `<sha>` — Support tickets on Telegram (Engagement → Tickets)
+**Date:** 2026-12-15 · **Risk:** medium · **Touches:** hot path (a private-chat handler on every bot, group -3), messages sent to members
+
+### What changed
+- Members write to a group's admins through the bot's private chat, from a `t.me/<bot>?start=tk_<chat>` link or a "Contact the admins" button the owner posts. One open ticket per member and group; writing again adds to it.
+- Admins read and answer in Engagement → Tickets. The answer goes to the member privately with Reply and Close buttons. The owner gets one notification per new ticket, not per message.
+- Off by default per group. Limits: 300 open tickets per group, 200 messages per ticket, 2000 characters a message, 6 messages a minute per member.
+- New tables `tickets`, `ticket_messages` (created automatically). Retention removes closed tickets and their messages after the audit period; open ones are never removed.
+- Discord already has tickets (Guildizer); this is the Telegram side only.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The Tickets sub-tab, the ticket link and the private-chat handlers disappear; `/start` and private messages go back to appeals and the rest as before.
+- ⚠️ Answers already sent stay in members' private chats; their Reply/Close buttons stop answering.
+- ⚠️ Contact buttons already posted in groups stay; they open the bot's private chat, which then says nothing about tickets.
+- ⚠️ The two tables stay with their messages; drop them by hand only if you want them gone.
+
+### Kill switch
+`TICKETS_ENABLED=0`.
+
+### Safety properties (verified, not assumed)
+- The private handler only acts after the person opened a ticket link or pressed Reply in the last 30 minutes; otherwise it steps aside and appeals (group -2) and the rest run as before.
+- An answer that can't be delivered (member blocked the bot) is not saved, and the admin sees the error (test).
+- A member can close only their own ticket; a closed ticket can't be answered or reopened once a newer one is open (409, tests on official and custom bots).
 
 ## Template — copy this for the next change
 

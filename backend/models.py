@@ -3567,6 +3567,50 @@ class QuizAnswer(db.Model):
                       db.Index("idx_quiz_answers_chat_bot", "chat_id", "bot_key", "created_at"))
 
 
+class Ticket(db.Model):
+    """A member's private conversation with a group's admins (tickets.py)."""
+    __tablename__ = "tickets"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    user_id = db.Column(db.BigInteger, nullable=False)           # Telegram user id
+    name = db.Column(db.String(120), nullable=True)
+    subject = db.Column(db.String(80), nullable=True)            # the first line of the first message
+    status = db.Column(db.String(10), default="open", nullable=False)   # open | closed
+    unread = db.Column(db.Boolean, default=True, nullable=False)        # a member message the admins haven't opened
+    last_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    closed_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (db.Index("idx_tickets_board", "chat_id", "bot_key", "status"),
+                      db.Index("idx_tickets_member", "user_id", "status"))
+
+    def to_dict(self):
+        def iso(t):
+            return t.isoformat() + "Z" if t else None
+        return {"id": self.id, "user_id": str(self.user_id), "name": self.name or "Member", "subject": self.subject or "",
+                "status": self.status, "unread": bool(self.unread), "last_at": iso(self.last_at),
+                "closed_at": iso(self.closed_at), "created_at": iso(self.created_at)}
+
+
+class TicketMessage(db.Model):
+    __tablename__ = "ticket_messages"
+
+    id = db.Column(db.Integer, primary_key=True)
+    ticket_id = db.Column(db.Integer, nullable=False, index=True)
+    chat_id = db.Column(db.String(255), nullable=False)
+    bot_key = db.Column(db.String(40), nullable=False)
+    from_staff = db.Column(db.Boolean, default=False, nullable=False)
+    author = db.Column(db.String(120), nullable=True)
+    text = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self):
+        return {"id": self.id, "from_staff": bool(self.from_staff), "author": self.author or "",
+                "text": self.text, "created_at": self.created_at.isoformat() + "Z" if self.created_at else None}
+
+
 class ActivityStreak(db.Model):
     """Days in a row a member wrote in a group (streaks.py). One row per member per group."""
     __tablename__ = "activity_streaks"

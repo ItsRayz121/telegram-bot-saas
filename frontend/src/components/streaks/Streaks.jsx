@@ -20,6 +20,15 @@ const okXp = (v) => Number.isInteger(v) && v >= 0 && v <= 1000;
  *   withTimezone  Discord keeps the streak time zone here; Telegram uses the group's own
  *   onOpenDigest  opens the digest, where highlights appear
  */
+// A response without settings (an older server, a proxy page) shows the Retry alert
+// instead of breaking the tab the card sits in.
+const tidy = (d) => (d && d.settings ? {
+  ...d,
+  settings: { ...d.settings, milestones: Array.isArray(d.settings.milestones) ? d.settings.milestones : [] },
+  top: Array.isArray(d.top) ? d.top : [],
+  best: Array.isArray(d.best) ? d.best : [],
+} : null);
+
 export default function Streaks({ api, Card, withTimezone = false, onOpenDigest }) {
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
@@ -27,7 +36,11 @@ export default function Streaks({ api, Card, withTimezone = false, onOpenDigest 
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(() => api.get()
-    .then(({ data: d }) => { setData(d); setForm(d.settings); setFailed(false); })
+    .then(({ data: raw }) => {
+      const d = tidy(raw);
+      if (!d) { setFailed(true); return; }
+      setData(d); setForm(d.settings); setFailed(false);
+    })
     .catch(() => setFailed(true)), [api]);
   useEffect(() => { load(); }, [load]);
 
@@ -49,9 +62,9 @@ export default function Streaks({ api, Card, withTimezone = false, onOpenDigest 
       setSaving(true);
       try {
         const sorted = { ...form, milestones: [...ms].sort((a, b) => a.days - b.days) };
-        const { data: d } = await api.save(sorted);
-        setData(d);
-        setForm(d.settings);
+        const { data: raw } = await api.save(sorted);
+        const d = tidy(raw);
+        if (d) { setData(d); setForm(d.settings); }
         toast.success('Streak settings saved');
       } catch (e) {
         toast.error(errText(e, "Couldn't save."));

@@ -320,6 +320,18 @@ export const rewards = (botId, groupId) => {
   };
 };
 
+export const tickets = (botId, groupId) => {
+  const url = `${groupBase(botId, groupId)}/tickets`;
+  return {
+    get: () => api.get(url),
+    saveSettings: (body) => api.put(`${url}/settings`, body),
+    postButton: (body) => api.post(`${url}/button`, body),
+    thread: (id) => api.get(`${url}/${id}`),
+    reply: (id, text) => api.post(`${url}/${id}/reply`, { text }),
+    setStatus: (id, status) => api.post(`${url}/${id}/status`, { status }),
+  };
+};
+
 export const streaks = (botId, groupId) => {
   const url = `${groupBase(botId, groupId)}/streaks`;
   return { get: () => api.get(url), save: (body) => api.put(url, body) };

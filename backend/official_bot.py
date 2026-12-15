@@ -7264,7 +7264,8 @@ class OfficialBotRunner:
         a.add_handler(CallbackQueryHandler(_eng_cb, pattern=r"^eng"), group=-1)
         from . import appeals
         appeals.register(a, flask_app, "official")     # before the catch-all callback handler
-        from . import birthdays, giveaways, quizzes, rewards, suggestions
+        from . import birthdays, giveaways, quizzes, rewards, suggestions, tickets
+        tickets.register(a, flask_app, "official")   # handler group -3: its /start and texts are seen before appeals (-2)
         giveaways.register(a, flask_app)
         quizzes.register(a, flask_app)
         rewards.register(a, flask_app, "official")
