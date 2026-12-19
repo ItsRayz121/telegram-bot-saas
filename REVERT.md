@@ -5693,6 +5693,43 @@ Welcome DM: switch it off per group in Members → Welcome. Commands: each can b
 - Every command in the table has a handler in each bot it is listed for (new static test).
 - Full Telegram, Guildizer and frontend suites pass.
 
+---
+
+## Infra (no code) — Telegizer + Guildizer databases moved from Railway Postgres to Supabase
+**Date:** 2026-12-19 · **Risk:** medium · **Touches:** data (all of it), hot path (every DB call)
+
+### What changed
+- No code changed. Only `DATABASE_URL` on three Railway services changed:
+  - `telegram-bot-saas` → Supabase project `telegizer` (us-west-1), database `postgres`, **Session pooler, port 5432**. It must stay on the Session pooler, because startup runs `SET lock_timeout`, which needs a session.
+  - `Discord Board (web API)` and `Discord Bot (worker)` → same Supabase project, database `discord`, **Transaction pooler, port 6543**. The free Session pooler allows only 15 clients for the whole project. Putting Discord on it too hit `EMAXCONNSESSION`.
+- The old Railway databases (`Postgres`, `Postgres-Discord`) are kept untouched but set **read-only** (`default_transaction_read_only = on`), so nothing can write to the wrong place.
+- On Supabase: every `public` table has RLS on, and `anon`/`authenticated` have no grants, so the Supabase Data API cannot read anything. The apps log in as the owner, so they are not affected.
+- Before the switch, row counts matched table by table: main 169 tables / 113,136 rows, Discord 90 / 2,762.
+- The pre-switch values of `DATABASE_URL` are saved outside the repo, on the maintainer's machine.
+
+### To revert (about 1 minute, no git)
+1. Make the old databases writable again. Run in each of `Postgres` and `Postgres-Discord` (Railway → service → Data, or `railway ssh`):
+   ```sql
+   ALTER DATABASE railway RESET default_transaction_read_only;
+   ```
+2. In Railway → Variables, set `DATABASE_URL` back to the reference values:
+   - `telegram-bot-saas`: `${{Postgres.DATABASE_URL}}`
+   - `Discord Board (web API)` and `Discord Bot (worker)`: `${{Postgres-Discord.DATABASE_URL}}`
+3. Let the three services redeploy.
+
+### What revert restores, and what it does NOT
+- ✅ The apps run on the Railway databases exactly as they were at the switch (2026-12-19 12:24 PKT).
+- ⚠️ **Everything written after the switch exists only on Supabase.** That covers XP, new members, settings, payments records and logs. Reverting does not bring that data back to Railway. To keep it, first copy Supabase back to Railway with the same `pg_dump | psql` method, the other way round, while the apps are paused.
+- ⚠️ Messages the bots already sent, and payments already charged, are unaffected either way.
+
+### Kill switch
+None is needed for a quick fix. If Supabase is down or slow, follow the revert steps above (data written since the switch stays on Supabase).
+
+### Safety properties (verified, not assumed)
+- Final copy taken with the source frozen read-only: no write could slip in between copy and switch.
+- After the switch: all 3 deploys SUCCESS, no errors in the logs, `/health` 200, Supabase receiving writes, 0 connections left on the old Railway DBs.
+- Supabase Free pauses a project after ~1 week without database activity. The bots use the database continuously, so it should not idle.
+
 ## Template — copy this for the next change
 
 ```markdown
