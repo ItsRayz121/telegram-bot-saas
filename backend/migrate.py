@@ -6,6 +6,11 @@ import os
 os.environ.setdefault("DISABLE_BACKGROUND_THREADS", "1")
 # Same 10s as below: the pre-deploy can wait longer for a busy table than the web start.
 os.environ.setdefault("STARTUP_LOCK_TIMEOUT_MS", "10000")
+# The pre-deploy runs while the live app still holds its connections, and Supabase's
+# Session pooler caps the project at 15 clients. Migrations run one statement at a
+# time, so 1 + 2 overflow is plenty. That leaves room for the live and new instance.
+os.environ.setdefault("DB_POOL_SIZE", "1")
+os.environ.setdefault("DB_MAX_OVERFLOW", "2")
 
 from sqlalchemy import event  # noqa: E402
 from sqlalchemy.engine import Engine  # noqa: E402

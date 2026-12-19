@@ -5730,6 +5730,34 @@ None is needed for a quick fix. If Supabase is down or slow, follow the revert s
 - After the switch: all 3 deploys SUCCESS, no errors in the logs, `/health` 200, Supabase receiving writes, 0 connections left on the old Railway DBs.
 - Supabase Free pauses a project after ~1 week without database activity. The bots use the database continuously, so it should not idle.
 
+---
+
+## `5e8b84d` — cap database connections per process (Supabase 15-client pooler)
+**Date:** 2026-12-19 · **Risk:** low · **Touches:** hot path (every DB call of the Telegizer web service)
+
+### What changed
+- `backend/config.py`: on Postgres, the SQLAlchemy pool is now `pool_size=4`, `max_overflow=3`, `pool_timeout=15`. That is at most 7 connections per process. It used to be 5 + 10 = 15, which on its own fills Supabase's Session pooler (15 clients for the whole project). It would then fail with `EMAXCONNSESSION` while the old and new instance overlap during a deploy. SQLite (dev/tests) is unchanged.
+- `backend/migrate.py`: the pre-deploy migration uses a pool of 1 + 2, because it runs while the live app still holds its connections.
+- When all 7 are busy, a thread waits up to 15 s for one; it does not error.
+- Guildizer (Discord) services are unchanged. They use the Transaction pooler, which has room for ~200 clients.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ SQLAlchemy's default pool (up to 15 connections per process) comes back.
+- ⚠️ On Supabase's Session pooler, that brings back the risk of `EMAXCONNSESSION` during deploys. No data is affected either way.
+
+### Kill switch
+On Railway `telegram-bot-saas`, set `DB_POOL_SIZE=5` and `DB_MAX_OVERFLOW=10` to get the old pool back in ~30 seconds, with no deploy. If pages or bots get slow and logs show `QueuePool limit ... timed out`, raise `DB_MAX_OVERFLOW` a little (e.g. 5) instead. Keep `2 × (DB_POOL_SIZE + DB_MAX_OVERFLOW)` at 15 or less.
+
+### Safety properties (verified, not assumed)
+- Tests: `backend/tests/test_db_pool_config.py` (defaults, env overrides, bad values, SQLite untouched, smaller migration pool) and the full backend suite.
+- Measured before the change: the service held 6 connections at rest on 2026-12-19, so 4 kept-open + 3 burst covers normal load.
+
 ## Template — copy this for the next change
 
 ```markdown

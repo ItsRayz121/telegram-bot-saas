@@ -8,6 +8,39 @@ load_dotenv()
 _log = _logging.getLogger(__name__)
 
 
+def db_engine_options(db_url, environ=None):
+    """SQLAlchemy engine options, with a connection cap for Postgres.
+
+    Production Postgres sits behind Supabase's free Session pooler, which allows only
+    15 clients for the whole project. SQLAlchemy's default (5 + 10 overflow = 15 per
+    process) could fill that alone. During a deploy, the old and new instance overlap
+    with the migration step, and new connections get EMAXCONNSESSION. 4 + 3 = at most
+    7 per process, so two instances still fit. When the pool is busy, a thread waits up
+    to DB_POOL_TIMEOUT seconds instead of failing.
+
+    Kill switch: DB_POOL_SIZE=5 DB_MAX_OVERFLOW=10 restores SQLAlchemy's old defaults.
+    SQLite (dev/tests) is left alone, because its single-connection pools reject these
+    options.
+    """
+    env = os.environ if environ is None else environ
+    opts = {"pool_pre_ping": True, "pool_recycle": 300}
+    if not db_url.startswith(("postgresql", "postgres://")):
+        return opts
+
+    def _int(name, default):
+        try:
+            return max(0, int(env.get(name, "") or default))
+        except (TypeError, ValueError):
+            return default
+
+    opts.update(
+        pool_size=max(1, _int("DB_POOL_SIZE", 4)),
+        max_overflow=_int("DB_MAX_OVERFLOW", 3),
+        pool_timeout=max(1, _int("DB_POOL_TIMEOUT", 15)),
+    )
+    return opts
+
+
 class Config:
     _secret_key = os.environ.get("SECRET_KEY")
     if not _secret_key:
@@ -58,10 +91,7 @@ class Config:
         raw_db_url = raw_db_url.replace("postgresql://", "postgresql+psycopg2://", 1)
     SQLALCHEMY_DATABASE_URI = raw_db_url
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SQLALCHEMY_ENGINE_OPTIONS = {
-        "pool_pre_ping": True,
-        "pool_recycle": 300,
-    }
+    SQLALCHEMY_ENGINE_OPTIONS = db_engine_options(raw_db_url)
 
     REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
