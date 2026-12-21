@@ -5707,7 +5707,8 @@ Welcome DM: switch it off per group in Members → Welcome. Commands: each can b
 - Before the switch, row counts matched table by table: main 169 tables / 113,136 rows, Discord 90 / 2,762.
 - The pre-switch values of `DATABASE_URL` are saved outside the repo, on the maintainer's machine.
 
-### To revert (about 1 minute, no git)
+### To revert (about 5 minutes, no git)
+0. **Start the old databases first.** Both have been stopped since 2026-12-21 to save memory (their volumes, and so the data, were kept). In Railway, open `Postgres`, then `Postgres-Discord` → Deployments → latest deployment → ⋮ → **Redeploy**. Wait until both show Online and their logs say `database system is ready to accept connections`. Do not change or detach the volumes. If the services have been deleted, this revert is no longer possible.
 1. Make the old databases writable again. Run in each of `Postgres` and `Postgres-Discord` (Railway → service → Data, or `railway ssh`):
    ```sql
    ALTER DATABASE railway RESET default_transaction_read_only;
