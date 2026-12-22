@@ -1810,8 +1810,8 @@ def reset_xp_period(period):
     try:
         from .models import db
         from sqlalchemy import text as _text
-        db.session.execute(_text(f"UPDATE official_members SET {col} = 0"))
-        db.session.execute(_text(f"UPDATE members SET {col} = 0"))
+        db.session.execute(_text(f"UPDATE official_members SET {col} = 0 WHERE {col} <> 0"))
+        db.session.execute(_text(f"UPDATE members SET {col} = 0 WHERE {col} <> 0"))
         db.session.commit()
         logger.info("reset_xp_period: reset %s for all members", col)
     except Exception as exc:
@@ -1841,8 +1841,21 @@ def recompute_xp_periods():
         for table, scope in targets:
             for col, days in windows.items():
                 cutoff = now - timedelta(days=days)
-                # Zero everyone first so aged-out XP decays out of the window…
-                db.session.execute(_text(f"UPDATE {table} SET {col} = 0"))
+                params = {"scope": scope, "cutoff": cutoff}
+                # Only write rows whose value actually changes. A blanket
+                # "SET col = 0" rewrote every row 6x per run (every 30 min),
+                # which is pure dead-tuple / WAL / disk-IO churn on the free DB.
+                # Zero members whose XP has aged out of the window…
+                db.session.execute(_text(f"""
+                    UPDATE {table} AS t
+                    SET {col} = 0
+                    WHERE t.{col} <> 0
+                      AND NOT EXISTS (
+                          SELECT 1 FROM xp_events e
+                          WHERE e.member_id = t.id
+                            AND e.scope = :scope AND e.created_at >= :cutoff
+                      )
+                """), params)
                 # …then set the rolling sum for members with events in-window.
                 db.session.execute(_text(f"""
                     UPDATE {table} AS t
@@ -1854,7 +1867,8 @@ def recompute_xp_periods():
                         GROUP BY member_id
                     ) AS s
                     WHERE t.id = s.member_id
-                """), {"scope": scope, "cutoff": cutoff})
+                      AND t.{col} <> GREATEST(s.psum, 0)
+                """), params)
         db.session.commit()
         logger.info("recompute_xp_periods: rolling windows refreshed")
     except Exception as exc:
