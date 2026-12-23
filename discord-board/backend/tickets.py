@@ -29,6 +29,7 @@ import discord
 
 import governor
 import settings as settings_mod
+import settings_scan
 from database import SessionLocal
 from models import GuildSettings
 
@@ -193,23 +194,13 @@ def count_open_for(cfg: dict, user_id: int) -> int:
 def pending_panels() -> list[tuple[int, str]]:
     """(guild_id, "post"|"delete") for every queued ticket panel."""
     out: list[tuple[int, str]] = []
-    db = SessionLocal()
-    try:
-        rows = (
-            db.query(GuildSettings.guild_id, GuildSettings.extra)
-            .filter(GuildSettings.extra.isnot(None))
-            .all()
-        )
-        for gid, extra in rows:
-            t = (extra or {}).get("tickets") or {}
-            if t.get("needs_delete"):
-                out.append((gid, "delete"))
-            elif t.get("needs_post"):
-                out.append((gid, "post"))
-        return out
-    finally:
-        db.close()
-        SessionLocal.remove()
+    for gid, extra in settings_scan.guild_extras():
+        t = (extra or {}).get("tickets") or {}
+        if t.get("needs_delete"):
+            out.append((gid, "delete"))
+        elif t.get("needs_post"):
+            out.append((gid, "post"))
+    return out
 
 
 def mark_panel_posted(guild_id: int, message_id: int) -> None:
@@ -329,22 +320,15 @@ def bump_close_attempt(guild_id: int, thread_id: int) -> int:
 def auto_close_candidates() -> list[tuple[int, int, list[tuple[str, dict]]]]:
     """(guild_id, hours, [(thread_id, entry), ...]) for guilds with auto-close on."""
     out = []
-    db = SessionLocal()
-    try:
-        rows = (db.query(GuildSettings.guild_id, GuildSettings.extra)
-                .filter(GuildSettings.extra.isnot(None)).all())
-        for gid, extra in rows:
-            t = (extra or {}).get("tickets") or {}
-            try:
-                hours = max(0, min(720, int(t.get("auto_close_hours") or 0)))
-            except (TypeError, ValueError):
-                hours = 0
-            if t.get("enabled") and hours > 0 and isinstance(t.get("open"), dict) and t["open"]:
-                out.append((gid, hours, list(t["open"].items())))
-        return out
-    finally:
-        db.close()
-        SessionLocal.remove()
+    for gid, extra in settings_scan.guild_extras():
+        t = (extra or {}).get("tickets") or {}
+        try:
+            hours = max(0, min(720, int(t.get("auto_close_hours") or 0)))
+        except (TypeError, ValueError):
+            hours = 0
+        if t.get("enabled") and hours > 0 and isinstance(t.get("open"), dict) and t["open"]:
+            out.append((gid, hours, list(t["open"].items())))
+    return out
 
 
 # ── permissions ────────────────────────────────────────────────────────────────

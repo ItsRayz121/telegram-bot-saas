@@ -10,3 +10,12 @@ def _no_live_signin_flag_lookup():
     account_link._signin_flag[0], account_link._signin_flag[1] = float("inf"), True
     yield
     account_link._signin_flag[0], account_link._signin_flag[1] = saved
+
+
+@pytest.fixture(autouse=True)
+def _fresh_settings_scan_cache():
+    """settings_scan keeps a process-wide cache; start every test without it."""
+    import settings_scan
+    settings_scan.invalidate()
+    yield
+    settings_scan.invalidate()

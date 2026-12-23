@@ -21,6 +21,7 @@ from datetime import datetime
 
 import discord
 
+import settings_scan
 from database import SessionLocal
 from models import ModerationSettings
 
@@ -48,21 +49,7 @@ def _merged(extra: dict | None) -> dict:
 def pending_guilds() -> list[int]:
     """Guild ids whose native_sync config changed since the last reconcile.
     Cheap at current fleet size; rows without the section are skipped fast."""
-    out: list[int] = []
-    db = SessionLocal()
-    try:
-        rows = (
-            db.query(ModerationSettings.guild_id, ModerationSettings.extra)
-            .filter(ModerationSettings.extra.isnot(None))
-            .all()
-        )
-        for gid, extra in rows:
-            if _merged(extra).get("dirty"):
-                out.append(gid)
-        return out
-    finally:
-        db.close()
-        SessionLocal.remove()
+    return [gid for gid, extra in settings_scan.moderation_extras() if _merged(extra).get("dirty")]
 
 
 def snapshot(guild_id: int) -> dict | None:

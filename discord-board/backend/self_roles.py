@@ -19,6 +19,7 @@ from datetime import datetime
 import discord
 
 import governor
+import settings_scan
 from database import SessionLocal
 from models import GuildSettings
 
@@ -85,25 +86,15 @@ def pending_actions() -> list[tuple[int, int, str]]:
     """(guild_id, menu_id, "post"|"delete") for every queued menu, all guilds.
     Cheap at current fleet size; rows without self_roles are skipped fast."""
     out: list[tuple[int, int, str]] = []
-    db = SessionLocal()
-    try:
-        rows = (
-            db.query(GuildSettings.guild_id, GuildSettings.extra)
-            .filter(GuildSettings.extra.isnot(None))
-            .all()
-        )
-        for gid, extra in rows:
-            for m in (extra or {}).get("self_roles") or []:
-                if not str(m.get("id", "")).isdigit():
-                    continue
-                if m.get("needs_delete"):
-                    out.append((gid, int(m["id"]), "delete"))
-                elif m.get("needs_post") and _post_due(m.get("post_at")):
-                    out.append((gid, int(m["id"]), "post"))
-        return out
-    finally:
-        db.close()
-        SessionLocal.remove()
+    for gid, extra in settings_scan.guild_extras():
+        for m in (extra or {}).get("self_roles") or []:
+            if not str(m.get("id", "")).isdigit():
+                continue
+            if m.get("needs_delete"):
+                out.append((gid, int(m["id"]), "delete"))
+            elif m.get("needs_post") and _post_due(m.get("post_at")):
+                out.append((gid, int(m["id"]), "post"))
+    return out
 
 
 def _update_menu(guild_id: int, menu_id: int, patch: dict) -> None:

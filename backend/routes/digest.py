@@ -637,12 +637,31 @@ def send_now(bot_id, group_id):
 
 # ── Scheduler helper (called from app.py) ─────────────────────────────────────
 
+def _digest_groups():
+    """Groups with any digest switched on.
+
+    Reads only each group's settings["digest"] (a few bytes), not every full row with
+    its whole settings blob: this runs every 60 s, and the database is remote, so each
+    byte read is billed egress. Full rows load only for the groups that have a digest on.
+    Kill switch: DIGEST_SCAN_LIGHT=0 goes back to loading every group."""
+    import os
+    if os.getenv("DIGEST_SCAN_LIGHT", "1") != "0":
+        try:
+            rows = db.session.query(Group.id, Group.settings["digest"]).all()
+            ids = [gid for gid, d in rows
+                   if isinstance(d, dict) and any([d.get("daily"), d.get("weekly"), d.get("monthly")])]
+            return Group.query.filter(Group.id.in_(ids)).all() if ids else []
+        except Exception as exc:  # noqa: BLE001 — never let the digest tick die on this
+            logger.debug("[digest] light scan unavailable (%s); loading all groups", exc)
+            db.session.rollback()
+    return Group.query.all()
+
+
 def run_digest_scheduler(app):
     """Called every 60 s from _scheduler_loop. Sends due digest reports."""
     now = datetime.utcnow()
     with app.app_context():
-        groups = Group.query.all()
-        for group in groups:
+        for group in _digest_groups():
             digest = (group.settings or {}).get("digest", {})
             if not any([digest.get("daily"), digest.get("weekly"), digest.get("monthly")]):
                 continue

@@ -5759,6 +5759,36 @@ On Railway `telegram-bot-saas`, set `DB_POOL_SIZE=5` and `DB_MAX_OVERFLOW=10` to
 - Tests: `backend/tests/test_db_pool_config.py` (defaults, env overrides, bad values, SQLite untouched, smaller migration pool) and the full backend suite.
 - Measured before the change: the service held 6 connections at rest on 2026-12-19, so 4 kept-open + 3 burst covers normal load.
 
+---
+
+## `<sha>` — fewer repeated settings reads (cut database traffic to Supabase)
+**Date:** 2026-12-23 · **Risk:** low · **Touches:** hot path (Guildizer's 20 s background loop; Telegizer's 60 s digest job)
+
+### What changed
+- Why: since the move to Supabase, database traffic leaves Railway's private network and counts against Supabase Free's 5 GB/month egress quota. Measured traffic was ~1.1 GB/day.
+- Guildizer (`discord-board/backend/settings_scan.py`, new): the background loop runs once per bot identity (official + each white-label bot). On every pass, self-roles, tickets (twice) and AutoMod sync each read every server's `extra` settings. Those reads now share one database read every 10 s at most. A write from the bot process clears the cache at once. Changes saved in the dashboard reach the bot up to 10 s later.
+- Telegizer (`backend/routes/digest.py`): the 60 s digest job used to load every group's full row, including its whole settings blob. It now reads only each group's `settings.digest` and loads full rows only for groups with a digest switched on.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old reads come back on the next deploy, along with the old database traffic.
+- ⚠️ Nothing is stored, sent or deleted differently, so there is nothing to undo.
+
+### Kill switch
+- Guildizer: on Railway `Discord Bot (worker)`, set `SETTINGS_SCAN_CACHE_SECONDS=0` to read the database every time, as before.
+- Telegizer: on Railway `telegram-bot-saas`, set `DIGEST_SCAN_LIGHT=0` to load every group again.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_settings_scan.py`: repeat reads share one query, callers get copies, an ORM write clears the cache, expiry after 10 s, the kill switch, and all four pending helpers using the shared read.
+- `backend/tests/test_digest_dm_dedupe.py`: only groups with a digest on are loaded, and the kill switch restores the full scan.
+- Checked read-only against the live Supabase database: the light digest query runs on Postgres (`settings -> 'digest'`). Of 18 groups, 0 have a digest on right now.
+- Not verified yet: the real drop in traffic. Compare Railway's per-service `NETWORK_RX_GB` for a day after the deploy with ~0.50 GB/day (Discord worker) and ~0.61 GB/day (telegram-bot-saas).
+
 ## Template — copy this for the next change
 
 ```markdown

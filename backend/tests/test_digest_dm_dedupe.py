@@ -98,3 +98,41 @@ def test_official_scheduled_digest_dms_owner_once(monkeypatch):
     tg = NS(telegram_group_id="-100", owner_user_id=9, settings=_recipients())
     asyncio.run(ob._send_official_digest(bot, tg, days=7))
     assert sorted(_FakeBot.sent) == [OWNER_TG, "222"]
+
+
+# ── scheduler scan: only groups with a digest on are loaded ──────────────────
+
+def _digest_app():
+    from flask import Flask
+    from backend.models import db
+    import backend.assistant.hub_models  # noqa: F401
+    app = Flask(__name__)
+    app.config.update(SQLALCHEMY_DATABASE_URI="sqlite://", TESTING=True,
+                      SQLALCHEMY_ENGINE_OPTIONS={"connect_args": {"check_same_thread": False}})
+    db.init_app(app)
+    return app
+
+
+def _seed_groups():
+    from backend.models import db, User, Bot, Group
+    u = User(email="d@x.io", full_name="D", auth_provider="email")
+    db.session.add(u); db.session.flush()
+    b = Bot(user_id=u.id, bot_token="t")
+    db.session.add(b); db.session.flush()
+    for tg, settings in [("-1", {"digest": {"weekly": True}}), ("-2", {"digest": {"daily": False}}),
+                         ("-3", {"other": 1}), ("-4", {"digest": {"monthly": True, "daily": True}})]:
+        db.session.add(Group(bot_id=b.id, telegram_group_id=tg, settings=settings))
+    db.session.commit()
+
+
+def test_digest_scan_loads_only_enabled_groups(monkeypatch):
+    from backend.models import db
+    monkeypatch.delenv("DIGEST_SCAN_LIGHT", raising=False)
+    app = _digest_app()
+    with app.app_context():
+        db.create_all()
+        _seed_groups()
+        assert sorted(g.telegram_group_id for g in dg._digest_groups()) == ["-1", "-4"]
+        monkeypatch.setenv("DIGEST_SCAN_LIGHT", "0")      # kill switch: old full scan
+        assert len(dg._digest_groups()) == 4
+        db.drop_all()
