@@ -5761,7 +5761,7 @@ On Railway `telegram-bot-saas`, set `DB_POOL_SIZE=5` and `DB_MAX_OVERFLOW=10` to
 
 ---
 
-## `<sha>` — fewer repeated settings reads (cut database traffic to Supabase)
+## `ce01a4b` — fewer repeated settings reads (cut database traffic to Supabase)
 **Date:** 2026-12-23 · **Risk:** low · **Touches:** hot path (Guildizer's 20 s background loop; Telegizer's 60 s digest job)
 
 ### What changed
