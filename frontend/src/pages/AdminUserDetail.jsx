@@ -231,7 +231,7 @@ export default function AdminUserDetail() {
             )}>
             {u.plan_status?.custom_bot_trial_ends_at
               ? `Custom-bot trial active until ${fmtDate(u.plan_status.custom_bot_trial_ends_at)} (1 bot).`
-              : 'Signup trials include Pro features but cannot create custom bots. Grant a trial for communities worth the cost.'}
+              : 'The signup trial includes one custom bot, once. A grant gives one more chance, for communities worth the cost.'}
           </Alert>
 
           <SectionTitle>Recent payments</SectionTitle>

@@ -1197,17 +1197,19 @@ def downgrade_expired_subscriptions():
         app = create_app()
         with app.app_context():
             from .models import db, User, UserNotification
-            from datetime import datetime
+            from datetime import datetime, timedelta
 
             now = datetime.utcnow()
+            # subscription_expires is the date every plan change sets. subscription_grace_until is
+            # not: Pro earned by referrals and end dates set by an admin leave it empty (those plans
+            # never ended) or old (they ended too early).
             expired = User.query.filter(
                 User.subscription_tier != "free",
-                User.subscription_grace_until.isnot(None),
-                User.subscription_grace_until < now,
+                User.subscription_expires.isnot(None),
+                User.subscription_expires < now - timedelta(days=7),
             ).all()
 
-            from .models import CustomBot
-            from .custom_bot_lifecycle import start_grace_period
+            from .custom_bot_lifecycle import start_lapse
 
             for user in expired:
                 user.subscription_tier = "free"
@@ -1220,11 +1222,9 @@ def downgrade_expired_subscriptions():
                     title="Subscription Expired",
                     message="Your Pro subscription has expired. Upgrade to restore access.",
                 ))
-                # Snapshot pause_reason now — trial_ends_at/subscription_expires_at are
-                # cleared right here, so this is the only moment we can still tell a
-                # paid churn apart from a trial lapse for the custom-bot lifecycle.
-                for bot in CustomBot.query.filter_by(owner_user_id=user.id, status="active").all():
-                    start_grace_period(bot, reason="subscription_expired")
+                # Now, not in the daily tick: only here can a paid plan that ended still be told
+                # apart from a trial.
+                start_lapse(user, "subscription_expired")
 
             db.session.commit()
             logger.info("[celery:downgrade_expired_subscriptions] downgraded=%d", len(expired))
@@ -1354,8 +1354,7 @@ def expire_trials():
             User.subscription_tier == "pro",
             User.subscription_expires == None,  # noqa: E711 — not a paid subscriber
         ).all()
-        from .models import CustomBot
-        from .custom_bot_lifecycle import start_grace_period
+        from .custom_bot_lifecycle import start_lapse
 
         for user in expired:
             user.subscription_tier = "free"
@@ -1364,8 +1363,7 @@ def expire_trials():
                 send_subscription_expired(user.email, user.full_name or user.email.split("@")[0], "Pro Trial")
             except Exception as exc:
                 logger.debug("trial expiry email failed user=%s: %s", user.id, exc)
-            for bot in CustomBot.query.filter_by(owner_user_id=user.id, status="active").all():
-                start_grace_period(bot, reason="trial_expired")
+            start_lapse(user, "trial_expired")
         if expired:
             db.session.commit()
             logger.info("[expire_trials] downgraded=%d", len(expired))
@@ -1378,26 +1376,16 @@ def _expire_custom_bot_trials():
     """Admin-granted custom-bot trials: when one ends and the owner has not paid,
     hand their bots to the normal pause -> retain -> delete lifecycle."""
     try:
-        from .models import db, User, CustomBot
-        from .custom_bot_lifecycle import start_grace_period
-        from .custom_bot_access import is_on_free_trial
+        from .models import db, User
+        from .custom_bot_lifecycle import start_lapse
         now = datetime.utcnow()
         users = User.query.filter(
             User.custom_bot_trial_ends_at != None,  # noqa: E711
             User.custom_bot_trial_ends_at < now,
         ).all()
         for user in users:
-            # Paid = a Pro/Enterprise plan that is not just the signup trial and has not
-            # lapsed. Admin-set permanent plans have no expiry, so None counts as paid.
-            paid = (
-                user.subscription_tier in ("pro", "enterprise")
-                and not is_on_free_trial(user, now)
-                and (user.subscription_expires is None or user.subscription_expires > now)
-            )
             user.custom_bot_trial_ends_at = None
-            if not paid:
-                for bot in CustomBot.query.filter_by(owner_user_id=user.id, status="active").all():
-                    start_grace_period(bot, reason="trial_expired")
+            start_lapse(user, "trial_expired")
         if users:
             db.session.commit()
             logger.info("[expire_custom_bot_trials] expired=%d", len(users))

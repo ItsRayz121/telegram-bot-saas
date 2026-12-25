@@ -25,6 +25,9 @@ function _getUser() {
   try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
 }
 
+// Refusals that a paid plan solves (backend/custom_bot_access.py).
+const UPGRADE_CODES = ['PLAN_LIMIT', 'TRIAL_BOT_USED', 'BOT_ALREADY_TRIED', 'CUSTOM_BOT_TRIAL_BLOCKED'];
+
 const BOT_USERNAME = process.env.REACT_APP_BOT_USERNAME || 'telegizer_bot';
 
 function _relativeTime(iso) {
@@ -60,6 +63,7 @@ export default function MyBots() {
   const navigate = useNavigate();
   const [bots, setBots] = useState([]);
   const [officialGroups, setOfficialGroups] = useState([]);
+  const [slots, setSlots] = useState(null);   // may this account connect another bot? (backend decides)
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState({ bot_token: '' });
@@ -107,6 +111,7 @@ export default function MyBots() {
         telegramGroupsApi.list(),
       ]);
       setBots(botsRes.data.bots || []);
+      setSlots(botsRes.data.slots || null);
       setOfficialGroups((groupsRes.data.groups || []).filter(
         (g) => (g.linked_via_bot_type === 'official' || !g.linked_via_bot_type) && !g.linked_bot_id
       ));
@@ -135,24 +140,34 @@ export default function MyBots() {
     }
   };
 
+  const showUpsell = (message) => {
+    setUpsellMessage(message);
+    setUpsellOpen(true);
+    setAddOpen(false);
+  };
+
+  const openConnect = () => {
+    if (slots && !slots.ok) showUpsell(slots.message);
+    else setAddOpen(true);
+  };
+
   const handleAdd = async () => {
     if (!preview) return;
     setAdding(true);
     setAddError('');
     try {
-      await customBots.add({ bot_token: form.bot_token, bot_username: preview.bot_username });
+      const res = await customBots.add({ bot_token: form.bot_token, bot_username: preview.bot_username });
       track('feature_used', { feature: 'custom_bot' });
-      toast.success(`@${preview.bot_username} connected!`);
+      if (res.data.bot?.status === 'paused') toast.info(res.data.message);
+      else toast.success(`@${preview.bot_username} connected`);
       setAddOpen(false);
       setForm({ bot_token: '' });
       setPreview(null);
       load();
     } catch (err) {
       const errMsg = err.response?.data?.error || 'Failed to connect bot';
-      if (errMsg.toLowerCase().includes('bot limit')) {
-        setUpsellMessage(errMsg);
-        setUpsellOpen(true);
-        setAddOpen(false);
+      if (UPGRADE_CODES.includes(err.response?.data?.code)) {
+        showUpsell(errMsg);
       } else {
         setAddError(errMsg);
       }
@@ -176,19 +191,28 @@ export default function MyBots() {
       toast.success(`@${deleteTarget.bot_username} disconnected`);
       setDeleteTarget(null);
       load();
-    } catch {
-      toast.error('Failed to disconnect bot');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to disconnect bot');
     }
   };
 
   const user = _getUser();
 
-  // Without Pro the gate replaces the page, so the platform switch sits above it.
-  const gated = !userMeetsPlan(user.subscription_tier, 'pro');
+  // Without Pro the gate replaces the page, so the platform switch sits above it. An owner whose
+  // plan ended still has their bots: they need this page to move the groups or switch a bot back on.
+  if (!userMeetsPlan(user.subscription_tier, 'pro') && bots.length === 0) {
+    return (
+      <>
+        <Box sx={{ px: 2, pt: 2 }}><AppPlatformSwitch section="bots" active="telegram" /></Box>
+        {loading
+          ? <Box sx={{ px: 2, py: 4 }}><LinearProgress aria-label="Loading your bots" /></Box>
+          : <PlanGate plan="pro" userTier={user.subscription_tier} feature="Custom Bots" />}
+      </>
+    );
+  }
+  const onTrial = slots?.reason === 'trial' || slots?.reason === 'granted_trial';
   return (
     <>
-    {gated && <Box sx={{ px: 2, pt: 2 }}><AppPlatformSwitch section="bots" active="telegram" /></Box>}
-    <PlanGate plan="pro" userTier={user.subscription_tier} feature="Custom Bots">
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <TopNav hasSidebar
         breadcrumb={[
@@ -196,7 +220,7 @@ export default function MyBots() {
           { label: 'My Bots' },
         ]}
         actions={
-          <Button variant="contained" startIcon={<Add />} size="small" onClick={() => setAddOpen(true)}>
+          <Button variant="contained" startIcon={<Add />} size="small" onClick={openConnect}>
             Connect bot
           </Button>
         }
@@ -313,9 +337,9 @@ export default function MyBots() {
         {/* ── Custom Bots ───────────────────────────────────────────────────── */}
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
           <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: 1.5 }}>
-            Custom bots
+            Custom bots{slots?.limit > 0 ? ` · ${slots.used} of ${slots.limit} used` : ''}
           </Typography>
-          <Button variant="outlined" size="small" startIcon={<Add />} onClick={() => setAddOpen(true)}>
+          <Button variant="outlined" size="small" startIcon={<Add />} onClick={openConnect}>
             Connect bot
           </Button>
         </Box>
@@ -329,7 +353,7 @@ export default function MyBots() {
             <Typography variant="body2" color="text.secondary" mb={3}>
               Pro/Enterprise users can connect their own bot for white-label usage.
             </Typography>
-            <Button variant="contained" startIcon={<Add />} onClick={() => setAddOpen(true)}>
+            <Button variant="contained" startIcon={<Add />} onClick={openConnect}>
               Connect bot token
             </Button>
           </Card>
@@ -475,6 +499,14 @@ export default function MyBots() {
             Your token is encrypted and never exposed.
           </Alert>
 
+          {onTrial && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {slots.reconnect_only
+                ? 'Your trial’s custom bot is already chosen. You can reconnect that same bot here; another bot needs Pro.'
+                : 'Your trial includes one custom bot, and you can’t swap it for another one later. Connect the bot you want to keep.'}
+            </Alert>
+          )}
+
           {addError && (
             <Alert severity="error" sx={{ mb: 2 }}>{addError}</Alert>
           )}
@@ -551,15 +583,20 @@ export default function MyBots() {
 
       {/* Disconnect confirm */}
       <Dialog open={!!deleteTarget} onClose={() => setDeleteTarget(null)} fullWidth maxWidth="xs">
-        <DialogTitle>Disconnect Bot?</DialogTitle>
+        <DialogTitle>Disconnect bot?</DialogTitle>
         <DialogContent>
           <Typography>
-            Disconnect <strong>@{deleteTarget?.bot_username}</strong>? Groups using this bot will fall back
-            to the official Telegizer bot.
+            Disconnect <strong>@{deleteTarget?.bot_username}</strong>? It stops working in its groups, and
+            their settings, members and scheduled posts for this bot are deleted. This cannot be undone.
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+            {onTrial && 'Your trial covers this bot only, so disconnecting it does not free a place for another one. '}
+            To keep the settings, move the groups to @{BOT_USERNAME} first.
           </Typography>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteTarget(null)}>Cancel</Button>
+          <Button onClick={() => navigate(`/dashboard/bots/${deleteTarget.id}/lifecycle`)}>Move groups first</Button>
           <Button variant="contained" color="error" onClick={handleDelete}>Disconnect</Button>
         </DialogActions>
       </Dialog>
@@ -570,7 +607,6 @@ export default function MyBots() {
         limitMessage={upsellMessage}
       />
     </Box>
-    </PlanGate>
     </>
   );
 }

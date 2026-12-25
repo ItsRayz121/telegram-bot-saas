@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 from functools import wraps
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, current_app, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 import json
 import logging
@@ -498,9 +498,11 @@ def update_subscription(user_id):
     tier = data.get("tier")
     if tier not in ("free", "pro", "enterprise"):
         return jsonify({"error": "Invalid tier"}), 400
+    was_trial = user.trial_ends_at is not None and user.subscription_expires is None
     user.subscription_tier = tier
     if tier == "free":
         user.subscription_expires = None
+        user.trial_ends_at = None
     else:
         # An admin-set paid plan replaces any signup trial, otherwise it would
         # still read as "trial" (and be downgraded by expire_trials).
@@ -508,10 +510,17 @@ def update_subscription(user_id):
         expires_str = data.get("expires")
         if expires_str:
             try:
-                user.subscription_expires = datetime.fromisoformat(expires_str.replace("Z", "+00:00"))
+                user.subscription_expires = datetime.fromisoformat(expires_str.replace("Z", "+00:00")).replace(tzinfo=None)
             except ValueError:
                 return jsonify({"error": "Invalid expires format"}), 400
     db.session.commit()
+    if tier == "free":
+        try:
+            from ..custom_bot_lifecycle import start_lapse
+            start_lapse(user, "trial_expired" if was_trial else "subscription_expired")
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception("custom-bot lapse not recorded for user=%s", user_id)
     return jsonify({"user": user.to_dict(), "message": "Subscription updated"})
 
 
@@ -521,8 +530,8 @@ def update_subscription(user_id):
 def custom_bot_trial(user_id):
     """Grant (POST {days, default 7, max 30}) or revoke (DELETE) a custom-bot trial.
 
-    The signup trial has every Pro feature except creating custom bots; this is the
-    manual exception for communities worth the cost. Grants allow 1 custom bot.
+    For communities worth the cost, whether or not they used the one custom bot of the
+    signup trial. Grants allow 1 custom bot.
     Revoking only stops NEW bot creation; an existing bot is handled by the
     normal expiry lifecycle when the trial ends.
     """
@@ -541,6 +550,9 @@ def custom_bot_trial(user_id):
         if not 1 <= days <= 30:
             return jsonify({"error": "days must be between 1 and 30"}), 400
         user.custom_bot_trial_ends_at = datetime.utcnow() + timedelta(days=days)
+        # A new chance: the bot they tried before no longer counts against them.
+        from ..models import CustomBotTrial
+        CustomBotTrial.query.filter_by(user_id=user.id).update({"user_id": None})
         msg = f"{days}-day custom-bot trial granted"
     db.session.commit()
     return jsonify({"user": dict(user.to_dict(), plan_status=_plan_status(user)), "message": msg})
@@ -2257,6 +2269,8 @@ def admin_disable_custom_bot(bot_id):
     bot = CustomBot.query.get(bot_id)
     if not bot:
         return jsonify({"error": "Bot not found"}), 404
+    from ..custom_bot_lifecycle import pause_custom_bot
+    pause_custom_bot(bot)              # stops the poller; the label alone left the bot running
     bot.status = "inactive"
     db.session.commit()
     return jsonify({"message": "Custom bot disabled", "bot": bot.to_dict()})
@@ -2269,8 +2283,14 @@ def admin_enable_custom_bot(bot_id):
     bot = CustomBot.query.get(bot_id)
     if not bot:
         return jsonify({"error": "Bot not found"}), 404
-    bot.status = "active"
-    db.session.commit()
+    from ..custom_bot_access import may_start
+    from ..custom_bot_lifecycle import reactivate_custom_bot
+    owner = User.query.get(bot.owner_user_id)
+    if owner is None or may_start(owner, bot):
+        return jsonify({"error": "The owner's plan does not cover this bot. Grant a custom-bot trial "
+                                 "or change their plan first."}), 409
+    if not reactivate_custom_bot(bot, current_app._get_current_object()):
+        return jsonify({"error": "Could not start the bot. Its token may no longer be valid."}), 502
     return jsonify({"message": "Custom bot enabled", "bot": bot.to_dict()})
 
 

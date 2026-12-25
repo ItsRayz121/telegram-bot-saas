@@ -1382,7 +1382,7 @@ function CustomBotsTab({ onAdminError }) {
   const handleDisable = async (bot) => {
     if (!window.confirm(`Disable bot "${bot.bot_username || bot.id}"?`)) return;
     try { await admin.disableCustomBot(bot.id); toast.success('Bot disabled'); fetch(page); }
-    catch { toast.error('Failed to disable bot'); }
+    catch (err) { toast.error(err.response?.data?.error || 'Failed to disable bot'); }
   };
 
   const pages = Math.ceil(total / 20);

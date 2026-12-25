@@ -31,7 +31,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `CUSTOM_BOT_LIFECYCLE_ENABLED` | `0` | (Telegizer web service and, separately, the Guildizer **Discord Bot (worker)**.) Stops the custom-bot pause/retain/delete lifecycle instantly. Nothing gets warned, paused, or deleted. |
 | `CUSTOM_BOT_LIFECYCLE_DRY_RUN` | `1` | Lifecycle tick still runs and logs what it would do, but **sends nothing and pauses/deletes nothing**. This is the default, but it is **set to `0` (live) on the Telegizer web service since 2026-12-25**; put it back to `1` to stop reminders and pauses. |
 | `CUSTOM_BOT_MOVE_ENABLED` | `0` | **Telegizer.** Hides "Move to @telegizer_bot" and stops new moves. Groups already moved stay with the official bot. |
-| `CUSTOM_BOT_TRIAL_GATE_ENABLED` | `0` | Restores the old rule: anyone on Pro (including the free 14-day signup trial) can create custom bots again. Only affects NEW bot creation. |
+| `CUSTOM_BOT_TRIAL_GATE_ENABLED` | `1` | **Telegizer** (production has `0`). `1` takes custom bots out of the 14-day signup trial completely. With `0` a trial includes one custom bot, once. |
+| `CUSTOM_BOT_TRIAL_ONE_BOT` | `0` | **Telegizer.** Gives trials the full Pro limit (3 custom bots) again, with no record of bots already tried. Only affects new connections. |
 | `MEMBER_LEAVE_TRACKING` | `0` | Stops the bots from recording who left / was removed (the "Removed / Left" badge). The group service-message handlers go back to doing exactly what they did before. Badges already stored stay. |
 | `RAID_AUTO_ENABLED` | `0` | (Telegizer service and Discord Bot worker.) Stops continuous raids: no X account is checked and no raid is started. Raids already started keep running; saved setups stay. |
 | `TASK_X_AUTOVERIFY_ENABLED` | `0` | (Telegizer web/bot **and** the Guildizer Discord bot.) Per-task "Auto-verify on X" stops calling the X API; those task submissions go to manual review like before. Campaign-level raid auto-verify is a separate path and is not affected. |
@@ -5909,6 +5910,33 @@ git push origin main
 
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_official_move.py`: a group moves only with proof (Telegram says the owner is admin there, or it is already theirs through the official bot); the startup repair does not undo a move; moving back returns the groups with new XP; an owner who renewed is never paused; a reminder and the pause never fall on the same day; a dry run uses nothing up.
+
+## `<sha: see git log "fix(bots): one rule">` — One custom bot per trial, one rule for every way to connect a bot
+**Date:** 2026-12-25 · **Risk:** medium · **Touches:** live plan limits, billing (when plans end), starting and stopping bots
+
+### What changed
+- The signup trial includes **one custom bot, once**. Deleting it does not allow a different one, and a bot already tried cannot be tried from a new account (`custom_bot_trials`). Paid plans keep 3 / 50.
+- The website, dashboard, Echo and Telegram bot all connect through `backend/custom_bot_connect.py`.
+- A paused bot can no longer be switched on with the dashboard power button without a plan. Admin "Disable" really stops the bot, and "Enable" needs the owner's plan or a granted trial.
+- Cancelling a trial, a refund, and an admin moving someone to Free now start the reminders and the pause.
+- **Paid plans end 7 days after `subscription_expires`.** Before, Pro earned by referrals or given an end date by an admin never ended.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old limits, at once.
+- ⚠️ Accounts already moved to Free stay on Free, and messages already sent stay sent.
+- ⚠️ The table `custom_bot_trials` stays (harmless).
+
+### Kill switch
+- `CUSTOM_BOT_TRIAL_ONE_BOT=0` for the one-bot rule; `CUSTOM_BOT_LIFECYCLE_DRY_RUN=1` for reminders and pauses. The plan end date has no switch: revert instead.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_custom_bot_limits.py`: every way in gives the same answer; paying always works; an extended plan is not ended early; a granted trial protects the bot.
 
 ## Template — copy this for the next change
 

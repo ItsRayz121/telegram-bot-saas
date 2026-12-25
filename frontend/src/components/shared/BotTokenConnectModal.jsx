@@ -67,7 +67,9 @@ export default function BotTokenConnectModal({ open, onClose, onConnected, mode 
       // Both sides are now wired — the backend auto-mirrors the bot to the other pillar
     } catch (e) {
       const code = e.response?.data?.error;
-      if (code === 'plan_limit') setError('Bot limit reached. Upgrade your plan.');
+      const message = e.response?.data?.message;   // the backend says exactly why
+      if (message) setError(message);
+      else if (code === 'plan_limit') setError('Bot limit reached. Upgrade your plan.');
       else if (code === 'already_registered' || e.response?.status === 409) setError('This bot is already connected.');
       else setError('Connection failed. Please try again.');
     } finally {

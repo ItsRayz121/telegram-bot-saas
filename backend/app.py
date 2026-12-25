@@ -755,6 +755,7 @@ def create_app():
             _run_user_columns_migration,
             _run_scheduled_job_runs_migration,
             _run_custom_bot_lifecycle_migration,
+            _run_custom_bot_trials_setup,
             _run_pending_verification_columns_migration,
             _run_knowledge_sources_migration,
             _run_retry_cap_migration,
@@ -1683,6 +1684,24 @@ def _run_custom_bot_lifecycle_migration():
         _mig_log.info("custom_bot_lifecycle promo codes seeded")
     except Exception as exc:
         _mig_log.warning("custom_bot_lifecycle promo code seed failed: %s", exc)
+
+
+def _run_custom_bot_trials_setup():
+    """Close custom_bot_trials to Supabase's public API, and note the bots tried before it existed."""
+    _mig_log = logging.getLogger("migrations")
+    try:
+        if db.engine.dialect.name == "postgresql":
+            with db.engine.connect() as conn:
+                if not conn.execute(text("SELECT relrowsecurity FROM pg_class WHERE oid = 'custom_bot_trials'::regclass")).scalar():
+                    conn.execute(text("ALTER TABLE custom_bot_trials ENABLE ROW LEVEL SECURITY"))
+                conn.commit()
+        from .custom_bot_connect import remember_past_trials
+        added = remember_past_trials()
+        if added:
+            _mig_log.info("custom_bot_trials: %d earlier trial bots noted", added)
+    except Exception as exc:
+        db.session.rollback()
+        _mig_log.warning("custom_bot_trials setup failed: %s", exc)
 
 
 def _run_xp_period_migrations():

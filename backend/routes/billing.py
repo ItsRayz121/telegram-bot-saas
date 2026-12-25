@@ -93,6 +93,16 @@ def _activate_subscription(user, tier, provider="unknown", payment_id=None,
         pass
 
 
+def _custom_bots_lapse(user, reason):
+    """Reminders, then a pause, for the user's own bots. Must never fail the billing request."""
+    try:
+        from ..custom_bot_lifecycle import start_lapse
+        start_lapse(user, reason)
+    except Exception:
+        db.session.rollback()
+        logger.exception("custom-bot lapse not recorded for user=%s", user.id)
+
+
 def _claim_dedup(dedup_key: str) -> bool:
     """Atomically claim a dedup key. Returns True if this call is the first to
     claim it (i.e. the caller should proceed), False if it was already claimed
@@ -263,6 +273,8 @@ def cancel_subscription():
         effective = "immediate"
 
     db.session.commit()
+    if effective == "immediate":
+        _custom_bots_lapse(user, "trial_expired" if on_trial else "subscription_expired")
     try:
         send_subscription_cancelled(user.email, user.full_name)
     except Exception:
@@ -521,6 +533,7 @@ def crypto_webhook():
                 db.session.add(refund_record)
                 db.session.commit()
                 logger.info("[NOWPAYMENTS] Downgraded user %d to free after refund", refund_user_id)
+                _custom_bots_lapse(refund_user, "subscription_expired")
         except Exception as exc:
             logger.error("[NOWPAYMENTS] Refund handling error: %s", exc)
         return jsonify({"status": "ok"})

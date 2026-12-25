@@ -4,9 +4,8 @@ API routes for user-owned custom bots (bring-your-own-token).
 
 from flask import Blueprint, request, jsonify, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from ..models import db, User, CustomBot, Bot, TelegramGroup
+from ..models import db, User, CustomBot
 from ..middleware.rate_limit import rate_limit
-from ..config import Config
 
 custom_bots_bp = Blueprint("custom_bots", __name__, url_prefix="/api/custom-bots")
 
@@ -40,7 +39,8 @@ def list_custom_bots():
         d["linked_groups_count"] = len(resolve_connected_groups(bot))
         result.append(d)
 
-    return jsonify({"bots": result})
+    from ..custom_bot_access import decide
+    return jsonify({"bots": result, "slots": decide(user)})
 
 
 # ── Validate a bot token (preview before save) ────────────────────────────────
@@ -96,110 +96,23 @@ def add_custom_bot():
     if not _pc.is_feature_enabled("new_bot_creation_enabled"):
         return jsonify({"error": "New bot creation is temporarily disabled.", "code": "FEATURE_DISABLED"}), 403
 
-    from ..custom_bot_access import custom_bot_allowance, denial_message
-    max_bots, access_reason = custom_bot_allowance(user)
-    current_count = CustomBot.query.filter_by(owner_user_id=user.id).count()
-    if current_count >= max_bots:
-        return jsonify({
-            "error": denial_message(access_reason),
-            "code": "CUSTOM_BOT_TRIAL_BLOCKED" if access_reason == "free_trial" else "PLAN_LIMIT",
-            "limit": max_bots,
-        }), 403
+    # Say no before asking for anything; connect() checks again with the bot's id.
+    from ..custom_bot_access import custom_bot_allowance, decide
+    if custom_bot_allowance(user)[0] < 1:
+        verdict = decide(user)
+        return jsonify({"error": verdict["message"], "code": verdict["code"], "limit": verdict["limit"]}), 403
 
-    data = request.get_json() or {}
-    bot_token = (data.get("bot_token") or "").strip()
-    bot_username = (data.get("bot_username") or "").strip().lstrip("@")
-
-    if not bot_token:
+    from .. import custom_bot_connect as cbc
+    token = ((request.get_json(silent=True) or {}).get("bot_token") or "").strip()
+    if not token:
         return jsonify({"error": "bot_token is required"}), 400
-    if not bot_username:
-        return jsonify({"error": "bot_username is required"}), 400
-
-    # Basic token format check (1234567890:AAAA...)
-    if ":" not in bot_token or len(bot_token) < 30:
-        return jsonify({"error": "Invalid bot token format"}), 400
-
-    # Verify token with Telegram
-    bot_name = None
     try:
-        import requests as _req
-        resp = _req.get(
-            f"https://api.telegram.org/bot{bot_token}/getMe",
-            timeout=10,
-        )
-        result = resp.json()
-        if not result.get("ok"):
-            return jsonify({"error": "Telegram rejected this bot token. Check it is correct."}), 400
-        tg_data = result.get("result", {})
-        bot_name = tg_data.get("first_name")
-        bot_username = tg_data.get("username") or bot_username
-    except Exception as exc:
-        return jsonify({"error": f"Could not verify token with Telegram: {exc}"}), 502
-
-    # Reject duplicate tokens to prevent two polling threads for the same bot
-    from ..utils.encryption import hash_token as _hash_token
-    token_hash = _hash_token(bot_token)
-    if Bot.query.filter_by(bot_token_hash=token_hash).first():
-        return jsonify({"error": "This bot token is already connected to an account."}), 409
-
-    custom_bot = CustomBot(
-        owner_user_id=user.id,
-        bot_name=bot_name,
-        bot_username=bot_username,
-        status="active",
-    )
-    custom_bot.set_token(bot_token)
-    db.session.add(custom_bot)
-
-    # Create the Bot record that BotManager uses to run the polling thread.
-    # Without this, the bot is saved but never actually starts.
-    bot_record = Bot(
-        user_id=user.id,
-        bot_username=bot_username,
-        bot_name=bot_name,
-        is_active=True,
-    )
-    bot_record.set_token(bot_token)
-    db.session.add(bot_record)
-    db.session.flush()   # populate bot_record.id before starting the thread
-
-    db.session.commit()
-
-    # Auto-mirror to Assistant Hub so the bot appears on both sides
-    try:
-        from ..assistant.hub_models import HubBotIdentity, HubBotSettings
-        from ..assistant.hub_crypto import _enc
-        import uuid as _uuid
-        hub_bot = HubBotIdentity(
-            id=str(_uuid.uuid4()),
-            user_id=user.id,
-            bot_type="custom",
-            display_name=bot_name or bot_username,
-            telegram_bot_token=_enc(bot_token),
-            telegram_bot_username=bot_username,
-            is_active=True,
-            custom_bot_id=custom_bot.id,
-        )
-        db.session.add(hub_bot)
-        db.session.flush()
-        db.session.add(HubBotSettings(id=str(_uuid.uuid4()), bot_id=hub_bot.id, user_id=user.id))
-        custom_bot.hub_bot_id = hub_bot.id
-        db.session.commit()
-    except Exception as _e:
-        import logging as _log
-        _log.getLogger(__name__).warning("add_custom_bot: hub mirror failed: %s", _e)
-        db.session.rollback()
-
-    # Start the polling thread immediately so the bot responds in Telegram right away
-    try:
-        from ..bot_manager import bot_manager as _bm
-        _bm.start_bot(bot_record.id, bot_token, current_app._get_current_object())
-    except Exception as e:
-        import logging as _log
-        _log.getLogger(__name__).error("Failed to start bot thread for bot_id=%s: %s", bot_record.id, e)
-        # Bot is saved — it will be picked up by start_all() on next deploy even if thread failed now
-
-    return jsonify({"bot": custom_bot.to_dict(), "message": "Custom bot connected successfully"}), 201
+        bot = cbc.connect(user, token, cbc.check_token(token), current_app._get_current_object())
+    except cbc.Refused as no:
+        return jsonify({"error": no.message, "code": no.code}), no.status
+    message = ("Custom bot connected successfully" if bot.status == "active"
+               else "Token updated. This bot is paused; reactivate it to switch it on.")
+    return jsonify({"bot": bot.to_dict(), "message": message}), 201
 
 
 # ── Get a custom bot ───────────────────────────────────────────────────────────
@@ -268,41 +181,13 @@ def delete_custom_bot(bot_id):
     if not bot:
         return jsonify({"error": "Bot not found"}), 404
 
-    # Stop the polling thread — find the matching Bot record by username
+    from ..custom_bot_connect import disconnect
     try:
-        from ..bot_manager import bot_manager as _bm
-        bot_rec = Bot.query.filter_by(
-            user_id=user.id, bot_username=bot.bot_username
-        ).first()
-        if bot_rec:
-            _bm.stop_bot(bot_rec.id)
-            # Same FK wall as DELETE /api/bots/<id> — see purge_bot_dependents.
-            from ..models import purge_bot_dependents
-            purge_bot_dependents(bot_rec)
-            db.session.delete(bot_rec)
-    except Exception as e:
-        import logging as _log
-        _log.getLogger(__name__).warning("Could not stop bot thread on disconnect: %s", e)
-
-    # Unlink any groups that used this custom bot
-    TelegramGroup.query.filter_by(linked_bot_id=bot_id).update({
-        "linked_bot_id": None,
-        "linked_via_bot_type": "official",
-    })
-
-    # Deactivate the mirrored HubBotIdentity so it disappears from Assistant Hub
-    if bot.hub_bot_id:
-        try:
-            from ..assistant.hub_models import HubBotIdentity as _HBI
-            hub_bot = _HBI.query.filter_by(id=bot.hub_bot_id, user_id=user.id).first()
-            if hub_bot:
-                hub_bot.is_active = False
-        except Exception as _e:
-            import logging as _log
-            _log.getLogger(__name__).warning("delete_custom_bot: hub deactivation failed: %s", _e)
-
-    db.session.delete(bot)
-    db.session.commit()
+        disconnect(user.id, bot.bot_username)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Could not disconnect custom bot %s", bot_id)
+        return jsonify({"error": "Could not disconnect the bot. Please try again."}), 500
 
     return jsonify({"message": "Custom bot disconnected"})
 
@@ -374,11 +259,10 @@ def reactivate_custom_bot_route(bot_id):
         return jsonify({"error": "Bot not found"}), 404
     if bot.status != "paused":
         return jsonify({"error": "This bot is not paused."}), 400
-    from ..custom_bot_access import custom_bot_allowance
-    if custom_bot_allowance(user)[0] < 1:
-        return jsonify({
-            "error": "Upgrade to Pro or Enterprise first, then reactivate this bot.",
-        }), 403
+    from ..custom_bot_access import may_start
+    problem = may_start(user, bot)
+    if problem:
+        return jsonify({"error": problem}), 403
 
     from ..custom_bot_lifecycle import reactivate_custom_bot
     from ..official_move import groups_of, official_username

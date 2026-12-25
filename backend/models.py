@@ -2017,6 +2017,18 @@ class CustomBot(db.Model):
         return data
 
 
+class CustomBotTrial(db.Model):
+    """Telegram bots that were connected during a free trial (custom_bot_access.decide).
+
+    No foreign keys on purpose: the row outlives the bot and the account, so neither deleting the
+    bot nor signing up again gives a second trial. user_id is emptied when an admin grants a new one."""
+    __tablename__ = "custom_bot_trials"
+
+    telegram_bot_id = db.Column(db.String(20), primary_key=True)
+    user_id = db.Column(db.Integer, nullable=True, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
 class CustomBotLifecycleStage(db.Model):
     """Exactly-once ledger for the tier-expiry notification/pause/delete sequence.
 

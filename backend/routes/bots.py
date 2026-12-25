@@ -1,8 +1,7 @@
-import requests as http_requests
 from flask import Blueprint, request, jsonify, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
 
-from ..models import db, User, Bot, Group, AdminAuditLog, purge_bot_dependents
+from ..models import db, User, Bot, CustomBot, Group, AdminAuditLog
 from ..middleware.rate_limit import rate_limit
 
 bots_bp = Blueprint("bots", __name__, url_prefix="/api/bots")
@@ -66,7 +65,8 @@ def get_bots():
         return jsonify({"error": "User not found"}), 404
 
     bots = Bot.query.filter_by(user_id=user.id).all()
-    return jsonify({"bots": [_enrich_bot(b) for b in bots]}), 200
+    from ..custom_bot_access import decide
+    return jsonify({"bots": [_enrich_bot(b) for b in bots], "slots": decide(user)}), 200
 
 
 @bots_bp.route("", methods=["POST"])
@@ -81,72 +81,23 @@ def create_bot():
     if not _pc.is_feature_enabled("new_bot_creation_enabled"):
         return jsonify({"error": "New bot creation is temporarily disabled.", "code": "FEATURE_DISABLED"}), 403
 
-    max_bots = current_app.config["MAX_BOTS"].get(user.subscription_tier, 1)
-    current_count = Bot.query.filter_by(user_id=user.id).count()
-    if current_count >= max_bots:
-        return jsonify({
-            "error": f"Bot limit reached ({max_bots} bots for {user.subscription_tier} tier). Upgrade to add more.",
-        }), 403
-
-    data = request.get_json()
-    if not data:
-        return jsonify({"error": "No data provided"}), 400
-
-    token = data.get("bot_token", "").strip()
+    from .. import custom_bot_connect as cbc
+    from ..custom_bot_access import custom_bot_allowance, decide
+    if custom_bot_allowance(user)[0] < 1:
+        verdict = decide(user)
+        return jsonify({"error": verdict["message"], "code": verdict["code"]}), 403
+    token = ((request.get_json(silent=True) or {}).get("bot_token") or "").strip()
     if not token:
         return jsonify({"error": "bot_token is required"}), 400
-
-    from ..utils.encryption import hash_token
-    token_hash = hash_token(token)
-    if Bot.query.filter_by(bot_token_hash=token_hash).first():
-        return jsonify({"error": "This bot token is already registered"}), 409
-
     try:
-        from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FutureTimeout
-        def _get_me():
-            return http_requests.get(
-                f"https://api.telegram.org/bot{token}/getMe",
-                timeout=8,
-            )
-        with ThreadPoolExecutor(max_workers=1) as _ex:
-            try:
-                resp = _ex.submit(_get_me).result(timeout=10)
-            except _FutureTimeout:
-                return jsonify({"error": "Telegram API timeout. Check your token."}), 400
-        resp.raise_for_status()
-        bot_info = resp.json()
-        if not bot_info.get("ok"):
-            return jsonify({"error": "Invalid bot token"}), 400
-
-        result = bot_info["result"]
-        bot_username = result.get("username", "")
-        bot_name = result.get("first_name", "")
-    except http_requests.exceptions.Timeout:
-        return jsonify({"error": "Telegram API timeout. Check your token."}), 400
-    except Exception as e:
-        return jsonify({"error": f"Failed to validate bot token: {str(e)}"}), 400
-
-    from datetime import datetime as _dt
-    bot = Bot(
-        user_id=user.id,
-        bot_username=bot_username,
-        bot_name=bot_name,
-        is_active=True,
-        last_active=_dt.utcnow(),
-    )
-    bot.set_token(token)
-    db.session.add(bot)
-    db.session.commit()
-
-    try:
-        from ..bot_manager import bot_manager
-        bot_manager.start_bot(bot.id, token, current_app._get_current_object())
-    except Exception as e:
-        current_app.logger.error(f"Failed to start bot {bot.id}: {e}")
+        twin = cbc.connect(user, token, cbc.check_token(token), current_app._get_current_object())
+    except cbc.Refused as no:
+        return jsonify({"error": no.message, "code": no.code}), no.status
+    bot = Bot.query.filter_by(user_id=user.id, bot_username=twin.bot_username).first()
 
     try:
         from ..notifications import send_bot_added_notification
-        send_bot_added_notification(user.email, user.full_name, bot_name, bot_username)
+        send_bot_added_notification(user.email, user.full_name, twin.bot_name, twin.bot_username)
     except Exception:
         pass
 
@@ -164,16 +115,9 @@ def delete_bot(bot_id):
     if not bot:
         return jsonify({"error": "Bot not found"}), 404
 
+    from ..custom_bot_connect import disconnect
     try:
-        from ..bot_manager import bot_manager
-        bot_manager.stop_bot(bot_id)
-    except Exception as e:
-        current_app.logger.error(f"Failed to stop bot {bot_id}: {e}")
-
-    try:
-        purge_bot_dependents(bot)
-        db.session.delete(bot)
-        db.session.commit()
+        disconnect(user.id, bot.bot_username)
     except Exception as e:
         db.session.rollback()
         current_app.logger.exception(f"Failed to delete bot {bot_id}: {e}")
@@ -267,8 +211,26 @@ def toggle_bot(bot_id):
         bot.is_active = False
         msg = "Bot stopped"
     else:
-        bot.is_active = True
-        bot_manager.start_bot(bot_id, bot.get_token(), current_app._get_current_object())
+        # A bot that was paused or switched off for a reason needs the same checks as Reactivate.
+        # One stopped by its owner (status still active) just starts again.
+        from ..custom_bot_access import may_start
+        from ..custom_bot_lifecycle import reactivate_custom_bot
+        twin = CustomBot.query.filter_by(owner_user_id=user.id, bot_username=bot.bot_username).first()
+        app = current_app._get_current_object()
+        if twin is None or twin.status != "active":
+            if twin is not None and twin.status == "inactive":
+                return jsonify({"error": "This bot was switched off. Contact support to turn it on again."}), 403
+            problem = may_start(user, twin)
+            if problem:
+                return jsonify({"error": problem, "code": "PLAN_LIMIT"}), 403
+        if twin is not None and twin.status == "paused":
+            if not reactivate_custom_bot(twin, app):
+                return jsonify({"error": "Could not start the bot. Check the token is still valid."}), 502
+        else:
+            bot.is_active = True
+            if twin is not None:
+                twin.status = "active"
+            bot_manager.start_bot(bot_id, bot.get_token(), app)
         msg = "Bot started"
 
     db.session.commit()

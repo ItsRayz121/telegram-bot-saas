@@ -2220,120 +2220,39 @@ def _project_dict(pj) -> dict:
 @hub_bp.route("/bots", methods=["POST"])
 @jwt_required()
 def create_custom_bot():
-    """Register a new custom Telegram bot (Pro+ only)."""
-    import requests as _req
-    from ..assistant.hub_crypto import _enc
-    from ..assistant.hub_plan_limits import _limit, _unlimited
+    """Connect a custom Telegram bot from Echo. Same rules and records as the Bots page."""
+    from flask import current_app
+    from .. import custom_bot_connect as cbc, platform_config as _pc
+    from ..custom_bot_access import custom_bot_allowance, decide
 
     user = _current_user()
-    plan = user.subscription_tier or "free"
-    if plan == "free":
-        return jsonify({"error": "plan_limit", "resource": "custom_bots", "plan": plan}), 402
+    if not _pc.is_feature_enabled("new_bot_creation_enabled"):
+        return jsonify({"error": "feature_disabled", "message": "New bot creation is temporarily disabled."}), 403
 
+    def _refused(message, code, status):
+        kind = {"ALREADY_CONNECTED": "already_registered", "INVALID_TOKEN": "invalid_token",
+                "TELEGRAM_UNREACHABLE": "telegram_unreachable"}.get(code, "plan_limit")
+        return jsonify({"error": kind, "code": code, "message": message}), 402 if kind == "plan_limit" else status
+
+    if custom_bot_allowance(user)[0] < 1:
+        verdict = decide(user)
+        return _refused(verdict["message"], verdict["code"], 402)
     data = request.get_json(silent=True) or {}
-    display_name = (data.get("display_name") or "").strip()
     token = (data.get("telegram_bot_token") or "").strip()
-
     if not token:
         return jsonify({"error": "telegram_bot_token required"}), 400
-
-    max_bots = _limit(plan, "custom_bots")
-    if not _unlimited(plan, "custom_bots"):
-        current_count = HubBotIdentity.query.filter_by(
-            user_id=user.id, bot_type="custom", is_active=True
-        ).count()
-        if current_count >= max_bots:
-            return jsonify({"error": "plan_limit", "resource": "custom_bots",
-                            "current": current_count, "max_allowed": max_bots, "plan": plan}), 402
-
-    # Validate token against Telegram
     try:
-        resp = _req.get(f"https://api.telegram.org/bot{token}/getMe", timeout=5)
-        resp.raise_for_status()
-        tg_data = resp.json().get("result", {})
-    except Exception as exc:
-        _log.warning("create_custom_bot: getMe failed: %s", exc)
-        return jsonify({"error": "invalid_token", "detail": "Telegram rejected the bot token"}), 400
-
-    bot_username = tg_data.get("username")
-    bot_tg_id = tg_data.get("id")
-
-    existing = HubBotIdentity.query.filter_by(
-        user_id=user.id, telegram_bot_id=bot_tg_id, is_active=True
-    ).first()
-    if existing:
-        return jsonify({"error": "already_registered", "bot_id": existing.id}), 409
-
-    bot = HubBotIdentity(
-        id=str(uuid.uuid4()),
-        user_id=user.id,
-        bot_type="custom",
-        display_name=display_name or tg_data.get("first_name") or bot_username,
-        telegram_bot_token=_enc(token),
-        telegram_bot_username=bot_username,
-        telegram_bot_id=bot_tg_id,
-        is_active=True,
-    )
-    db.session.add(bot)
-    db.session.flush()
-
-    settings = HubBotSettings(
-        id=str(uuid.uuid4()),
-        bot_id=bot.id,
-        user_id=user.id,
-    )
-    db.session.add(settings)
-    db.session.commit()
-    _log.info("create_custom_bot: user=%s registered @%s", user.id, bot_username)
-
-    # Auto-mirror to Group Management so the bot appears on both sides
-    try:
-        from ..models import CustomBot, Bot
-        from ..utils.encryption import hash_token as _hash_token
-        # Guard: skip if a Bot polling record already exists for this token
-        # (prevents duplicate threads and unique-constraint failures)
-        existing_bot_rec = Bot.query.filter_by(bot_token_hash=_hash_token(token)).first()
-        existing_cb = CustomBot.query.filter_by(
-            owner_user_id=user.id, bot_username=bot_username
-        ).first()
-        if not existing_cb:
-            cb = CustomBot(
-                owner_user_id=user.id,
-                bot_name=tg_data.get("first_name") or bot_username,
-                bot_username=bot_username,
-                status="active",
-                hub_bot_id=bot.id,
-            )
-            cb.set_token(token)
-            db.session.add(cb)
-            db.session.flush()
-            bot.custom_bot_id = cb.id
-        else:
-            # Link existing record
-            existing_cb.hub_bot_id = bot.id
-            bot.custom_bot_id = existing_cb.id
-            cb = existing_cb
-
-        if not existing_bot_rec:
-            bot_record = Bot(user_id=user.id, bot_username=bot_username,
-                             bot_name=tg_data.get("first_name") or bot_username, is_active=True)
-            bot_record.set_token(token)
-            db.session.add(bot_record)
-            db.session.flush()
-        else:
-            bot_record = existing_bot_rec
-
+        cb = cbc.connect(user, token, cbc.check_token(token), current_app._get_current_object())
+    except cbc.Refused as no:
+        return _refused(no.message, no.code, no.status)
+    bot = HubBotIdentity.query.filter_by(id=cb.hub_bot_id).first() if cb.hub_bot_id else None
+    if bot is None:
+        return jsonify({"error": "echo_unavailable",
+                        "message": "The bot is connected, but could not be added to Echo. Try again."}), 502
+    display_name = (data.get("display_name") or "").strip()
+    if display_name:
+        bot.display_name = display_name
         db.session.commit()
-        if not existing_bot_rec:
-            try:
-                from ..bot_manager import bot_manager as _bm
-                from flask import current_app
-                _bm.start_bot(bot_record.id, token, current_app._get_current_object())
-            except Exception as _be:
-                _log.warning("create_custom_bot: polling thread start failed: %s", _be)
-    except Exception as _e:
-        _log.warning("create_custom_bot: group_management mirror failed: %s", _e)
-        db.session.rollback()
 
     # NOTE: webhook registration is intentionally skipped here.
     # The bot is served via a long-polling thread (started above) that handles ALL

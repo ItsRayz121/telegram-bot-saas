@@ -1581,18 +1581,12 @@ async def on_private_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             with flask_app.app_context():
                 from .models import CustomBot, User as _User
+                from .custom_bot_access import decide
                 u = _User.query.get(website_user_id)
-                max_bots = Config.MAX_CUSTOM_BOTS.get(u.subscription_tier, 0)
-                current_count = CustomBot.query.filter_by(owner_user_id=website_user_id).count()
-                if current_count >= max_bots:
-                    pre_error = (
-                        f"❌ Your *{u.subscription_tier}* plan allows {max_bots} bot(s). "
-                        "Upgrade to connect more."
-                    )
-                else:
-                    dup = CustomBot.query.filter_by(bot_username=bot_username_verified).first()
-                    if dup:
-                        pre_error = f"ℹ️ @{bot_username_verified} is already connected to a Telegizer account."
+                mine = CustomBot.query.filter_by(owner_user_id=u.id, bot_username=bot_username_verified).first()
+                verdict = decide(u, token.split(":")[0])
+                if not mine and not verdict["ok"]:
+                    pre_error = f"❌ {verdict['message']}"
         except Exception as exc:
             _log.error("Bot token pre-flight failed (tg user %s): %s", user.id, exc)
             pre_error = "❌ Could not verify quota. Please try again."
@@ -1846,29 +1840,16 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if flask_app:
             try:
                 with flask_app.app_context():
-                    from .models import db, CustomBot, User as _User
+                    from .models import User as _User
+                    from . import custom_bot_connect as _cbc
                     u = _User.query.get(website_user_id)
-                    max_bots = Config.MAX_CUSTOM_BOTS.get(u.subscription_tier, 0)
-                    current_count = CustomBot.query.filter_by(owner_user_id=website_user_id).count()
-                    if current_count >= max_bots:
-                        save_error = f"❌ Bot limit reached for your plan."
-                    else:
-                        dup = CustomBot.query.filter_by(bot_username=bot_username_verified).first()
-                        if dup:
-                            save_error = f"ℹ️ @{bot_username_verified} already connected."
-                        else:
-                            cb = CustomBot(
-                                owner_user_id=website_user_id,
-                                bot_name=bot_name,
-                                bot_username=bot_username_verified,
-                                status="active",
-                            )
-                            cb.set_token(token)
-                            db.session.add(cb)
-                            db.session.commit()
-                            _log_event(flask_app, None, "custom_bot_added_via_telegram",
-                                       f"@{bot_username_verified} confirmed by tg user {user.id}",
-                                       {"bot_username": bot_username_verified, "telegram_user_id": str(user.id)})
+                    try:
+                        _cbc.connect(u, token, {"username": bot_username_verified, "first_name": bot_name}, flask_app)
+                        _log_event(flask_app, None, "custom_bot_added_via_telegram",
+                                   f"@{bot_username_verified} confirmed by tg user {user.id}",
+                                   {"bot_username": bot_username_verified, "telegram_user_id": str(user.id)})
+                    except _cbc.Refused as no:
+                        save_error = f"❌ {no.message}"
             except Exception as exc:
                 _log.error("Bot confirm-save failed (tg user %s): %s", user.id, exc)
                 save_error = "❌ Failed to save. Please try the website dashboard."

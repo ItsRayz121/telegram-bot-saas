@@ -142,6 +142,16 @@ def start_grace_period(bot: CustomBot, reason: str) -> None:
             _safe_fire_stage(bot, user, bot.pause_reason, "day_0", "remind")
 
 
+def start_lapse(user: User, reason: str) -> None:
+    """The owner's plan has just ended, however it ended (ran out, cancelled, refunded, changed by
+    an admin). Call it after the new plan is set. Does nothing while something else, such as a
+    granted custom-bot trial, still covers the bots."""
+    if _owner_may_run_bots(user):
+        return
+    for bot in CustomBot.query.filter_by(owner_user_id=user.id, status="active").all():
+        start_grace_period(bot, reason)
+
+
 def _clear_lapse(bot: CustomBot) -> None:
     """Back to normal, and ready to go through every stage again after a future lapse."""
     bot.pause_reason = None
@@ -187,8 +197,8 @@ def _run_pre_expiry_warnings(now: datetime) -> None:
 
         paid_users = User.query.filter(
             User.subscription_tier.in_(["pro", "enterprise"]),
-            User.subscription_expires_at.isnot(None),
-            db.func.date(User.subscription_expires_at) == target_date,
+            User.subscription_expires.isnot(None),
+            db.func.date(User.subscription_expires) == target_date,
         ).all()
         for user in paid_users:
             for bot in CustomBot.query.filter_by(
@@ -503,6 +513,8 @@ def _copy_for(reason: str, stage: str, bot: CustomBot, group_count: int, member_
     is_trial = reason == "trial_expired"
     plan = "Pro trial" if is_trial else "Pro plan"
     grace = 3 if is_trial else 7
+    # A paid plan has 7 days to renew before the account moves to Free; the bot's own days start then.
+    after_plan = 3 if is_trial else 14
     official = "@telegizer_bot"
     choices = (f"You can move your groups to {official} for free, with their settings and XP, "
                f"or keep your own bot with Pro (code {code} takes 20% off).")
@@ -519,11 +531,11 @@ def _copy_for(reason: str, stage: str, bot: CustomBot, group_count: int, member_
     if stage in ("pre_2d", "pre_1d"):
         when = "in 2 days" if stage == "pre_2d" else "tomorrow"
         return pkg(
-            f"Your {plan} ends {when}. @{username} keeps working for {grace} more days after that, "
+            f"Your {plan} ends {when}. @{username} keeps working for {after_plan} more days after that, "
             f"then it pauses in {groups}.\n\n{choices}",
             f"Your {plan} ends {when}",
             f"{plan} ends {when}",
-            f"@{username} pauses {grace} days after your {plan} ends.",
+            f"@{username} pauses {after_plan} days after your {plan} ends.",
         )
 
     if stage == "day_0":

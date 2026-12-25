@@ -28,7 +28,7 @@ import { toast } from 'react-toastify';
 import { bots, auth, billing, referrals as referralsApi, telegramAccount, telegramGroups as telegramGroupsApi } from '../services/api';
 import { guildizerLogout } from '../services/guildizerApi';
 
-const MAX_BOTS = { free: 1, pro: 3, enterprise: 50 };
+const MAX_BOTS = { free: 0, pro: 3, enterprise: 50 };
 
 const HEALTH_COLORS = {
   active:      'success',
@@ -473,6 +473,7 @@ export default function Dashboard() {
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [searchParams] = useSearchParams();
   const [botList, setBotList] = useState([]);
+  const [slots, setSlots] = useState(null);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -495,6 +496,7 @@ export default function Dashboard() {
       try {
         const res = await bots.getAll();
         setBotList(Array.isArray(res.data?.bots) ? res.data.bots : []); // an empty/odd reply must not blank the dashboard
+        setSlots(res.data?.slots || null);
         setLoading(false);
         return;
       } catch (err) {
@@ -557,10 +559,11 @@ export default function Dashboard() {
   }, [searchParams]);
 
   const tier = user.subscription_tier || 'free';
-  const maxBots = MAX_BOTS[tier] ?? 1;
+  const maxBots = slots?.limit ?? MAX_BOTS[tier] ?? 0;   // a trial has fewer than the plan it borrows
   const botCount = botList.length;
-  const atLimit = botCount >= maxBots;
-  const nearLimit = !atLimit && botCount / maxBots >= 0.8;
+  const atLimit = slots ? !slots.ok : botCount >= maxBots;
+  const usedPercent = maxBots > 0 ? Math.min(100, (botCount / maxBots) * 100) : 0;
+  const nearLimit = !atLimit && usedPercent >= 80;
 
   // Search / filter bots
   const filteredBots = useMemo(() => {
@@ -576,7 +579,7 @@ export default function Dashboard() {
   const handleAddBot = async () => {
     if (!newToken.trim()) return;
     if (atLimit) {
-      toast.error(`Bot limit reached on ${tier} plan. Upgrade to add more.`);
+      toast.error(slots?.message || `Bot limit reached on ${tier} plan. Upgrade to add more.`);
       return;
     }
     setAdding(true);
@@ -844,13 +847,13 @@ export default function Dashboard() {
         })()}
 
         {/* ── Bot limit upgrade trigger ── */}
-        {atLimit && tier !== 'enterprise' && (
+        {atLimit && tier !== 'enterprise' && (botCount > 0 || maxBots > 0) && (
           <Alert severity="info" sx={{ mb: 2 }} action={
             <Button size="small" onClick={() => navigate('/pricing')} endIcon={<ArrowForward />}>
               Upgrade
             </Button>
           }>
-            You've reached the <strong>{maxBots}-bot limit</strong> on the {tier} plan. Upgrade to add more bots.
+            {slots?.message || `You've reached the ${maxBots}-bot limit on the ${tier} plan. Upgrade to add more bots.`}
           </Alert>
         )}
 
@@ -926,17 +929,17 @@ export default function Dashboard() {
           <Box sx={{ flexGrow: 1, minWidth: 0 }}>
             <Typography variant="subtitle1" fontWeight={600} lineHeight={1.2} letterSpacing="-0.01em">Custom bots</Typography>
             <Typography variant="caption" color="text.secondary">
-              {botCount} / {maxBots} used · {tier} plan
+              {maxBots === 0 && botCount === 0 ? 'Included with Pro' : `${botCount} / ${maxBots} used · ${slots?.reason === 'trial' ? 'Pro trial' : `${tier} plan`}`}
             </Typography>
           </Box>
           <Chip
-            label={atLimit ? 'Limit reached' : `${maxBots - botCount} slot${maxBots - botCount !== 1 ? 's' : ''} free`}
-            color={atLimit ? 'error' : nearLimit ? 'warning' : 'success'}
+            label={maxBots === 0 ? 'Pro feature' : atLimit ? 'Limit reached' : `${maxBots - botCount} slot${maxBots - botCount !== 1 ? 's' : ''} free`}
+            color={maxBots === 0 ? 'default' : atLimit ? 'error' : nearLimit ? 'warning' : 'success'}
             size="small"
           />
           <LinearProgress
             variant="determinate"
-            value={(botCount / maxBots) * 100}
+            value={usedPercent}
             color={atLimit ? 'error' : nearLimit ? 'warning' : 'primary'}
             sx={{ width: '100%', height: 3, borderRadius: 3, mt: 0.25 }}
           />
