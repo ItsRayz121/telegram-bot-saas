@@ -434,6 +434,9 @@ class Group(db.Model):
     # Authoritative source; groups.settings["timezone"] is kept in sync.
     timezone = db.Column(db.String(50), default="UTC", nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    # Handed over to the official bot (official_move.py): this bot ignores the chat from then on.
+    move_requested_at = db.Column(db.DateTime, nullable=True)
+    moved_to_official_at = db.Column(db.DateTime, nullable=True)
 
     __table_args__ = (
         db.UniqueConstraint("bot_id", "telegram_group_id", name="uq_bot_telegram_group"),

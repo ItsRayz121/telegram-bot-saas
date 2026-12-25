@@ -324,6 +324,7 @@ def custom_bot_lifecycle_status(bot_id):
 
     from ..bot_links import resolve_connected_groups
     from ..custom_bot_lifecycle import DISCOUNT_CODE
+    from .. import official_move
 
     groups = resolve_connected_groups(bot)
     group_count = len(groups)
@@ -336,7 +337,26 @@ def custom_bot_lifecycle_status(bot_id):
         "member_count": member_count,
         "discount_code": code,
         "pricing_url": f"/pricing?promo={code}" if code else None,
+        "move": official_move.overview(bot),
     })
+
+
+@custom_bots_bp.route("/<int:bot_id>/move-to-official", methods=["POST"])
+@jwt_required()
+@rate_limit(requests_per_minute=20)
+def move_custom_bot_groups(bot_id):
+    """Hand this bot's groups to the official bot. The page repeats the call when the owner
+    comes back from adding the bot in Telegram, so it must be safe to run again."""
+    user = _current_user()
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    bot = CustomBot.query.filter_by(id=bot_id, owner_user_id=user.id).first()
+    if not bot:
+        return jsonify({"error": "Bot not found"}), 404
+    from .. import official_move
+    if not official_move.enabled():
+        return jsonify({"error": "Moving groups is switched off right now."}), 503
+    return jsonify(official_move.request_move(bot, user))
 
 
 @custom_bots_bp.route("/<int:bot_id>/reactivate", methods=["POST"])
@@ -361,8 +381,13 @@ def reactivate_custom_bot_route(bot_id):
         }), 403
 
     from ..custom_bot_lifecycle import reactivate_custom_bot
+    from ..official_move import groups_of, official_username
+    had_moved = any(g.moved_to_official_at for g in groups_of(bot))
     ok = reactivate_custom_bot(bot, current_app._get_current_object())
     if not ok:
         return jsonify({"error": "Could not reactivate the bot. Check the token is still valid."}), 502
 
-    return jsonify({"message": "Bot reactivated", "bot": bot.to_dict()})
+    message = "Bot reactivated"
+    if had_moved:
+        message += f". It runs your groups again, so remove @{official_username()} from them."
+    return jsonify({"message": message, "bot": bot.to_dict()})

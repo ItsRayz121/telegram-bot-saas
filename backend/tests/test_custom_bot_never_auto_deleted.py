@@ -28,7 +28,7 @@ def env(monkeypatch):
     calls = {"deleted": [], "sent": []}
     monkeypatch.setattr(lc, "DRY_RUN", False)
     monkeypatch.setattr(lc, "delete_custom_bot", lambda bot: calls["deleted"].append(bot.id))
-    monkeypatch.setattr(lc, "_send_dm", lambda bot, user, text: calls["sent"].append(("dm", text)))
+    monkeypatch.setattr(lc, "_send_dm", lambda bot, user, copy: calls["sent"].append(("dm", copy["dm"])))
     monkeypatch.setattr(lc, "_send_email", lambda user, copy: calls["sent"].append(("email", copy["email_subject"])))
     monkeypatch.setattr(lc, "_send_inapp", lambda user, copy, stage: calls["sent"].append(("inapp", stage)))
     monkeypatch.setattr(lc, "_bot_stats", lambda bot: (2, 50))
@@ -62,6 +62,8 @@ def test_deletion_only_when_explicitly_enabled(env, monkeypatch):
     app, bot, calls = env
     monkeypatch.setenv("CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED", "1")
     lc._run_grace_and_retention(datetime.utcnow())
+    assert calls["deleted"] == []                    # the warning first, the delete a day later
+    lc._run_grace_and_retention(datetime.utcnow())
     assert calls["deleted"] == [bot.id]
 
 
@@ -73,4 +75,4 @@ def test_pause_message_has_no_deadline_when_deletion_is_off(monkeypatch):
     for reason, stage in (("subscription_expired", "day_7"), ("trial_expired", "day_3")):
         copy = lc._copy_for(reason, stage, fake, 2, 50)
         assert "days to" not in copy["dm"] and "can't get" not in copy["dm"]
-        assert "stay connected" in copy["dm"]
+        assert "stays connected" in copy["dm"] and "Nothing is deleted" in copy["dm"]

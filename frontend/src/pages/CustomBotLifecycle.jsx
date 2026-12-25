@@ -4,10 +4,11 @@ import {
   Box, Container, Typography, Button, Card, CardContent,
   Chip, CircularProgress, Alert, Grid, Divider, Stack,
 } from '@mui/material';
-import { SmartToy, Groups, SwapHoriz, FileDownload, WorkspacePremium } from '@mui/icons-material';
+import { SmartToy, Groups, FileDownload, WorkspacePremium } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import { customBots } from '../services/api';
 import TopNav from '../components/TopNav';
+import MoveGroupsCard from '../components/MoveGroupsCard';
 import { lifecycleStatusLine, formatLifecycleDate, DISCOUNT_CODE_FALLBACK } from '../components/CustomBotLifecycleBanner';
 
 function _getUser() {
@@ -22,8 +23,9 @@ const STATUS_LABEL = {
 };
 
 const REASON_LABEL = {
-  trial_expired: 'your Pro trial ended',
-  subscription_expired: 'your Pro plan expired',
+  trial_expired: 'Your Pro trial ended',
+  subscription_expired: 'Your Pro plan expired',
+  moved: 'You moved its groups to the official bot',
 };
 
 export default function CustomBotLifecycle() {
@@ -36,7 +38,6 @@ export default function CustomBotLifecycle() {
   const [reactivating, setReactivating] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
     setLoadError(false);
     try {
       const res = await customBots.getLifecycleStatus(botId);
@@ -55,6 +56,10 @@ export default function CustomBotLifecycle() {
   const pricingUrl = data?.pricing_url || (discountCode ? `/pricing?promo=${discountCode}` : '/pricing');
   const isPro = user.subscription_tier === 'pro' || user.subscription_tier === 'enterprise';
 
+  const moveCard = bot && (
+    <MoveGroupsCard key={bot.status} botId={bot.id} botUsername={bot.bot_username} move={data.move} onMoved={load} />
+  );
+
   const handleReactivate = async () => {
     if (!bot) return;
     // Still mid-grace (not paused yet) — "reactivate" isn't valid yet, the only
@@ -70,7 +75,7 @@ export default function CustomBotLifecycle() {
     setReactivating(true);
     try {
       const res = await customBots.reactivate(bot.id);
-      toast.success(res.data.message || 'Bot reactivated!');
+      toast.success(res.data.message || 'Bot reactivated');
       load();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Could not reactivate bot');
@@ -122,7 +127,7 @@ export default function CustomBotLifecycle() {
 
             {bot.pause_reason ? (
               <>
-                <Alert severity={bot.status === 'paused' ? 'error' : 'warning'} sx={{ mb: 3 }}>
+                <Alert severity={bot.pause_reason === 'moved' ? 'info' : bot.status === 'paused' ? 'error' : 'warning'} sx={{ mb: 3 }}>
                   <Typography variant="body2" fontWeight={600}>{lifecycleStatusLine(bot)}</Typography>
                 </Alert>
 
@@ -139,7 +144,7 @@ export default function CustomBotLifecycle() {
                     : 'Once it pauses, its groups stop receiving moderation, automod, and scheduled messages until you reactivate.'}
                 </Typography>
 
-                <Grid container spacing={2} sx={{ mb: 3 }}>
+                {bot.pause_reason !== 'moved' && <Grid container spacing={2} sx={{ mb: 3 }}>
                   <Grid item xs={6}>
                     <Card variant="outlined">
                       <CardContent sx={{ textAlign: 'center', py: 2 }}>
@@ -156,28 +161,13 @@ export default function CustomBotLifecycle() {
                       </CardContent>
                     </Card>
                   </Grid>
-                </Grid>
+                </Grid>}
 
                 <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: 1.5 }}>
                   Your options
                 </Typography>
 
-                <Card variant="outlined" sx={{ mt: 1, mb: 1.5 }}>
-                  <CardContent sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
-                    <SwapHoriz color="primary" />
-                    <Box sx={{ flex: 1 }}>
-                      <Typography variant="body2" fontWeight={600}>Switch to the official bot (free)</Typography>
-                      <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-                        @telegizer_bot is always free and unlimited. A group admin runs <code>/linkgroup</code>
-                        {' '}inside each Telegram group to get a code, then pastes it on the Link Group screen —
-                        Telegram doesn't allow us to add a bot to your group automatically.
-                      </Typography>
-                      <Button size="small" variant="outlined" startIcon={<Groups />} onClick={() => navigate('/groups')}>
-                        Open group linking
-                      </Button>
-                    </Box>
-                  </CardContent>
-                </Card>
+                <Box sx={{ mt: 1 }}>{moveCard}</Box>
 
                 <Card variant="outlined" sx={{ mb: 1.5 }}>
                   <CardContent sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
@@ -186,7 +176,7 @@ export default function CustomBotLifecycle() {
                       <Typography variant="body2" fontWeight={600}>Export your settings</Typography>
                       <Typography variant="caption" color="text.secondary" display="block" mb={1}>
                         Download a portable JSON backup of each group's automod, AI, and community settings
-                        from Settings → Import &amp; Export on that group's page, before the retention window ends.
+                        from Settings → Import &amp; Export on that group's page.
                       </Typography>
                       <Button size="small" variant="outlined" startIcon={<Groups />} onClick={() => navigate(`/groups?bot_id=${bot.id}`)}>
                         Open bot's groups
@@ -200,12 +190,12 @@ export default function CustomBotLifecycle() {
                     <WorkspacePremium color="warning" />
                     <Box sx={{ flex: 1 }}>
                       <Typography variant="body2" fontWeight={600}>
-                        Reactivate{discountCode ? ` — ${discountCode} (20% off)` : ', 20% off'}
+                        Keep your own bot{discountCode && !isPro ? `: 20% off with ${discountCode}` : ''}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" display="block" mb={1}>
                         {isPro
-                          ? 'Your account is already on Pro/Enterprise — reactivate this bot now.'
-                          : `Upgrade to Pro or Enterprise with code ${discountCode || ''} to bring this bot back online, then come back here to reactivate.`}
+                          ? 'Your account is already on Pro/Enterprise, so you can reactivate this bot now.'
+                          : `Upgrade to Pro or Enterprise${discountCode ? ` with code ${discountCode}` : ''}, then come back here to reactivate.`}
                       </Typography>
                       <Button
                         size="small"
@@ -220,7 +210,7 @@ export default function CustomBotLifecycle() {
                       </Button>
                       {!isPro && (
                         <Typography variant="caption" color="text.disabled" display="block" mt={0.75}>
-                          You'll upgrade first, then this bot resumes — no separate reactivation charge.
+                          There is no separate charge for reactivating.
                         </Typography>
                       )}
                     </Box>
@@ -228,9 +218,10 @@ export default function CustomBotLifecycle() {
                 </Card>
               </>
             ) : (
-              <Alert severity="success" sx={{ mb: 3 }}>
-                This bot is active and not part of any pause/retention lifecycle.
-              </Alert>
+              <>
+                <Alert severity="success" sx={{ mb: 3 }}>This bot is active. Nothing is paused.</Alert>
+                {moveCard}
+              </>
             )}
 
             <Divider sx={{ my: 2 }} />

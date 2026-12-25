@@ -1,0 +1,245 @@
+"""Moving a custom bot's groups to the official bot, and the trial-end reminders going live.
+
+Run from the repo root:  python -m pytest backend/tests/test_official_move.py
+"""
+import os
+from datetime import datetime, timedelta
+
+os.environ.setdefault("SECRET_KEY", "test-secret")
+os.environ.setdefault("JWT_SECRET_KEY", "test-jwt-secret-with-enough-length-1234")
+os.environ.setdefault("ENCRYPTION_KEY", "Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmE=")
+os.environ.setdefault("DATABASE_URL", "sqlite://")
+
+import pytest
+from flask import Flask
+from sqlalchemy.pool import StaticPool
+
+from backend import custom_bot_lifecycle as lc
+from backend import official_move as mv
+from backend.bot_links import reconcile_custom_bots, resolve_connected_groups
+from backend.config import Config
+from backend.models import (AutoResponse, Bot, CustomBot, CustomBotLifecycleStage, Group, KnowledgeDocument, Member,
+                            OfficialMember, OfficialScheduledMessage, ScheduledMessage, TelegramGroup, User, db)
+import backend.assistant.hub_models  # noqa: F401
+
+A, B = "-1001", "-1002"
+
+
+@pytest.fixture()
+def env(monkeypatch):
+    app = Flask(__name__)
+    app.config.update(SQLALCHEMY_DATABASE_URI="sqlite://", TESTING=True, SECRET_KEY="x",
+                      SQLALCHEMY_ENGINE_OPTIONS={"poolclass": StaticPool,
+                                                 "connect_args": {"check_same_thread": False}})
+    db.init_app(app)
+    monkeypatch.setattr(Config, "TELEGRAM_BOT_TOKEN", "999:x")
+    monkeypatch.delenv("CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED", raising=False)
+    mv.MOVED.clear()
+    sent, telegram = [], {}
+    monkeypatch.setattr(lc, "DRY_RUN", False)
+    monkeypatch.setattr(lc, "_send_dm", lambda bot, user, copy: None)
+    monkeypatch.setattr(lc, "_send_email", lambda user, copy: sent.append(copy["email_subject"]))
+    monkeypatch.setattr(lc, "_send_inapp", lambda user, copy, stage: None)
+    monkeypatch.setattr(mv, "_member_status", lambda chat, uid: telegram.get((chat, str(uid))))
+    with app.app_context():
+        db.create_all()
+        u = User(email="o@x.io", full_name="Owner", auth_provider="email", telegram_user_id="42",
+                 subscription_tier="free")
+        db.session.add(u)
+        db.session.flush()
+        twin = Bot(user_id=u.id, bot_username="acme_bot", bot_name="Acme", bot_token="x", is_active=True)
+        cb = CustomBot(owner_user_id=u.id, bot_username="acme_bot", bot_token_encrypted="x", status="active",
+                       pause_reason="trial_expired", grace_started_at=datetime.utcnow() - timedelta(days=30))
+        db.session.add_all([twin, cb])
+        db.session.flush()
+        for chat in (A, B):
+            db.session.add(Group(bot_id=twin.id, telegram_group_id=chat, group_name=f"G{chat}", timezone="Asia/Karachi",
+                                 settings={"welcome": {"enabled": True, "message": "Hi from Acme"}}))
+        db.session.commit()
+        yield {"user": u, "bot": cb, "twin": twin, "sent": sent, "tg": telegram}
+        db.session.remove()
+        db.drop_all()
+
+
+def group(chat):
+    return Group.query.filter_by(telegram_group_id=chat).first()
+
+
+def official(chat):
+    return TelegramGroup.query.filter_by(telegram_group_id=chat).first()
+
+
+def bot_is_admin(env, *chats, owner_admin=True):
+    for c in chats:
+        env["tg"][(c, "999")] = "administrator"
+        if owner_admin:
+            env["tg"][(c, "42")] = "creator"
+
+
+# ── Moving ───────────────────────────────────────────────────────────────────
+
+def test_one_group_moves_with_its_setup_and_the_bot_keeps_running_the_other(env):
+    g = group(A)
+    db.session.add_all([
+        Member(group_id=g.id, telegram_user_id="7", xp=900, level=5, username="sam"),
+        AutoResponse(group_id=g.id, trigger_text="price", response_text="9"),
+        KnowledgeDocument(group_id=g.id, filename="faq.txt", file_type="txt", content_text="x"),
+        ScheduledMessage(group_id=g.id, title="t", message_text="hello", repeat_interval=60,
+                         send_at=datetime.utcnow() - timedelta(minutes=90)),
+        ScheduledMessage(group_id=g.id, title="old", message_text="missed",
+                         send_at=datetime.utcnow() - timedelta(days=2)),
+    ])
+    db.session.commit()
+    bot_is_admin(env, A)
+    out = mv.request_move(env["bot"], env["user"])
+    assert {r["telegram_group_id"]: r["state"] for r in out["groups"]} == {A: "moved", B: "add_bot"}
+    tg = official(A)
+    assert (tg.linked_via_bot_type, tg.linked_bot_id, tg.owner_user_id, tg.bot_status) == \
+        ("official", None, env["user"].id, "active")
+    assert tg.settings["welcome"]["message"] == "Hi from Acme" and tg.timezone == "Asia/Karachi"
+    m = OfficialMember.query.filter_by(telegram_group_id=A).one()
+    assert (m.xp, m.level, m.username) == (900, 5, "sam")
+    assert AutoResponse.query.filter_by(telegram_group_id=A).count() == 1
+    assert KnowledgeDocument.query.filter_by(telegram_group_id=A).count() == 1
+    s = OfficialScheduledMessage.query.filter_by(telegram_group_id=A).one()     # the missed one is not posted late
+    assert s.title == "t" and s.send_at > datetime.utcnow()
+    assert (env["twin"].id, A) in mv.MOVED and (env["twin"].id, B) not in mv.MOVED
+    assert env["bot"].status == "active"
+    assert [x["telegram_group_id"] for x in resolve_connected_groups(env["bot"])] == [B]
+
+
+def test_the_startup_repair_does_not_undo_a_move(env):
+    bot_is_admin(env, A)
+    mv.request_move(env["bot"], env["user"])
+    reconcile_custom_bots(db)
+    assert official(A).linked_via_bot_type == "official"
+
+
+def test_the_bot_pauses_when_its_last_group_has_moved(env):
+    bot_is_admin(env, A, B)
+    assert mv.request_move(env["bot"], env["user"])["all_moved"]
+    assert env["bot"].status == "paused" and env["twin"].is_active is False
+
+
+def test_having_a_bot_in_a_group_does_not_give_you_the_group(env):
+    bot_is_admin(env, A, owner_admin=False)
+    # What the startup repair writes for any group a custom bot was ever in.
+    db.session.add(TelegramGroup(telegram_group_id=A, title="g", owner_user_id=env["user"].id,
+                                 linked_via_bot_type="custom", linked_bot_id=env["bot"].id, settings={}))
+    db.session.commit()
+    assert mv.request_move(env["bot"], env["user"])["groups"][0]["state"] == "needs_telegram"
+    env["tg"][(A, "42")] = "member"
+    assert mv.request_move(env["bot"], env["user"])["groups"][0]["state"] == "needs_telegram"
+    assert group(A).moved_to_official_at is None
+
+
+def test_a_group_of_another_account_is_left_alone(env):
+    other = User(email="z@x.io", full_name="Z", auth_provider="email")
+    db.session.add(other)
+    db.session.flush()
+    db.session.add(TelegramGroup(telegram_group_id=A, title="g", owner_user_id=other.id, settings={}))
+    db.session.commit()
+    bot_is_admin(env, A)
+    assert mv.request_move(env["bot"], env["user"])["groups"][0]["state"] == "other_account"
+    assert official(A).owner_user_id == other.id
+
+
+def test_adding_the_official_bot_moves_only_groups_the_owner_asked_for(env):
+    db.session.add(TelegramGroup(telegram_group_id=A, title="g", owner_user_id=env["user"].id, settings={}))
+    db.session.commit()
+    assert mv.finish_group(A, env["user"].id) is False
+    group(A).move_requested_at = datetime.utcnow()
+    db.session.commit()
+    assert mv.finish_group(A, env["user"].id + 1) is False
+    assert mv.finish_group(A, env["user"].id) is True
+    assert mv.finish_group(A, env["user"].id) is False
+
+
+def test_kill_switch(env, monkeypatch):
+    monkeypatch.setenv("CUSTOM_BOT_MOVE_ENABLED", "0")
+    group(A).move_requested_at = datetime.utcnow()
+    assert mv.overview(env["bot"])["enabled"] is False and mv.finish_group(A, env["user"].id) is False
+
+
+def test_reactivating_takes_the_groups_back_with_new_xp(env, monkeypatch):
+    db.session.add_all([Member(group_id=group(A).id, telegram_user_id="7", xp=100, level=2),
+                        ScheduledMessage(group_id=group(A).id, title="t", message_text="hello",
+                                         send_at=datetime.utcnow() + timedelta(days=1))])
+    db.session.commit()
+    bot_is_admin(env, A, B)
+    mv.request_move(env["bot"], env["user"])
+    OfficialMember.query.filter_by(telegram_group_id=A).one().xp = 250
+    db.session.commit()
+    from backend.bot_manager import bot_manager
+    monkeypatch.setattr(bot_manager, "start_bot", lambda *a: True)
+    monkeypatch.setattr(Bot, "get_token", lambda self: "t")
+    assert lc.reactivate_custom_bot(env["bot"], None)
+    assert Member.query.filter_by(group_id=group(A).id).one().xp == 250
+    assert (official(A).linked_via_bot_type, official(A).linked_bot_id) == ("custom", env["bot"].id)
+    assert OfficialScheduledMessage.query.filter_by(is_sent=False).count() == 0
+    assert not mv.MOVED and env["bot"].pause_reason is None
+
+
+# ── Reminders ────────────────────────────────────────────────────────────────
+
+def spend_stages(bot, *stages):
+    for s in stages:
+        db.session.add(CustomBotLifecycleStage(bot_id=bot.id, stage=s))
+    db.session.commit()
+
+
+def tick(days=0):
+    lc._run_grace_and_retention(datetime.utcnow() + timedelta(days=days))
+
+
+def test_a_lapse_seen_only_by_the_dry_run_starts_over_with_a_message(env):
+    spend_stages(env["bot"], "day_0", "day_1", "day_3")
+    tick()
+    assert env["sent"] == ["@acme_bot pauses in 3 days"] and env["bot"].status == "active"
+    tick(0.5)
+    assert len(env["sent"]) == 1
+    tick(1.1)
+    assert env["sent"][-1] == "@acme_bot pauses in 2 days" and env["bot"].status == "active"
+    tick(3.1)
+    assert env["sent"][-1] == "@acme_bot is paused" and env["bot"].status == "paused"
+    tick(40)
+    assert len(env["sent"]) == 3 and db.session.get(CustomBot, env["bot"].id)
+
+
+def test_a_missed_reminder_is_not_followed_by_the_pause_on_the_same_day(env):
+    tick()
+    tick(10)
+    assert env["bot"].status == "active" and env["sent"][-1] == "@acme_bot pauses in 2 days"
+
+
+def test_an_owner_who_renewed_is_never_paused(env):
+    tick()
+    env["user"].subscription_tier = "pro"
+    db.session.commit()
+    tick(10)
+    assert env["bot"].status == "active" and env["bot"].pause_reason is None and len(env["sent"]) == 1
+    assert CustomBotLifecycleStage.query.count() == 0
+
+
+def test_a_dry_run_uses_nothing_up(env, monkeypatch):
+    monkeypatch.setattr(lc, "DRY_RUN", True)
+    tick()
+    lc.start_grace_period(env["bot"], "trial_expired")
+    assert CustomBotLifecycleStage.query.count() == 0 and env["sent"] == [] and env["bot"].status == "active"
+
+
+def test_a_new_lapse_sends_the_first_message_once(env):
+    env["bot"].pause_reason = env["bot"].grace_started_at = None
+    db.session.commit()
+    lc.start_grace_period(env["bot"], "trial_expired")
+    tick()
+    assert env["sent"] == ["@acme_bot pauses in 3 days"]
+
+
+def test_messages_do_not_promise_what_we_do_not_do(env):
+    for reason, stages in lc.STAGES.items():
+        for stage in ["pre_2d", "pre_1d", "day_0"] + [s[0] for s in stages if s[0] not in lc.RETENTION_STAGES]:
+            c = lc._copy_for(reason, stage, env["bot"], 2, 50)
+            for wrong in ("renews", "card", "lose the leaderboard", "—"):
+                assert wrong not in c["dm"], (reason, stage, wrong)
+            assert "/lifecycle" in c["lifecycle_url"] and "@telegizer_bot" in c["dm"]

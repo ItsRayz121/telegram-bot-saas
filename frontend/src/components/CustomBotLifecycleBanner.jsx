@@ -28,6 +28,7 @@ export function addDaysIso(iso, days) {
 export function lifecycleStatusLine(bot) {
   const reason = bot.pause_reason;
   if (!reason) return '';
+  if (reason === 'moved') return 'Paused. Its groups run on the official bot now.';
   if (bot.status === 'paused') {
     const deadline = formatLifecycleDate(bot.retention_deadline_at);
     return deadline
@@ -37,8 +38,8 @@ export function lifecycleStatusLine(bot) {
   const planLabel = reason === 'trial_expired' ? 'Your Pro trial' : 'Your Pro plan';
   const pauseDate = formatLifecycleDate(addDaysIso(bot.grace_started_at, GRACE_DAYS[reason] || 3));
   return pauseDate
-    ? `${planLabel} ended — this bot pauses on ${pauseDate}.`
-    : `${planLabel} ended — this bot will pause soon.`;
+    ? `${planLabel} ended. This bot pauses on ${pauseDate}.`
+    : `${planLabel} ended. This bot will pause soon.`;
 }
 
 /**
@@ -83,7 +84,7 @@ export default function CustomBotLifecycleBanner({ bot, userTier, onReactivated 
     setReactivating(true);
     try {
       await customBots.reactivate(bot.id);
-      toast.success('Bot reactivated!');
+      toast.success('Bot reactivated');
       if (onReactivated) onReactivated();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Could not reactivate bot');
@@ -93,7 +94,7 @@ export default function CustomBotLifecycleBanner({ bot, userTier, onReactivated 
   };
 
   return (
-    <Alert severity={bot.status === 'paused' ? 'error' : 'warning'} sx={{ mb: 1.5 }} icon={false}>
+    <Alert severity={bot.pause_reason === 'moved' ? 'info' : bot.status === 'paused' ? 'error' : 'warning'} sx={{ mb: 1.5 }} icon={false}>
       <Typography variant="body2" fontWeight={600} sx={{ mb: info ? 0.25 : 1 }}>
         {lifecycleStatusLine(bot)}
       </Typography>
@@ -103,8 +104,8 @@ export default function CustomBotLifecycleBanner({ bot, userTier, onReactivated 
         </Typography>
       )}
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-        <Button size="small" variant="outlined" onClick={() => navigate('/groups')}>
-          Switch to official bot (free)
+        <Button size="small" variant="outlined" onClick={() => navigate(`/dashboard/bots/${bot.id}/lifecycle`)}>
+          {bot.pause_reason === 'moved' ? 'See its groups' : 'Move to official bot (free)'}
         </Button>
         <Button size="small" variant="outlined" onClick={() => navigate(`/groups?bot_id=${bot.id}`)}>
           Export settings
@@ -118,7 +119,7 @@ export default function CustomBotLifecycleBanner({ bot, userTier, onReactivated 
         >
           {reactivating
             ? <CircularProgress size={16} sx={{ color: 'inherit' }} />
-            : `Reactivate${discountCode ? ` — ${discountCode}` : ', 20% off'}`}
+            : discountCode ? `Reactivate, 20% off with ${discountCode}` : 'Reactivate'}
         </Button>
       </Stack>
     </Alert>

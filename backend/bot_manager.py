@@ -3492,6 +3492,23 @@ class BotInstance:
         del _token
 
         app = self.application
+
+        # Groups handed over to the official bot: stay silent there, whatever arrives.
+        from telegram.ext import ApplicationHandlerStop as _Stop, TypeHandler as _TypeHandler
+        from . import official_move as _move
+        try:
+            with self.app_context.app_context():
+                _move.load_moved(self.bot_id)
+        except Exception:
+            logger.warning("Bot %s: moved groups not loaded", self.bot_id, exc_info=True)
+
+        async def _skip_moved(update, context, _bot_id=self.bot_id):
+            chat = getattr(update, "effective_chat", None)
+            if chat and (_bot_id, str(chat.id)) in _move.MOVED:
+                raise _Stop
+
+        app.add_handler(_TypeHandler(Update, _skip_moved), group=-100)
+
         try:  # recover this bot's pending command-cleanup deletions (restart/crash safety)
             from . import command_cleanup
             command_cleanup.start_sweeper(app.bot, self.app_context, custom_bot_id=self.bot_id)

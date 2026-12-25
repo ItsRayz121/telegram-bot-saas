@@ -2589,7 +2589,23 @@ async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     group_id, added_by, exc, exc_info=True,
                 )
 
-        if auto_linked:
+        # The owner asked to move this group from their own bot: bring its setup along.
+        # In a thread: it copies rows and may wait for the old bot to stop.
+        moved = False
+        if auto_linked and new_status == "administrator":
+            def _finish_move():
+                with flask_app.app_context():
+                    from .official_move import finish_group
+                    owner = _user_by_tg_id(added_by)
+                    return bool(owner) and finish_group(group_id, owner.id)
+            moved = await asyncio.to_thread(_finish_move)
+
+        if moved:
+            try:
+                await chat.send_message("✅ This group is now run by Telegizer. Its settings and XP came along.")
+            except Exception as exc:
+                _log.debug("Move message failed: %s", exc)
+        elif auto_linked:
             try:
                 await chat.send_message(
                     f"✅ *Group linked!*\n\n"

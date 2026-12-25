@@ -53,7 +53,7 @@ def resolve_connected_groups(custom_bot) -> list[dict]:
     if uname:
         legacy_bots = Bot.query.filter_by(bot_username=uname).all()
         for lb in legacy_bots:
-            for grp in Group.query.filter_by(bot_id=lb.id).all():
+            for grp in Group.query.filter_by(bot_id=lb.id, moved_to_official_at=None).all():
                 tgid = str(grp.telegram_group_id)
                 if tgid in by_tgid:
                     continue
@@ -87,7 +87,8 @@ def custom_bot_labels_for_tgids(tgids) -> dict:
     try:
         from .models import Group, Bot, CustomBot
 
-        grp_rows = Group.query.filter(Group.telegram_group_id.in_(want)).all()
+        grp_rows = Group.query.filter(Group.telegram_group_id.in_(want),
+                                      Group.moved_to_official_at.is_(None)).all()
         if not grp_rows:
             return {}
         bot_ids = {g.bot_id for g in grp_rows if g.bot_id}
@@ -201,8 +202,8 @@ def reconcile_custom_bots(db) -> dict:
         bots_by_id = {b.id: b for b in Bot.query.all()}
         for g in Group.query.all():
             b = bots_by_id.get(g.bot_id)
-            if not b or not b.bot_username:
-                continue
+            if not b or not b.bot_username or g.moved_to_official_at:
+                continue                     # handed to the official bot: leave its row alone
             cb = existing.get((b.user_id, b.bot_username.lstrip("@").lower()))
             if not cb:
                 continue

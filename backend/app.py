@@ -733,6 +733,7 @@ def create_app():
             _run_official_bot_migrations,
             _run_telegram_connect_migrations,
             _run_stability_migrations,
+            _run_official_move_migration,
             _fix_custom_bot_group_types,
             _run_phase3_migrations,
             _run_phase4_migrations,
@@ -1885,6 +1886,17 @@ def _backfill_group_defaults():
         _mig_log.debug("backfill_group_defaults skipped: %s", exc)
 
 
+def _run_official_move_migration():
+    """groups.move_requested_at / moved_to_official_at (official_move.py)."""
+    for col in ("move_requested_at", "moved_to_official_at"):
+        try:
+            with db.engine.connect() as conn:
+                conn.execute(text(f"ALTER TABLE groups ADD COLUMN IF NOT EXISTS {col} TIMESTAMP"))
+                conn.commit()
+        except Exception as exc:
+            logging.getLogger("migrations").warning("official_move migration failed: %s", exc)
+
+
 def _fix_custom_bot_group_types():
     """One-time data fix: correct telegram_groups rows that were stored as
     linked_via_bot_type='official' but actually belong to a user's custom bot.
@@ -1908,6 +1920,7 @@ def _fix_custom_bot_group_types():
                                     AND g.telegram_group_id = tg.telegram_group_id
                 WHERE tg.linked_via_bot_type = 'official'
                   AND tg.linked_bot_id       IS NULL
+                  AND g.moved_to_official_at IS NULL
             """))
             conn.commit()
     except Exception:
@@ -3840,9 +3853,12 @@ def _running_custom_bot(group_id):
 def _due_scheduled_items(model, when, now):
     """Unsent rows whose time has come, minus those that gave up or are waiting to retry."""
     from . import retry_policy as rp
+    from .models import Group
     q = model.query.filter(when <= now, when != None, model.is_sent == False)  # noqa: E711,E712
     if rp.enabled():
         q = q.filter(model.send_attempts < rp.max_attempts())
+    # A group handed to the official bot has its own copy of the schedule there.
+    q = q.filter(~model.group.has(Group.moved_to_official_at.isnot(None)))
     return [i for i in q.all() if rp.due(i.send_attempts or 0, i.last_attempt_at, now)]
 
 

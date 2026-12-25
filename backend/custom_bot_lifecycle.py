@@ -11,7 +11,11 @@ This module runs the daily stage machine (see STAGES below) that:
      copy and timeline) and sends the full three-option message: move to the
      official bot for free, export settings, or reactivate at a discount.
   3. Sends grace-period reminders, then pauses the bot's poller.
-  4. Sends a retention reminder, then permanently deletes the bot.
+  4. Only with CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED=1: sends a retention reminder, then
+     permanently deletes the bot. Off by default.
+
+An owner who renews during the grace period is dropped from the lifecycle. Moving the groups to
+the official bot is official_move.py.
 
 Every stage fires at most once per bot, via an exactly-once claim
 (custom_bot_lifecycle_stages, same INSERT ... ON CONFLICT idiom as
@@ -32,7 +36,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import text
 
-from .models import db, CustomBot, User, Bot
+from .models import db, CustomBot, CustomBotLifecycleStage, User, Bot
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +61,9 @@ def delete_enabled() -> bool:
     Set CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED=1 to bring back the retention
     reminder and the automatic delete (read live, so no restart is needed)."""
     return _env_flag("CUSTOM_BOT_LIFECYCLE_DELETE_ENABLED", False)
+
+# Claimed once per lapse when the lifecycle is live (see _restart_from_day_0).
+LIVE_MARK = "live"
 
 # reason -> ordered (stage, days, phase, action).
 # phase 'grace'  measures from grace_started_at while status == 'active'.
@@ -89,7 +96,12 @@ _CLAIM_SQL = text(
 def claim_stage(bot_id: int, stage: str) -> bool:
     """True if this call wins the claim on *stage* for *bot_id* -- i.e. it has not
     fired before. Fails CLOSED: a DB error skips the tick rather than risk a
-    duplicate DM, email, pause, or delete."""
+    duplicate DM, email, pause, or delete.
+
+    A dry run never claims: it only reports whether the stage is still open. It used to claim,
+    so by the time the lifecycle went live the owners' stages were spent without a message."""
+    if DRY_RUN:
+        return CustomBotLifecycleStage.query.filter_by(bot_id=bot_id, stage=stage).first() is None
     try:
         with db.engine.connect() as conn:
             won = conn.execute(_CLAIM_SQL, {"bot_id": bot_id, "stage": stage, "now": datetime.utcnow()}).fetchone()
@@ -120,10 +132,40 @@ def start_grace_period(bot: CustomBot, reason: str) -> None:
     # pause_reason but then failed before claiming/sending day_0 (transient DB
     # error), this retries the claim on every subsequent call until it wins,
     # instead of silently never notifying the owner.
+    if DRY_RUN:
+        logger.info("[custom_bot_lifecycle][DRY_RUN] lapse noted bot=%s reason=%s", bot.id, bot.pause_reason)
+        return
+    claim_stage(bot.id, LIVE_MARK)
     if claim_stage(bot.id, "day_0"):
         user = User.query.get(bot.owner_user_id)
         if user:
             _safe_fire_stage(bot, user, bot.pause_reason, "day_0", "remind")
+
+
+def _clear_lapse(bot: CustomBot) -> None:
+    """Back to normal, and ready to go through every stage again after a future lapse."""
+    bot.pause_reason = None
+    bot.grace_started_at = None
+    bot.paused_at = None
+    bot.retention_deadline_at = None
+    CustomBotLifecycleStage.query.filter_by(bot_id=bot.id).delete()
+    db.session.commit()
+
+
+def _owner_may_run_bots(user: User) -> bool:
+    from .custom_bot_access import custom_bot_allowance
+    return custom_bot_allowance(user)[0] > 0
+
+
+def _restart_from_day_0(bot: CustomBot, user: User) -> None:
+    """This lapse was only ever seen by a dry run, so its owner was told nothing: start the
+    grace period today, with the first message, instead of pausing without a warning."""
+    CustomBotLifecycleStage.query.filter(CustomBotLifecycleStage.bot_id == bot.id,
+                                         CustomBotLifecycleStage.stage != LIVE_MARK).delete()
+    bot.grace_started_at = datetime.utcnow()
+    db.session.commit()
+    if claim_stage(bot.id, "day_0"):
+        _safe_fire_stage(bot, user, bot.pause_reason, "day_0", "remind")
 
 
 def run_lifecycle_tick(app) -> None:
@@ -177,8 +219,20 @@ def _run_grace_and_retention(now: datetime) -> None:
     for bot in bots:
         reason = bot.pause_reason
         user = User.query.get(bot.owner_user_id)
-        if not user:
+        if not user or reason not in STAGES:
             continue
+        if bot.status == "active":
+            if _owner_may_run_bots(user):
+                # They renewed during the grace period. A paused bot is resumed by the owner's
+                # Reactivate button; one that is still running must simply not be paused.
+                if DRY_RUN:
+                    logger.info("[custom_bot_lifecycle][DRY_RUN] owner renewed, would clear bot=%s", bot.id)
+                else:
+                    _clear_lapse(bot)
+                continue
+            if not DRY_RUN and claim_stage(bot.id, LIVE_MARK):
+                _restart_from_day_0(bot, user)
+                continue
         for stage, days, phase, action in STAGES.get(reason, []):
             if stage in RETENTION_STAGES and not delete_enabled():
                 continue          # paused only: no deletion warning, no delete
@@ -195,6 +249,7 @@ def _run_grace_and_retention(now: datetime) -> None:
             if not claim_stage(bot.id, stage):
                 continue
             _safe_fire_stage(bot, user, reason, stage, action)
+            break                 # one step a day, so a reminder is never followed by the pause at once
         db.session.commit()
 
 
@@ -253,17 +308,13 @@ def reactivate_custom_bot(bot: CustomBot, app) -> bool:
         return False
 
     bot.status = "active"
-    bot.pause_reason = None
-    bot.grace_started_at = None
-    bot.paused_at = None
-    bot.retention_deadline_at = None
-    # Clear this cycle's claim rows so a FUTURE lapse can fire day_0/day_1/...
-    # again — otherwise every stage's (bot_id, stage) claim from this cycle is
-    # still sitting there and claim_stage() will refuse to fire any of them a
-    # second time, silently disabling the whole lifecycle for this bot forever.
-    from .models import CustomBotLifecycleStage
-    CustomBotLifecycleStage.query.filter_by(bot_id=bot.id).delete()
-    db.session.commit()
+    _clear_lapse(bot)
+    try:
+        from .official_move import move_back
+        move_back(bot)
+    except Exception:
+        db.session.rollback()
+        logger.error("[custom_bot_lifecycle] groups not moved back bot=%s", bot.id, exc_info=True)
     return True
 
 
@@ -355,7 +406,7 @@ def _fire_stage(bot: CustomBot, user: User, reason: str, stage: str, action: str
             # No DM on the final deletion stage by design: the message says
             # "email/dashboard only" and we don't want the owner's last contact
             # with their own bot to be a DM that arrives seconds before it's gone.
-            _send_dm(bot, user, copy["dm"])
+            _send_dm(bot, user, copy)
         _send_email(user, copy)
         _send_inapp(user, copy, stage)
 
@@ -385,7 +436,7 @@ def _fire_stage(bot: CustomBot, user: User, reason: str, stage: str, action: str
                 )
 
 
-def _send_dm(bot: CustomBot, user: User, text_: str) -> None:
+def _send_dm(bot: CustomBot, user: User, copy: dict) -> None:
     tg_id = getattr(user, "telegram_user_id", None)
     if not tg_id:
         return
@@ -398,7 +449,12 @@ def _send_dm(bot: CustomBot, user: User, text_: str) -> None:
     async def _send():
         import telegram
         b = telegram.Bot(token=token)
-        await b.send_message(chat_id=int(tg_id), text=text_, disable_web_page_preview=True)
+        buttons = telegram.InlineKeyboardMarkup([
+            [telegram.InlineKeyboardButton("Move my groups (free)", url=copy["lifecycle_url"])],
+            [telegram.InlineKeyboardButton("Keep my bot with Pro", url=copy["pricing_url"])],
+        ])
+        await b.send_message(chat_id=int(tg_id), text=copy["dm"], reply_markup=buttons,
+                             disable_web_page_preview=True)
 
     loop = asyncio.new_event_loop()
     try:
@@ -436,176 +492,87 @@ def _send_inapp(user: User, copy: dict, stage: str) -> None:
 
 
 def _copy_for(reason: str, stage: str, bot: CustomBot, group_count: int, member_count: int) -> dict:
+    """Texts for one stage. Only promise what happens: nothing is deleted, plans do not renew by
+    themselves, and XP and settings stay whether or not the owner comes back."""
     fe = _frontend_url()
     username = bot.bot_username
-    code = DISCOUNT_CODE[reason]
+    code = DISCOUNT_CODE.get(reason, "COMEBACK20")
     lifecycle_url = f"{fe}/dashboard/bots/{bot.id}/lifecycle"
-    groups_txt = f"{group_count} group{'s' if group_count != 1 else ''}"
-    members_txt = f"{member_count} member{'s' if member_count != 1 else ''}"
+    pricing_url = f"{fe}/pricing?promo={code}"
+    groups = f"{group_count} group{'s' if group_count != 1 else ''}"
     is_trial = reason == "trial_expired"
-    plan_word = "free trial" if is_trial else "Pro plan"
-    is_final = stage in ("day_10", "day_22")
+    plan = "Pro trial" if is_trial else "Pro plan"
+    grace = 3 if is_trial else 7
+    official = "@telegizer_bot"
+    choices = (f"You can move your groups to {official} for free, with their settings and XP, "
+               f"or keep your own bot with Pro (code {code} takes 20% off).")
 
-    def pkg(dm, subject, title, message, email_title=None, email_extra=None):
-        email_html = f"<p>{dm}</p>"
-        if email_extra:
-            email_html += email_extra
-        if not is_final:
-            email_html += f'<a href="{lifecycle_url}" class="btn">See my options</a>'
+    def pkg(dm, subject, title, message):
+        html = "".join(f"<p>{part}</p>" for part in dm.split("\n\n"))
+        html += (f'<a href="{lifecycle_url}" class="btn">Move my groups or keep my bot</a>')
         return {
-            "dm": dm,
-            "email_subject": subject,
-            "email_title": email_title or title,
-            "email_body_html": email_html,
-            "email_body_text": dm,
-            "inapp_title": title,
-            "inapp_message": message,
-            "lifecycle_url": lifecycle_url,
+            "dm": dm, "email_subject": subject, "email_title": title, "email_body_html": html,
+            "email_body_text": f"{dm}\n\n{lifecycle_url}", "inapp_title": title, "inapp_message": message,
+            "lifecycle_url": lifecycle_url, "pricing_url": pricing_url,
         }
 
-    if stage == "pre_2d":
-        if is_trial:
-            return pkg(
-                f"Your free trial on @{username} ends in 2 days. You've had Pro running "
-                f"across {groups_txt} this whole time, mod rules, welcome flow, the AI "
-                f"knowledge base. Once the trial's over the bot keeps working, but those "
-                f"turn off. If you want to keep it as is, upgrading now gets you 20% off "
-                f"your first month with {code}. Or switch to the official Telegizer bot "
-                f"for free, or just export your settings before the trial ends.",
-                f"Your trial on @{username} ends in 2 days",
-                "Trial ending in 2 days",
-                f"@{username}'s free trial ends in 2 days across {groups_txt}.",
-            )
+    if stage in ("pre_2d", "pre_1d"):
+        when = "in 2 days" if stage == "pre_2d" else "tomorrow"
         return pkg(
-            f"Your Pro plan on @{username} renews in 2 days. If your card's up to date, "
-            f"nothing changes, {groups_txt} keep running exactly as they are. If you're "
-            f"planning to cancel instead, you can export your settings now or move "
-            f"everything to the official Telegizer bot for free before anything's at risk.",
-            f"@{username}'s Pro plan renews in 2 days",
-            "Pro plan renews in 2 days",
-            f"@{username}'s Pro plan renews in 2 days across {groups_txt}.",
-        )
-
-    if stage == "pre_1d":
-        if is_trial:
-            return pkg(
-                f"Trial ends tomorrow. Same three ways to handle it: upgrade with {code}, "
-                f"move to the official bot for free, or grab your settings first. After "
-                f"tomorrow the mod rules and AI knowledge base go quiet in {groups_txt}.",
-                f"Your trial on @{username} ends tomorrow",
-                "Trial ends tomorrow",
-                f"@{username}'s trial ends tomorrow.",
-            )
-        return pkg(
-            f"Last day before renewal. If your payment method's fine you don't need to do "
-            f"anything. If you already know you're not renewing, now's the moment to "
-            f"export or move to the free bot instead of losing setup time later.",
-            f"@{username}'s Pro plan renews tomorrow",
-            "Pro plan renews tomorrow",
-            f"@{username}'s Pro plan renews tomorrow.",
+            f"Your {plan} ends {when}. @{username} keeps working for {grace} more days after that, "
+            f"then it pauses in {groups}.\n\n{choices}",
+            f"Your {plan} ends {when}",
+            f"{plan} ends {when}",
+            f"@{username} pauses {grace} days after your {plan} ends.",
         )
 
     if stage == "day_0":
         return pkg(
-            f"Your {plan_word} on @{username} just ended, so I'm on borrowed time now. "
-            f"{'Three' if is_trial else 'Seven'} days from today I go quiet in all "
-            f"{groups_txt}. Your mod rules, your welcome flow, {members_txt} worth of "
-            f"leaderboard history, none of it gets touched right now, but it's sitting "
-            f"there unprotected once the window's up. You've got three ways to handle "
-            f"this. Move everything to the official Telegizer bot and keep running for "
-            f"free. Grab a backup of your settings if that's all you need. Or come back "
-            f"for 20% off, code {code}.",
-            f"@{username} goes quiet soon unless you act",
-            f"Your {plan_word} on @{username} just ended",
-            f"@{username}'s {plan_word} ended. Grace period started for {groups_txt}.",
+            f"Your {plan} has ended. @{username} keeps working for {grace} more days, then it "
+            f"pauses in {groups}. Your settings and member XP are kept.\n\n{choices}",
+            f"@{username} pauses in {grace} days",
+            f"Your {plan} has ended",
+            f"@{username} pauses in {grace} days. Move its groups for free or renew Pro.",
         )
 
-    if stage == "day_1":  # trial mid-grace reminder
+    left = {("trial_expired", "day_1"): 2, ("subscription_expired", "day_3"): 4,
+            ("subscription_expired", "day_6"): 1}.get((reason, stage))
+    if left:
+        when = "tomorrow" if left == 1 else f"in {left} days"
         return pkg(
-            f"Two days left. {groups_txt} still running on the trial setup, {members_txt} "
-            f"still climbing the leaderboard. Still time to move things over, or come back "
-            f"cheaper with {code}.",
-            f"@{username} pauses in 2 days",
-            "2 days left before pausing",
-            f"@{username} pauses in 2 days.",
+            f"@{username} pauses {when}. After that it stops moderating {groups} until you "
+            f"renew or move them.\n\n{choices}",
+            f"@{username} pauses {when}",
+            f"@{username} pauses {when}",
+            f"@{username} pauses {when}. Move its groups for free or renew Pro.",
         )
 
-    if stage == "day_3" and reason == "subscription_expired":
+    if (reason, stage) in (("trial_expired", "day_3"), ("subscription_expired", "day_7")):
+        kept = ("Nothing is deleted, and it stays connected to your groups." if not delete_enabled()
+                else f"Your setup is kept for {RETENTION_DAYS[reason]} more days, then it is deleted.")
         return pkg(
-            f"Four days left. {groups_txt} still running on the old plan, {members_txt} "
-            f"still climbing that leaderboard. Still time to move things over, or come "
-            f"back cheaper with {code}.",
-            f"@{username} pauses in 4 days",
-            "4 days left before pausing",
-            f"@{username} pauses in 4 days.",
+            f"@{username} is paused, so {groups} are not being moderated by it now. {kept}\n\n{choices}",
+            f"@{username} is paused",
+            f"@{username} is paused",
+            f"@{username} is paused. Move its groups for free, or renew Pro to switch it back on.",
         )
 
-    if stage in ("day_3", "day_7") and (stage == "day_7" or is_trial) and not delete_enabled():
-        # Pause without a deletion deadline: the bot stays connected.
-        return pkg(
-            f"I've gone quiet now, that's what the {plan_word} ending was building to. "
-            f"Nothing's deleted and I stay connected to {groups_txt}. Whenever you come "
-            f"back, everything picks up exactly where it left off, mod rules, XP, all of it.",
-            f"@{username} has paused",
-            f"@{username} paused",
-            f"@{username} paused. It stays connected to {groups_txt} until you restore it.",
-        )
-
-    if stage == "day_3" and reason == "trial_expired":  # pause action, trial
-        return pkg(
-            f"I've gone quiet now, that's what the trial ending was building to. Nothing's "
-            f"deleted. You've got 7 days to come back, and everything picks up exactly "
-            f"where it left off, mod rules, XP, all of it. After those 7 days I can't get "
-            f"any of it back for you.",
-            f"@{username} has paused",
-            f"@{username} paused, 7 days to restore",
-            f"@{username} paused. 7-day window to restore {groups_txt}.",
-        )
-
-    if stage == "day_6":
-        return pkg(
-            f"Tomorrow's the day. After this I stop responding in every group you've added "
-            f"me to, and {members_txt} lose the leaderboard they've been climbing. The 20% "
-            f"off code dies with the grace period too, so this is the last call on both.",
-            f"@{username} pauses tomorrow",
-            "Pausing tomorrow",
-            f"@{username} pauses tomorrow.",
-        )
-
-    if stage == "day_7":  # pause action, paid
-        return pkg(
-            f"I've gone quiet now, that's what today was building to. Nothing's deleted. "
-            f"You've got 15 days to come back, and everything picks up exactly where it "
-            f"left off, mod rules, XP, all of it. After those 15 days I can't get any of "
-            f"it back for you.",
-            f"@{username} has paused",
-            f"@{username} paused, 15 days to restore",
-            f"@{username} paused. 15-day window to restore {groups_txt}.",
-        )
-
-    if stage in ("day_8", "day_17"):  # retention reminder
+    if stage in ("day_8", "day_17"):
         days_left = 2 if stage == "day_8" else 5
         return pkg(
-            f"{days_left} days left before your settings get wiped for good, {groups_txt} "
-            f"and everything attached to them. If any of that still matters, now's the time.",
-            f"@{username}'s data is deleted in {days_left} days",
-            f"{days_left} days left to restore @{username}",
-            f"@{username}'s data is deleted in {days_left} days.",
+            f"@{username} and its settings for {groups} are deleted in {days_left} days.\n\n{choices}",
+            f"@{username} is deleted in {days_left} days",
+            f"{days_left} days left to keep @{username}",
+            f"@{username} is deleted in {days_left} days.",
         )
 
-    if stage in ("day_10", "day_22"):  # delete action — fires just before deletion
+    if stage in ("day_10", "day_22"):
         return pkg(
-            f"@{username}'s data is being deleted now, the way this said it would be back "
-            f"on day one. Rebuilding later means starting from zero.",
-            f"@{username}'s data has been deleted",
-            f"@{username} deleted",
-            f"@{username}'s data has been permanently deleted.",
+            f"@{username} and its settings have been deleted. Your account is still open, and "
+            f"{official} is free to use in your groups.",
+            f"@{username} was deleted", f"@{username} deleted",
+            f"@{username} and its settings were deleted.",
         )
 
-    # Fallback (should not happen — every stage above is enumerated in STAGES).
-    return pkg(
-        f"@{username}: an update on your bot's plan.",
-        f"Update on @{username}",
-        "Bot plan update",
-        f"An update on @{username}.",
-    )
+    return pkg(f"There is an update on @{username}.", f"Update on @{username}", "Bot plan update",
+               f"There is an update on @{username}.")

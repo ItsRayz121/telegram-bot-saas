@@ -1159,6 +1159,7 @@ export const customBots = {
   ping: (id) => api.post(`/api/custom-bots/${id}/ping`),
   getLifecycleStatus: (id) => api.get(`/api/custom-bots/${id}/lifecycle-status`),
   reactivate: (id) => api.post(`/api/custom-bots/${id}/reactivate`),
+  moveToOfficial: (id) => api.post(`/api/custom-bots/${id}/move-to-official`),
 };
 
 export const telegramAccount = {

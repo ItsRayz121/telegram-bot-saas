@@ -29,7 +29,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `RETENTION_ENABLED` | `0` | **Stops all data deletion instantly.** Nothing is pruned or archived. |
 | `RETENTION_DRY_RUN` | `1` | Sweep still runs and reports, but **deletes nothing**. This is the default. |
 | `CUSTOM_BOT_LIFECYCLE_ENABLED` | `0` | (Telegizer web service and, separately, the Guildizer **Discord Bot (worker)**.) Stops the custom-bot pause/retain/delete lifecycle instantly. Nothing gets warned, paused, or deleted. |
-| `CUSTOM_BOT_LIFECYCLE_DRY_RUN` | `1` | Lifecycle tick still runs and logs what it would do, but **sends nothing and pauses/deletes nothing**. This is the default. |
+| `CUSTOM_BOT_LIFECYCLE_DRY_RUN` | `1` | Lifecycle tick still runs and logs what it would do, but **sends nothing and pauses/deletes nothing**. This is the default, but it is **set to `0` (live) on the Telegizer web service since 2026-12-25**; put it back to `1` to stop reminders and pauses. |
+| `CUSTOM_BOT_MOVE_ENABLED` | `0` | **Telegizer.** Hides "Move to @telegizer_bot" and stops new moves. Groups already moved stay with the official bot. |
 | `CUSTOM_BOT_TRIAL_GATE_ENABLED` | `0` | Restores the old rule: anyone on Pro (including the free 14-day signup trial) can create custom bots again. Only affects NEW bot creation. |
 | `MEMBER_LEAVE_TRACKING` | `0` | Stops the bots from recording who left / was removed (the "Removed / Left" badge). The group service-message handlers go back to doing exactly what they did before. Badges already stored stay. |
 | `RAID_AUTO_ENABLED` | `0` | (Telegizer service and Discord Bot worker.) Stops continuous raids: no X account is checked and no raid is started. Raids already started keep running; saved setups stay. |
@@ -5880,6 +5881,34 @@ Only the crawler fix: in `frontend/vercel.json` change `telegram-bot-saas-produc
 
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_blog.py`: drafts are added once, the weekly job makes one draft a week and stops after 3 failures, and image boxes and notes never reach readers.
+
+## `<sha: see git log "feat(bots): move">` — Move groups to the official bot, trial-end reminders live
+**Date:** 2026-12-25 · **Risk:** medium · **Touches:** bot hot path, live plan limits (lapsed custom bots are paused), messages to users
+
+### What changed
+- **Reminders and pausing are live** (`CUSTOM_BOT_LIFECYCLE_DRY_RUN=0` on `telegram-bot-saas`). Trial ended: messages on day 0 and 1, pause on day 3. Paid plan ended: day 0, 3 and 6, pause on day 7. Runs at 02:00 UTC. Nothing is deleted.
+- The dry run had marked stages as sent without sending them. Bots that lapsed before today (ids 5, 6, 8, 10) start again at day 0, so their owners are told before anything pauses.
+- An owner who renewed is no longer paused. At most one step per bot per day.
+- **Move to @telegizer_bot** (`backend/official_move.py`): when the official bot becomes admin in a group the owner asked to move, settings, XP, auto-replies, knowledge files and planned posts are copied. The custom bot then ignores that group, and pauses after its last one. Reactivating takes the groups back.
+
+### To revert
+First set `CUSTOM_BOT_LIFECYCLE_DRY_RUN=1` in Railway: the old code would pause owners who renewed.
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ⚠️ Moved groups are labelled as custom-bot groups again at the next start, although their custom bot is paused. Reactivate those bots, or keep the code and use the kill switch instead.
+- ⚠️ Messages already sent stay sent. Paused bots stay paused; the owner's Reactivate button needs a plan with custom bots.
+- ⚠️ Copied rows stay in the official tables, and the columns `groups.move_requested_at` and `groups.moved_to_official_at` stay.
+
+### Kill switch
+- `CUSTOM_BOT_LIFECYCLE_DRY_RUN=1`: no messages, no pauses. `CUSTOM_BOT_LIFECYCLE_ENABLED=0`: the whole job off.
+- `CUSTOM_BOT_MOVE_ENABLED=0`: no new moves.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_official_move.py`: a group moves only with proof (Telegram says the owner is admin there, or it is already theirs through the official bot); the startup repair does not undo a move; moving back returns the groups with new XP; an owner who renewed is never paused; a reminder and the pause never fall on the same day; a dry run uses nothing up.
 
 ## Template — copy this for the next change
 

@@ -217,7 +217,8 @@ def _targets():
         out.append((chat_id, "official", g.settings or {}, g.timezone or (g.settings or {}).get("timezone"),
                     g.title, runner.get(chat_id), usable))
 
-    custom = {(g.telegram_group_id, f"bot:{g.bot_id}"): g for g in _enabled_rows(Group)}
+    custom = {(g.telegram_group_id, f"bot:{g.bot_id}"): g for g in _enabled_rows(Group)
+              if not g.moved_to_official_at}      # the official bot's row runs it now
     extra_ids = [c for c, k in open_needed if k.startswith("bot:") and (c, k) not in custom]
     if extra_ids:
         for g in Group.query.filter(Group.telegram_group_id.in_(extra_ids)).all():
