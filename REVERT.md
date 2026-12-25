@@ -5938,6 +5938,32 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_custom_bot_limits.py`: every way in gives the same answer; paying always works; an extended plan is not ended early; a granted trial protects the bot.
 
+## Choose which bots run, unrecorded lapses, trial funnel (Telegram custom bots)
+**Date:** 2026-12-25 · **Risk:** medium · **Touches:** plan limits, bot pausing
+
+### What changed
+- My Bots: an owner with more bots than the plan runs picks which ones stay on. The rest are paused (`pause_reason = plan_limit`). Nothing pauses until the owner saves a choice.
+- The daily lifecycle job also starts the reminders for a bot that is running although its owner's plan ended without a record. On 2026-12-25 that was one bot (id 4): message on 2026-12-26, pause about 3 days later.
+- Admin > Custom Bots shows trial → bot connected → reminder → paid or moved (new column `users.custom_bot_reminded_at`).
+- The pricing page, home page and FAQ say the trial includes 1 custom Telegram bot. That text is fixed: change it too if you change `CUSTOM_BOT_TRIAL_ONE_BOT` or `CUSTOM_BOT_TRIAL_GATE_ENABLED`.
+
+### To revert
+```bash
+git log --oneline --grep="choose which bots run"   # find the commit
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The picker, the funnel and the catch-all rule go away.
+- ⚠️ Messages already sent stay sent, and paused bots stay paused; owners switch them on with Reactivate. The new column stays and is harmless.
+
+### Kill switch
+- `CUSTOM_BOT_LIFECYCLE_DRY_RUN=1` stops all reminders and automatic pauses, including the new rule. The picker has no switch; it only acts when an owner presses Save.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_custom_bot_limits.py`: a choice above the plan, or with someone else's bot, changes nothing; a paused bot is never deleted; the unrecorded lapse gets day 0, day 1, then the pause; a paying owner's bot is untouched.
+
 ## Template — copy this for the next change
 
 ```markdown

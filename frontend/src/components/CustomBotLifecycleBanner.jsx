@@ -29,6 +29,7 @@ export function lifecycleStatusLine(bot) {
   const reason = bot.pause_reason;
   if (!reason) return '';
   if (reason === 'moved') return 'Paused. Its groups run on the official bot now.';
+  if (reason === 'plan_limit') return 'Paused because your plan runs fewer bots. Its groups and settings are kept.';
   if (bot.status === 'paused') {
     const deadline = formatLifecycleDate(bot.retention_deadline_at);
     return deadline

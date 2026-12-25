@@ -19,6 +19,7 @@ import PlanGate, { userMeetsPlan } from '../components/PlanGate';
 import AppPlatformSwitch from '../components/AppPlatformSwitch';
 import HelpTip from '../components/HelpTip';
 import UpsellModal from '../components/UpsellModal';
+import BotRunPicker from '../components/BotRunPicker';
 import CustomBotLifecycleBanner from '../components/CustomBotLifecycleBanner';
 
 function _getUser() {
@@ -343,6 +344,8 @@ export default function MyBots() {
             Connect bot
           </Button>
         </Box>
+
+        {!loading && <BotRunPicker bots={bots} limit={slots?.limit || 0} onSaved={load} />}
 
         {loading ? (
           <Box sx={{ py: 4 }}><LinearProgress /></Box>

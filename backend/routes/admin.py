@@ -1787,6 +1787,16 @@ def admin_list_custom_bots():
     })
 
 
+@admin_bp.route("/custom-bots/funnel", methods=["GET"])
+@require_permission(rbac.P_BOTS_VIEW)
+@rate_limit(requests_per_minute=30)
+def admin_custom_bot_funnel():
+    """Trial -> own bot connected -> reminder sent -> paid or moved. ?days=0 means all time."""
+    from ..custom_bot_funnel import funnel
+    days = max(0, min(request.args.get("days", 0, type=int), 3650))
+    return jsonify(funnel(days))
+
+
 # ── Diagnostics (read-only) ────────────────────────────────────────────────────
 
 @admin_bp.route("/diagnostics", methods=["GET"])

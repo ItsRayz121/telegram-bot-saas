@@ -43,7 +43,7 @@ const PLANS = [
     popular: true,
     tagline: 'For serious community builders',
     features: [
-      '3 custom Telegram bots · unlimited groups',
+      '3 custom Telegram bots (1 during the trial) · unlimited groups',
       '5 custom bots on Discord',
       '@telegizer_bot · unlimited groups',
       'Everything in Free',
@@ -83,7 +83,7 @@ const PLANS = [
 
 // Full feature comparison table rows
 const COMPARISON = [
-  { label: 'Custom bots on Telegram',       free: '—',       pro: '3',         ent: '50' },
+  { label: 'Custom bots on Telegram',       free: '—',       pro: '3 (1 during the trial)', ent: '50' },
   { label: 'Custom bots on Discord',        free: '—',       pro: '5',         ent: '5' },
   { label: 'Groups per custom bot',         free: '—',       pro: 'Unlimited', ent: 'Unlimited' },
   { label: '@telegizer_bot groups',         free: 'Unlimited', pro: 'Unlimited', ent: 'Unlimited' },
@@ -601,7 +601,11 @@ export default function Pricing() {
           {[
             {
               q: 'What happens if I cancel or my plan expires?',
-              a: 'Your bots keep running but paid features become read-only. Free plan features stay active indefinitely. Renew any time and everything restores instantly — no data loss.',
+              a: 'Groups on the shared @telegizer_bot keep running with the Free features. Your own custom Telegram bots pause a few days after the plan or trial ends, and we remind you first. You can move their groups to @telegizer_bot for free, or renew and switch the bots back on. Settings and member XP are kept.',
+            },
+            {
+              q: 'How many custom Telegram bots can I use during the free trial?',
+              a: 'One. Choose the bot you want to keep, because it cannot be swapped for another one during the trial. A paid Pro plan runs 3 custom Telegram bots and Enterprise runs 50.',
             },
             {
               q: 'What coins and payment methods are supported?',

@@ -132,7 +132,7 @@ def may_start(user, custom_bot) -> str | None:
                                      CustomBot.id != (custom_bot.id if custom_bot else 0)).count()
     if running >= limit:
         return (f"Your plan runs {limit} custom bot{'s' if limit != 1 else ''} at a time. "
-                "Disconnect another one or upgrade first.")
+                "Choose which bots run on the My Bots page, or upgrade.")
     return None
 
 

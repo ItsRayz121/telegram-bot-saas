@@ -19,6 +19,7 @@ import {
 } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ADMIN_CATEGORIES, findAdminItem } from '../config/adminNav';
+import CustomBotFunnel from './admin/CustomBotFunnel';
 import BlogAdminTab from './admin/BlogAdminTab';
 import SpamListAdminTab from './admin/SpamListAdminTab';
 import SupportInboxTab from './admin/SupportInboxTab';
@@ -1390,6 +1391,7 @@ function CustomBotsTab({ onAdminError }) {
   return (
     <Box>
       <Typography variant="body2" color="text.secondary" mb={2}>{total.toLocaleString()} custom bots</Typography>
+      <CustomBotFunnel />
       {loading ? <Box display="flex" justifyContent="center" mt={4}><CircularProgress /></Box> : (
         <>
           <TableContainer component={Paper} sx={{ border: '1px solid', borderColor: 'divider', mb: 2, overflowX: 'auto' }}>

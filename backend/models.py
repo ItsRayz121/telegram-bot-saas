@@ -134,6 +134,9 @@ class User(db.Model):
     trial_used           = db.Column(db.Boolean, default=False)
     # Admin-granted custom-bot trial (the signup trial does NOT include custom bots)
     custom_bot_trial_ends_at = db.Column(db.DateTime, nullable=True)
+    # First "your trial is ending / has ended" message about a custom bot. Kept after the owner pays
+    # (the stage ledger is cleared then), so the admin funnel can tell what the reminders led to.
+    custom_bot_reminded_at = db.Column(db.DateTime, nullable=True)
     # Onboarding checklist (2-B-01)
     onboarding_completed_steps = db.Column(db.JSON, nullable=True)  # list of completed step keys
     # Product tour: server-side persistence so it never re-appears across

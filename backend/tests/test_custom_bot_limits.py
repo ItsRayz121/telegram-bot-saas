@@ -260,3 +260,99 @@ def test_bots_tried_before_the_rule_are_noted_once(env):
     db.session.commit()
     assert (cbc.remember_past_trials(), cbc.remember_past_trials()) == (1, 0)
     assert CustomBotTrial.query.one().telegram_bot_id == "111"
+
+
+# ── Choosing which bots run on a smaller plan ────────────────────────────────
+
+def five_bots(env):
+    """Enterprise with five bots, then a move to Pro (three)."""
+    u = env.user("e", tier="enterprise", subscription_expires=datetime.utcnow() + timedelta(days=30))
+    for n in (111, 222, 333, 444, 555):
+        assert env.call(u, "post", "/api/custom-bots", {"bot_token": token(n)})[0] == 201
+    u.subscription_tier = "pro"
+    db.session.commit()
+    return u, [b.id for b in CustomBot.query.order_by(CustomBot.id)]
+
+
+def active_ids():
+    return [b.id for b in CustomBot.query.filter_by(status="active").order_by(CustomBot.id)]
+
+
+def test_the_owner_picks_which_bots_keep_running(env):
+    u, ids = five_bots(env)
+    status, body = env.call(u, "put", "/api/custom-bots/running", {"bot_ids": ids[2:]})
+    assert status == 200 and len(body["paused"]) == 2 and active_ids() == ids[2:] and len(env.running) == 3
+    assert {b.pause_reason for b in CustomBot.query.filter_by(status="paused")} == {"plan_limit"}
+    lc.run_lifecycle_tick(env.app)                       # paused by choice: no reminders, no delete
+    assert CustomBot.query.count() == 5 and active_ids() == ids[2:]
+    status, body = env.call(u, "put", "/api/custom-bots/running", {"bot_ids": ids[:3]})      # swap later
+    assert status == 200 and len(body["started"]) == 2 and active_ids() == ids[:3] and len(env.running) == 3
+    assert env.call(u, "post", f"/api/custom-bots/{ids[4]}/reactivate")[0] == 403
+
+
+def test_a_bad_choice_changes_nothing(env):
+    u, ids = five_bots(env)
+    other = env.user("o", subscription_expires=datetime.utcnow() + timedelta(days=30))
+    for who, choice in ((u, ids[:4]), (u, []), (u, None), (u, "1"), (u, [True]), (u, [ids[0], 9999]), (other, ids[:1])):
+        assert env.call(who, "put", "/api/custom-bots/running", {"bot_ids": choice})[0] in (400, 403), choice
+    assert env.call(u, "put", "/api/custom-bots/running", [1])[0] == 400
+    u.subscription_tier = "free"
+    db.session.commit()
+    assert env.call(u, "put", "/api/custom-bots/running", {"bot_ids": ids[:1]})[0] == 403
+    assert active_ids() == ids and len(env.running) == 5
+
+
+def test_a_bot_that_will_not_start_is_reported(env, monkeypatch):
+    u, ids = five_bots(env)
+    env.call(u, "put", "/api/custom-bots/running", {"bot_ids": ids[:3]})
+    monkeypatch.setattr(bot_manager, "start_bot", lambda *a: False)
+    status, body = env.call(u, "put", "/api/custom-bots/running", {"bot_ids": ids[1:4]})
+    assert status == 200 and len(body["failed"]) == 1 and active_ids() == ids[1:3]
+
+
+# ── Bots whose owner's plan ended without a record, and the funnel ───────────
+
+def test_a_bot_running_for_free_without_a_record_gets_the_full_warning(env):
+    lapsed, paying = env.user("t", trial=True), env.user("p", subscription_expires=datetime.utcnow() + timedelta(days=30))
+    env.call(lapsed, "post", "/api/custom-bots", {"bot_token": token(111)})
+    env.call(paying, "post", "/api/custom-bots", {"bot_token": token(222)})
+    lapsed.subscription_tier, lapsed.trial_ends_at = "free", None
+    db.session.commit()
+    lc.run_lifecycle_tick(env.app)
+    a, b = CustomBot.query.order_by(CustomBot.id).all()
+    assert (a.status, a.pause_reason, b.pause_reason) == ("active", "trial_expired", None)
+    assert lapsed.custom_bot_reminded_at is not None and len(env.running) == 2
+    a.grace_started_at = datetime.utcnow() - timedelta(days=1, hours=1)
+    db.session.commit()
+    lc.run_lifecycle_tick(env.app)
+    assert a.status == "active"                                      # day 1: a reminder only
+    a.grace_started_at = datetime.utcnow() - timedelta(days=3, hours=1)
+    db.session.commit()
+    lc.run_lifecycle_tick(env.app)
+    assert (a.status, b.status, len(env.running)) == ("paused", "active", 1)
+
+
+def test_the_funnel_counts_what_came_after_the_reminder(env):
+    from backend.custom_bot_funnel import funnel
+    from backend.models import Group, PaymentHistory
+    now = datetime.utcnow()
+    people = {n: env.user(n, trial=True) for n in ("only_trial", "connected", "paid", "moved", "nothing", "early", "gift")}
+    env.user("never_trial", tier="free")
+    for i, n in enumerate(("connected", "paid", "moved", "nothing", "early", "gift")):
+        env.call(people[n], "post", "/api/custom-bots", {"bot_token": token(100 + i)})
+    for n in ("paid", "moved", "nothing", "gift"):
+        people[n].custom_bot_reminded_at = now - timedelta(days=2)
+    pay = lambda n, cents, when: db.session.add(PaymentHistory(
+        user_id=people[n].id, provider="nowpayments", plan="pro", amount_usd=cents, status="confirmed", confirmed_at=when))
+    pay("paid", 900, now)
+    pay("nothing", 900, now - timedelta(days=5))         # before the reminder: not its result
+    pay("early", 900, now)
+    pay("gift", 0, now)
+    twin = Bot.query.filter_by(user_id=people["moved"].id).one()
+    db.session.add(Group(bot_id=twin.id, telegram_group_id="-1", moved_to_official_at=now))
+    people["only_trial"].created_at = now - timedelta(days=60)
+    db.session.commit()
+    f = funnel()
+    assert (f["trial"], f["connected"], f["reminded"]) == (7, 6, 4)
+    assert (f["paid"], f["moved"], f["no_action"], f["paid_without_reminder"]) == (1, 1, 2, 1)
+    assert funnel(30)["trial"] == 6

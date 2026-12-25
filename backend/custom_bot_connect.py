@@ -126,6 +126,41 @@ def connect(user: User, token: str, profile: dict, app) -> CustomBot:
     return cb
 
 
+def choose_running(user: User, keep_ids, app) -> dict:
+    """The owner picks which bots run when they have more than the plan allows. The others are
+    paused, never deleted. Nothing is paused unless the owner asks for it here."""
+    from .custom_bot_access import custom_bot_allowance
+    from .custom_bot_lifecycle import pause_custom_bot, reactivate_custom_bot
+    if not isinstance(keep_ids, list) or not keep_ids or not all(type(i) is int for i in keep_ids):
+        raise Refused("Choose at least one bot to keep running.", "INVALID_CHOICE", 400)
+    db.session.query(User.id).filter_by(id=user.id).with_for_update().one()
+    limit = custom_bot_allowance(user)[0]
+    keep = set(keep_ids)
+    bots = [b for b in CustomBot.query.filter_by(owner_user_id=user.id).order_by(CustomBot.id).all()
+            if b.status == "active" or (b.status == "paused" and b.pause_reason != "moved")]
+    problem = None
+    if limit < 1:
+        problem = ("Upgrade to Pro or Enterprise first.", "PLAN_LIMIT", 403)
+    elif not keep <= {b.id for b in bots}:
+        problem = ("One of these bots is no longer available. Refresh the page.", "INVALID_CHOICE", 400)
+    elif len(keep) > limit:
+        problem = (f"Your plan runs {limit} custom bot{'s' if limit != 1 else ''} at a time.", "PLAN_LIMIT", 403)
+    if problem:
+        db.session.rollback()
+        raise Refused(*problem)
+    paused, started, failed = [], [], []
+    for b in bots:                       # pause first, so there is room for the ones to start
+        if b.status == "active" and b.id not in keep:
+            b.pause_reason, b.grace_started_at = "plan_limit", None
+            pause_custom_bot(b)
+            paused.append(b.bot_username)
+    for b in bots:
+        if b.status == "paused" and b.id in keep:
+            ok = may_start(user, b) is None and reactivate_custom_bot(b, app)
+            (started if ok else failed).append(b.bot_username)
+    return {"paused": paused, "started": started, "failed": failed}
+
+
 def disconnect(user_id: int, username: str) -> None:
     """Remove a bot with its groups and settings. Commits; raises when the database refuses."""
     from .assistant.hub_models import HubBotIdentity

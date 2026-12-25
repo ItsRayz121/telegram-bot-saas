@@ -115,6 +115,24 @@ def add_custom_bot():
     return jsonify({"bot": bot.to_dict(), "message": message}), 201
 
 
+# ── Choose which bots run (plan allows fewer than are connected) ──────────────
+
+@custom_bots_bp.route("/running", methods=["PUT"])
+@jwt_required()
+@rate_limit(requests_per_minute=10)
+def choose_running_bots():
+    user = _current_user()
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    from .. import custom_bot_connect as cbc
+    body = request.get_json(silent=True)
+    keep = body.get("bot_ids") if isinstance(body, dict) else None
+    try:
+        return jsonify(cbc.choose_running(user, keep, current_app._get_current_object()))
+    except cbc.Refused as no:
+        return jsonify({"error": no.message, "code": no.code}), no.status
+
+
 # ── Get a custom bot ───────────────────────────────────────────────────────────
 
 @custom_bots_bp.route("/<int:bot_id>", methods=["GET"])

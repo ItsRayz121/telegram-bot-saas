@@ -25,6 +25,7 @@ const STATUS_LABEL = {
 const REASON_LABEL = {
   trial_expired: 'Your Pro trial ended',
   subscription_expired: 'Your Pro plan expired',
+  plan_limit: 'You chose other bots to run on your plan',
   moved: 'You moved its groups to the official bot',
 };
 
@@ -193,7 +194,9 @@ export default function CustomBotLifecycle() {
                         Keep your own bot{discountCode && !isPro ? `: 20% off with ${discountCode}` : ''}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-                        {isPro
+                        {isPro && bot.pause_reason === 'plan_limit'
+                          ? 'Swap it with a running bot under "Choose which bots run" on My Bots, or upgrade to run more.'
+                          : isPro
                           ? 'Your account is already on Pro/Enterprise, so you can reactivate this bot now.'
                           : `Upgrade to Pro or Enterprise${discountCode ? ` with code ${discountCode}` : ''}, then come back here to reactivate.`}
                       </Typography>

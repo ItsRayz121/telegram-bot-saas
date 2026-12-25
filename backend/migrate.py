@@ -396,6 +396,11 @@ def init_db():
         )
         _run_alter(
             db.engine,
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_bot_reminded_at TIMESTAMP",
+            "users.custom_bot_reminded_at",
+        )
+        _run_alter(
+            db.engine,
             "CREATE TABLE IF NOT EXISTS platform_daily_stats ("
             "  day DATE PRIMARY KEY,"
             "  managed_members INTEGER NOT NULL DEFAULT 0,"

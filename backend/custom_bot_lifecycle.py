@@ -186,9 +186,22 @@ def run_lifecycle_tick(app) -> None:
         now = datetime.utcnow()
         try:
             _run_pre_expiry_warnings(now)
+            _start_unrecorded_lapses()
             _run_grace_and_retention(now)
         except Exception:
             logger.error("[custom_bot_lifecycle] tick failed", exc_info=True)
+
+
+def _start_unrecorded_lapses() -> None:
+    """Bots still running for an owner whose plan no longer covers them, with no lapse noted (the
+    plan ended before lapses were recorded). They get day 0 today, like everyone else."""
+    from .models import PaymentHistory
+    for bot in CustomBot.query.filter_by(status="active", pause_reason=None).all():
+        user = db.session.get(User, bot.owner_user_id)
+        if not user or _owner_may_run_bots(user):
+            continue
+        paid = PaymentHistory.query.filter_by(user_id=user.id, status="confirmed").first()
+        start_grace_period(bot, "subscription_expired" if paid else "trial_expired")
 
 
 def _run_pre_expiry_warnings(now: datetime) -> None:
@@ -295,7 +308,7 @@ def pause_custom_bot(bot: CustomBot) -> None:
     bot.status = "paused"
     bot.paused_at = datetime.utcnow()
     bot.retention_deadline_at = (bot.paused_at + timedelta(days=RETENTION_DAYS.get(bot.pause_reason, 15))
-                                 if delete_enabled() else None)
+                                 if delete_enabled() and bot.pause_reason in STAGES else None)
     db.session.commit()
 
 
@@ -419,6 +432,9 @@ def _fire_stage(bot: CustomBot, user: User, reason: str, stage: str, action: str
             _send_dm(bot, user, copy)
         _send_email(user, copy)
         _send_inapp(user, copy, stage)
+        if reason == "trial_expired" and user.custom_bot_reminded_at is None:
+            user.custom_bot_reminded_at = datetime.utcnow()
+            db.session.commit()
 
     if action == "pause":
         if DRY_RUN:

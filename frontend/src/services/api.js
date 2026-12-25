@@ -981,6 +981,7 @@ export const admin = {
   getGroupEvents: (groupId, params) => api.get(`/api/admin/telegram-groups/${groupId}/events`, { params }),
   // Custom Bots
   getCustomBots: (params) => api.get('/api/admin/custom-bots', { params }),
+  getCustomBotFunnel: (days) => api.get('/api/admin/custom-bots/funnel', { params: { days } }),
   getCustomBotDetail: (id) => api.get(`/api/admin/custom-bots/${id}/detail`),
   disableCustomBot: (id) => api.post(`/api/admin/custom-bots/${id}/disable`),
   enableCustomBot: (id) => api.post(`/api/admin/custom-bots/${id}/enable`),
@@ -1159,6 +1160,7 @@ export const customBots = {
   ping: (id) => api.post(`/api/custom-bots/${id}/ping`),
   getLifecycleStatus: (id) => api.get(`/api/custom-bots/${id}/lifecycle-status`),
   reactivate: (id) => api.post(`/api/custom-bots/${id}/reactivate`),
+  chooseRunning: (bot_ids) => api.put('/api/custom-bots/running', { bot_ids }),
   moveToOfficial: (id) => api.post(`/api/custom-bots/${id}/move-to-official`),
 };
 

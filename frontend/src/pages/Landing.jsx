@@ -30,7 +30,7 @@ const PLANS = [
   },
   {
     name: 'Pro', for: 'For admins who want their own bot and the\u00a0numbers.', price: '9', unit: '/mo', terms: 'About $0.30 a day · no auto-renew', popular: true,
-    features: ['3 custom Telegram bots', '5 custom bots on Discord', 'Unlimited groups', 'Advanced AutoMod', 'Analytics', 'AI knowledge base', 'Webhooks', 'Priority support'],
+    features: ['3 custom Telegram bots (1 in the trial)', '5 custom bots on Discord', 'Unlimited groups', 'Advanced AutoMod', 'Analytics', 'AI knowledge base', 'Webhooks', 'Priority support'],
     cta: 'Get Pro', to: '/pricing',
   },
   {
@@ -60,7 +60,7 @@ const FAQ = [
   { q: 'Which coins and payment methods are supported?', a: 'Payments go through NOWPayments and support USDT, BTC, ETH, BNB, TRX, SOL and 300+ other coins. Card payments are not available yet.' },
   { q: 'How long do crypto payments take to confirm?', a: 'Most confirm in 1 to 10 minutes. Bitcoin and Ethereum can take 10 to 30 minutes or more when the network is busy. Your plan activates automatically once the payment confirms.' },
   { q: 'Can I manage several groups with one bot?', a: 'Yes. The shared @telegizer_bot can join unlimited groups on every plan. Your own custom bots come with Pro and Enterprise and can join unlimited groups too. Each group keeps its own settings, rules, XP and schedule. Pro includes up to 3 custom Telegram bots and Enterprise up to 50; both include 5 custom bots on Discord.' },
-  { q: 'What is the difference between Free, Pro and Enterprise?', a: 'Free: unlimited groups on the shared @telegizer_bot with basic moderation, welcome messages, scheduled messages, custom commands and XP. Pro ($9/month): up to 3 custom Telegram bots, 5 custom bots on Discord, advanced AutoMod, analytics, AI knowledge base and AI credits. Enterprise ($49/month): 50 custom Telegram bots, 5 custom bots on Discord, everything in Pro, dedicated support and an SLA. Every new account starts with a free 14-day Pro trial.' },
+  { q: 'What is the difference between Free, Pro and Enterprise?', a: 'Free: unlimited groups on the shared @telegizer_bot with basic moderation, welcome messages, scheduled messages, custom commands and XP. Pro ($9/month): up to 3 custom Telegram bots, 5 custom bots on Discord, advanced AutoMod, analytics, AI knowledge base and AI credits. Enterprise ($49/month): 50 custom Telegram bots, 5 custom bots on Discord, everything in Pro, dedicated support and an SLA. Every new account starts with a free 14-day Pro trial, which includes 1 custom Telegram bot.' },
   { q: 'Is my bot token stored securely?', a: 'Bot tokens are encrypted at rest with AES-256 (Fernet) before they are written to the database. They are never stored in plain text and never returned in API responses.' },
   { q: 'Can I change the timezone for scheduled posts?', a: 'Yes. Set a timezone for each group under Settings › General, and override it for any single message or poll.' },
 ];
