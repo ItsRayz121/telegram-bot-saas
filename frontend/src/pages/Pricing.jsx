@@ -43,7 +43,8 @@ const PLANS = [
     popular: true,
     tagline: 'For serious community builders',
     features: [
-      '3 custom bots · unlimited groups',
+      '3 custom Telegram bots · unlimited groups',
+      '5 custom bots on Discord',
       '@telegizer_bot · unlimited groups',
       'Everything in Free',
       'AI Auto-Reply (knowledge base Q&A)',
@@ -65,7 +66,8 @@ const PLANS = [
     color: 'secondary',
     tagline: 'For agencies & large communities',
     features: [
-      '50 custom bots',
+      '50 custom Telegram bots',
+      '5 custom bots on Discord',
       'Unlimited groups',
       'Everything in Pro',
       'White-label custom bots',
@@ -81,7 +83,8 @@ const PLANS = [
 
 // Full feature comparison table rows
 const COMPARISON = [
-  { label: 'Custom bots',                   free: '—',       pro: '3',         ent: '50' },
+  { label: 'Custom bots on Telegram',       free: '—',       pro: '3',         ent: '50' },
+  { label: 'Custom bots on Discord',        free: '—',       pro: '5',         ent: '5' },
   { label: 'Groups per custom bot',         free: '—',       pro: 'Unlimited', ent: 'Unlimited' },
   { label: '@telegizer_bot groups',         free: 'Unlimited', pro: 'Unlimited', ent: 'Unlimited' },
   { label: 'Members per group',       free: 'Unlimited', pro: 'Unlimited',       ent: 'Unlimited' },

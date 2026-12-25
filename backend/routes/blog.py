@@ -17,18 +17,27 @@ responsive iframe for whitelisted hosts only (safe, no raw iframe is stored).
 """
 from __future__ import annotations
 
+import functools
+import hashlib
 import io
+import json
+import logging
 import os
 import re
+import threading
+import time
 import html as _html
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import urlparse, parse_qs, quote
 
 from flask import Blueprint, request, jsonify, Response, abort
 from flask_jwt_extended import get_jwt_identity
-from sqlalchemy import or_, and_
+from sqlalchemy import func, or_, and_, text
+from sqlalchemy.orm import defer
 
-from ..models import db, BlogPost, BlogMedia, BlogSubscriber
+from .. import blog_tools
+from ..blog_tools import public_html
+from ..models import db, BlogPost, BlogMedia, BlogSubscriber, BlogTraffic
 from .admin import admin_required
 
 PER_PAGE = 9  # posts per page on listings
@@ -59,7 +68,7 @@ ALLOWED_TAGS = [
 ALLOWED_ATTRS = {
     "a": ["href", "title", "target", "rel"],
     "img": ["src", "alt", "title", "width", "height", "loading"],
-    "div": ["class", "data-embed"],
+    "div": ["class", "data-embed", "data-kind", "data-file", "data-alt", "data-caption", "data-prompt"],
     "span": ["class"],
     "code": ["class"],
     "th": ["colspan", "rowspan"],
@@ -98,12 +107,12 @@ def _strip_tags(html_str: str) -> str:
 
 
 def _reading_minutes(html_str: str) -> int:
-    words = len(re.findall(r"\w+", _strip_tags(html_str)))
+    words = len(re.findall(r"\w+", _strip_tags(public_html(html_str))))
     return max(1, round(words / 200))
 
 
 def _auto_excerpt(html_str: str, limit: int = 160) -> str:
-    text = re.sub(r"\s+", " ", _strip_tags(html_str)).strip()
+    text = _html.unescape(re.sub(r"\s+", " ", _strip_tags(public_html(html_str)))).strip()
     if len(text) <= limit:
         return text
     return text[:limit].rsplit(" ", 1)[0] + "…"
@@ -245,7 +254,8 @@ def _theme_toggle() -> str:
     target = "dark" if theme == "light" else "light"
     icon = _SVG_MOON if theme == "light" else _SVG_SUN
     label = f"Switch to {target} mode"
-    cur = (request.full_path or "/blog").rstrip("?")   # path (+query) of this page
+    args = "&".join(f"{k}={quote(request.args[k])}" for k in ("q", "page") if request.args.get(k))
+    cur = f"{request.path}?{args}" if args else request.path
     cur_e = _html.escape(cur, quote=True)
     return (f'<form class="theme-form" method="post" action="{SITE_URL}/blog/theme">'
             f'<input type="hidden" name="next" value="{cur_e}">'
@@ -346,10 +356,10 @@ def _newsletter_form(source="footer"):
 
 
 def _article_sidebar(post, toc_items):
-    cta = (f'<div class="widget cta-card"><h3>Run your community on autopilot</h3>'
-           f'<p>{BRAND} moderates, engages and grows your Telegram &amp; Discord groups 24/7 — free to start.</p>'
+    cta = (f'<div class="widget cta-card"><h3>Less moderating, more talking</h3>'
+           f'<p>{BRAND} handles spam, welcomes, warnings and posts in your Telegram and Discord groups. Free to start.</p>'
            f'<a class="cta" href="{SITE_URL}/register">Start free</a></div>')
-    recents = (BlogPost.query.filter(_live_filter(), BlogPost.id != post.id)
+    recents = (_light().filter(_live_filter(), BlogPost.id != post.id)
                .order_by(BlogPost.published_at.desc()).limit(5).all())
     recent = ""
     if recents:
@@ -378,8 +388,10 @@ def admin_list_posts():
     q = BlogPost.query
     if status in ("draft", "published"):
         q = q.filter(BlogPost.status == status)
-    posts = q.order_by(BlogPost.updated_at.desc()).all()
-    return jsonify(posts=[p.to_dict() for p in posts])
+    mark = 'class="img-prompt'           # counted in the database, so no article text is loaded
+    left = (func.length(BlogPost.body_html) - func.length(func.replace(BlogPost.body_html, mark, ""))) / len(mark)
+    rows = q.options(defer(BlogPost.body_html)).add_columns(left).order_by(BlogPost.updated_at.desc()).all()
+    return jsonify(posts=[{**p.to_dict(), "images_left": int(n or 0)} for p, n in rows])
 
 
 @blog_bp.get("/api/admin/blog/posts/<int:post_id>")
@@ -471,6 +483,7 @@ def admin_create_post():
     _apply_status(post, body)   # publish / schedule on create
     db.session.add(post)
     db.session.commit()
+    _changed(post)
     return jsonify(post=post.to_dict(full=True)), 201
 
 
@@ -491,6 +504,7 @@ def admin_update_post(post_id):
     _apply_status(post, body)   # draft / publish / schedule lifecycle
 
     db.session.commit()
+    _changed(post)
     return jsonify(post=post.to_dict(full=True))
 
 
@@ -502,7 +516,79 @@ def admin_delete_post(post_id):
         return jsonify(error="not_found"), 404
     db.session.delete(post)
     db.session.commit()
+    blog_tools.cache_clear()
     return jsonify(ok=True)
+
+
+def _changed(post):
+    """A post was saved: show it at once and tell the search engines if it is public."""
+    blog_tools.cache_clear()
+    if post.status == "published" and not post.noindex:
+        _ping_search_engines(f"{SITE_URL}/blog/{post.slug}")
+
+
+# IndexNow tells Bing, Yandex and others about a new page (Google does not take part). The key
+# is public by design: it only proves that we own the site it is served from.
+_INDEXNOW_KEY = hashlib.sha256(f"indexnow {SITE_URL}".encode()).hexdigest()[:32]
+
+
+def _ping_search_engines(url):
+    if os.environ.get("BLOG_INDEXNOW_ENABLED", "1") != "1" or not os.environ.get("RAILWAY_ENVIRONMENT"):
+        return
+
+    def send():
+        try:
+            import httpx
+            httpx.post("https://api.indexnow.org/indexnow", timeout=10, json={
+                "host": urlparse(SITE_URL).netloc, "key": _INDEXNOW_KEY,
+                "keyLocation": f"{SITE_URL}/blog/indexnow.txt", "urlList": [url]})
+        except Exception as exc:
+            logging.getLogger("blog").info("IndexNow ping failed: %s", exc)
+    threading.Thread(target=send, daemon=True).start()
+
+
+@blog_bp.get("/blog/indexnow.txt")
+def indexnow_key():
+    return Response(_INDEXNOW_KEY, content_type="text/plain; charset=utf-8")
+
+
+@blog_bp.get("/api/admin/blog/insights")
+@admin_required
+def admin_insights():
+    """Where blog readers come from, which articles bring them, and the weekly draft's state."""
+    from .. import blog_autodraft
+    days = max(1, min(request.args.get("days", 28, type=int) or 28, 365))
+    since = date.today() - timedelta(days=days - 1)
+    V, C = func.sum(BlogTraffic.visits), func.sum(BlogTraffic.clicks)
+    base = db.session.query(BlogTraffic).filter(BlogTraffic.day >= since)
+    sources = base.with_entities(BlogTraffic.source, V, C).group_by(BlogTraffic.source).order_by(V.desc()).all()
+    pairs = base.with_entities(BlogTraffic.slug, BlogTraffic.source, V, C).filter(BlogTraffic.slug != "").group_by(
+        BlogTraffic.slug, BlogTraffic.source).order_by(V.desc()).all()
+    posts = {}
+    for slug, source, v, c in pairs:                        # biggest source of each article comes first
+        p = posts.setdefault(slug, {"slug": slug, "visits": 0, "clicks": 0, "top_source": source})
+        p["visits"] += int(v)
+        p["clicks"] += int(c)
+    top = sorted(posts.values(), key=lambda p: -p["visits"])[:20]
+    titles = dict(db.session.query(BlogPost.slug, BlogPost.title).filter(
+        BlogPost.slug.in_([p["slug"] for p in top])).all()) if top else {}
+    return jsonify(days=days, visits=sum(int(v) for _, v, _ in sources), clicks=sum(int(c) for *_, c in sources),
+                   sources=[{"source": s, "visits": int(v), "clicks": int(c)} for s, v, c in sources],
+                   posts=[{**p, "title": titles.get(p["slug"], p["slug"])} for p in top],
+                   autodraft=blog_autodraft.status())
+
+
+@blog_bp.post("/api/admin/blog/autodraft")
+@admin_required
+def admin_autodraft():
+    """Research and write one draft now. Optional ``topic``."""
+    from flask import current_app
+    from .. import blog_autodraft
+    topic = str((request.get_json(silent=True) or {}).get("topic") or "").strip()[:200]
+    problem = blog_autodraft.start(current_app._get_current_object(), topic)
+    if problem:
+        return jsonify(error=problem), 409
+    return jsonify(ok=True), 202
 
 
 @blog_bp.get("/api/admin/blog/subscribers")
@@ -551,8 +637,9 @@ def admin_upload_media():
         except Exception:
             return jsonify(error="bad_image"), 400
 
+    name = re.sub(r"\.\w{2,5}$", "", request.form.get("name") or f.filename or "")
     media = BlogMedia(
-        filename=(f.filename or "image")[:255],
+        filename=_slugify(name)[:120],
         content_type=content_type, data=data,
         width=width, height=height, byte_size=len(data),
         alt_text=(request.form.get("alt") or "")[:300] or None,
@@ -565,16 +652,61 @@ def admin_upload_media():
 
 # ════════════════════════════ PUBLIC: media ════════════════════════════════════
 @blog_bp.get("/blog/media/<int:media_id>")
-def serve_media(media_id):
+@blog_bp.get("/blog/media/<int:media_id>/<name>")        # the name is for image search only
+def serve_media(media_id, name=None):
     media = db.session.get(BlogMedia, media_id)
     if not media:
         abort(404)
     resp = Response(media.data, content_type=media.content_type)
     resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    resp.headers["CDN-Cache-Control"] = "public, max-age=31536000"   # so Postgres sends it once
     return resp
 
 
 # ════════════════════════════ PUBLIC: JSON (optional) ══════════════════════════
+def _light():
+    """Posts without the article text, for lists."""
+    return BlogPost.query.options(defer(BlogPost.body_html))
+
+
+def _live_slugs() -> set:
+    live = blog_tools.cache_get("live-slugs")
+    if live is None:
+        live = {s for (s,) in db.session.query(BlogPost.slug).filter(_live_filter()).all()}
+        blog_tools.cache_put("live-slugs", live)
+    return live
+
+
+def _cached(view):
+    """Serve a public page from memory for ten minutes. Lists differ by page number and theme only."""
+    @functools.wraps(view)
+    def wrapper(**kw):
+        key = (request.path, request.args.get("page", 1, type=int), _current_theme())
+        hit = blog_tools.cache_get(key)
+        if hit is None:
+            out = view(**kw)
+            if isinstance(out, tuple) or out.status_code != 200:
+                return out
+            hit = (out.get_data(), out.content_type)
+            blog_tools.cache_put(key, hit)
+        resp = Response(hit[0], content_type=hit[1])
+        resp.headers["Cache-Control"] = "public, max-age=0, must-revalidate"
+        resp.headers["Vary"] = "Cookie"
+        return resp
+    return wrapper
+
+
+def _abs(url):
+    return f"{SITE_URL}{url}" if url and url.startswith("/") else url
+
+
+def _media_of(url):
+    """The uploaded picture behind a /blog/media/<id> link, without its bytes."""
+    m = re.search(r"/blog/media/(\d+)", url or "")
+    return db.session.query(BlogMedia.alt_text, BlogMedia.width, BlogMedia.height).filter_by(
+        id=int(m.group(1))).first() if m else None
+
+
 def _live_filter():
     """SQLAlchemy filter for posts the public may see: published, or scheduled
     whose time has arrived (so scheduled posts go live with no background job)."""
@@ -585,8 +717,8 @@ def _live_filter():
 
 @blog_bp.get("/api/blog/posts")
 def public_list_posts():
-    limit = min(int(request.args.get("limit", 20) or 20), 50)
-    posts = (BlogPost.query.filter(_live_filter())
+    limit = max(1, min(request.args.get("limit", 20, type=int) or 20, 50))
+    posts = (_light().filter(_live_filter())
              .order_by(BlogPost.published_at.desc()).limit(limit).all())
     return jsonify(posts=[p.to_dict() for p in posts])
 
@@ -597,7 +729,7 @@ def public_get_post(slug):
     if not post:
         return jsonify(error="not_found"), 404
     d = post.to_dict(full=True)
-    d["body_html"] = _render_embeds(d["body_html"])
+    d["body_html"] = _render_embeds(blog_tools.unlink_dead(public_html(d["body_html"]), _live_slugs()))
     return jsonify(post=d)
 
 
@@ -626,23 +758,26 @@ def _fmt_views(n):
     return str(n)
 
 
+def _views(p):
+    """Shown once the number says something: "3 views" only puts readers off."""
+    return f" · {_fmt_views(p.views)} views" if (p.views or 0) >= 100 else ""
+
+
 def _post_card(p):
-    cover = (f'<a href="{SITE_URL}/blog/{p.slug}" class="thumb" '
-             f"style=\"background-image:url('{_html.escape(p.cover_image_url)}')\"></a>"
-             if p.cover_image_url else
-             f'<a href="{SITE_URL}/blog/{p.slug}" class="thumb noimg"></a>')
-    views = f' · {_fmt_views(p.views)} views' if (p.views or 0) else ''
+    cover = (f'<a href="{SITE_URL}/blog/{p.slug}" class="thumb" tabindex="-1" aria-hidden="true">'
+             f'<img src="{_html.escape(p.cover_image_url, quote=True)}" alt="" loading="lazy"></a>'
+             if p.cover_image_url else "")
     return (f'<article class="card">{cover}<div class="card-body">'
             f'<div class="card-meta">{_html.escape(p.category or "Article")} · {p.reading_minutes or 1} min read</div>'
             f'<h2><a href="{SITE_URL}/blog/{p.slug}">{_html.escape(p.title)}</a></h2>'
             f'<p>{_html.escape(p.excerpt or "")}</p>'
-            f'<div class="card-foot">{_html.escape(p.author_name or BRAND)} · {_fmt_date(p.published_at)}{views}</div>'
+            f'<div class="card-foot">{_html.escape(p.author_name or BRAND)} · {_fmt_date(p.published_at)}{_views(p)}</div>'
             f'</div></article>')
 
 
 def _render_listing(*, items, page, base_path, h1, lede, title, description,
                     canonical_base, jsonld=None, noindex=False, hero_extra="",
-                    empty_msg="No posts found — try another search or check back soon."):
+                    empty_msg="No posts found. Try another search."):
     """Paginated grid of post cards — shared by the index + category/tag pages."""
     page = max(1, page)
     total_pages = max(1, (len(items) + PER_PAGE - 1) // PER_PAGE)
@@ -667,12 +802,12 @@ def _render_listing(*, items, page, base_path, h1, lede, title, description,
 
 
 def _page(title, description, body, *, canonical, og_image=None, noindex=False,
-          jsonld=None, og_type="website", sidebar=None):
+          jsonld=None, og_type="website", sidebar=None, slug=""):
     desc = _html.escape((description or "")[:300], quote=True)
     title_e = _html.escape(title)
     og_image = _html.escape(og_image or f"{SITE_URL}/og-image.png", quote=True)
     canonical = _html.escape(canonical, quote=True)
-    robots = "noindex,nofollow" if noindex else "index,follow,max-image-preview:large"
+    robots = "noindex,follow" if noindex else "index,follow,max-image-preview:large"
     # Neutralise any "</script>" inside the JSON-LD so a value can't break out of
     # the script block (e.g. a post title containing </script>).
     ld = (f'<script type="application/ld+json">{jsonld.replace("</", "<\\/")}</script>'
@@ -686,13 +821,13 @@ def _page(title, description, body, *, canonical, og_image=None, noindex=False,
     footer = f"""<footer><div class="wrap">
 <div class="foot-grid">
 <div class="foot-brand"><div class="brand">{BRAND}</div>
-<p>Run your Telegram &amp; Discord communities on autopilot — moderation, engagement and growth, 24/7.</p>
+<p>Moderation, welcomes, scheduled posts and analytics for Telegram and Discord communities.</p>
 <div class="socials">{_social_icons()}</div></div>
 <div class="foot-col"><h4>Product</h4>
 <a href="{SITE_URL}/">Telegram</a><a href="{SITE_URL}/guildizer-landing">Guildizer (Discord)</a>
 <a href="{SITE_URL}/pricing">Pricing</a><a href="{SITE_URL}/register">Start free</a></div>
 <div class="foot-col"><h4>Resources</h4>
-<a href="{SITE_URL}/blog">Blog</a></div>
+<a href="{SITE_URL}/blog">Blog</a><a href="{SITE_URL}/blog/feed.xml">RSS feed</a></div>
 <div class="foot-news">{_newsletter_form(source="footer")}</div>
 </div>
 <div class="foot-bottom">© {year} {BRAND}. All rights reserved.</div>
@@ -728,21 +863,98 @@ def _page(title, description, body, *, canonical, og_image=None, noindex=False,
 <a class="cta" href="{SITE_URL}/register">Start free</a></nav></div></header>
 {main}
 {footer}
+<script src="/blog/app.js" data-slug="{_html.escape(slug, quote=True)}" defer></script>
 </body></html>""", content_type="text/html; charset=utf-8")
 
 
+# Counts one visit per page view, in a real browser only, so crawlers don't show up as readers.
+_APP_JS = """(function(){var s=document.currentScript,slug=s?s.dataset.slug:'',u='';
+try{u=new URLSearchParams(location.search).get('utm_source')||''}catch(e){}
+function send(c){var b=JSON.stringify({s:slug,r:document.referrer,u:u,c:c});
+if(navigator.sendBeacon)navigator.sendBeacon('/blog/hit',b);else fetch('/blog/hit',{method:'POST',body:b,keepalive:true})}
+send(0);document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a.cta');if(a)send(1)})})();
+"""
+
+
+# The same policy as in frontend/vercel.json. Without it the app-wide "default-src 'none'" would
+# block the styles and the visit counter whenever Vercel passes this server's header on.
+_CSP = ("default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: https:; "
+        "style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'self'; form-action 'self'; "
+        "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com "
+        "https://drive.google.com https://t.me https://telegram.org; frame-ancestors 'self';")
+
+
+@blog_bp.after_request
+def _page_policy(resp):
+    if resp.mimetype == "text/html":
+        resp.headers["Content-Security-Policy"] = _CSP
+    return resp
+
+
+@blog_bp.get("/blog/app.js")
+def blog_js():
+    resp = Response(_APP_JS, content_type="text/javascript; charset=utf-8")
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
+_hits: dict = {}      # reader address -> times of recent visits, in memory only
+
+
+def _too_many_hits() -> bool:
+    now, ip = time.time(), (request.headers.get("X-Vercel-Forwarded-For") or request.remote_addr or "")[:64]
+    if len(_hits) > 5000:
+        _hits.clear()
+    recent = [t for t in _hits.get(ip, ()) if now - t < 60]
+    _hits[ip] = recent + [now]
+    return len(recent) >= 30
+
+
+@blog_bp.post("/blog/hit")
+def blog_hit():
+    """One visit (or one click on "Start free") from app.js. Stores totals per day, nothing about the reader."""
+    if (request.content_length or 0) > 2000 or _too_many_hits():
+        return "", 204
+    if re.search(r"bot|crawl|spider|headless|lighthouse", request.headers.get("User-Agent", ""), re.I):
+        return "", 204
+    try:
+        d = json.loads(request.get_data(as_text=True) or "{}")
+        slug, click = str(d.get("s") or "")[:220], bool(d.get("c"))
+        source = blog_tools.traffic_source(str(d.get("r") or ""), str(d.get("u") or ""), urlparse(SITE_URL).netloc)
+    except (ValueError, AttributeError):
+        return "", 204
+    if slug and slug not in _live_slugs():
+        return "", 204
+    try:
+        if slug and not click:       # updated_at stays: a view is not an edit
+            BlogPost.query.filter_by(slug=slug).update(
+                {"views": BlogPost.views + 1, "updated_at": BlogPost.updated_at}, synchronize_session=False)
+        if source or click:
+            db.session.execute(text(
+                "INSERT INTO blog_traffic (day, slug, source, visits, clicks) VALUES (:d, :s, :o, :v, :c) "
+                "ON CONFLICT (day, slug, source) DO UPDATE SET visits = blog_traffic.visits + excluded.visits, "
+                "clicks = blog_traffic.clicks + excluded.clicks"),
+                {"d": date.today().isoformat(), "s": slug, "o": source or "our site", "v": int(not click), "c": int(click)})
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logging.getLogger("blog").exception("blog visit not counted")
+    return "", 204
+
+
 @blog_bp.get("/blog")
+@_cached
 def blog_index():
     page = request.args.get("page", 1, type=int) or 1
-    items = (BlogPost.query.filter(_live_filter())
+    items = (_light().filter(_live_filter())
              .order_by(BlogPost.published_at.desc()).all())
     jsonld = ('{"@context":"https://schema.org","@type":"Blog","name":"%s Blog",'
               '"url":"%s/blog"}' % (BRAND, SITE_URL))
     return _render_listing(
         items=items, page=page, base_path=f"{SITE_URL}/blog",
-        h1=f"The {BRAND} Blog",
-        lede="Guides on growing, moderating and automating Telegram & Discord communities.",
-        title=f"{BRAND} Blog — Telegram & Discord community guides",
+        h1="Guides for Telegram and Discord admins",
+        lede="How to set up a group or server, keep spam out and keep people talking.",
+        title=f"Telegram and Discord community guides | {BRAND} Blog",
         description=f"Guides on growing, moderating and automating Telegram and Discord communities, from {BRAND}.",
         canonical_base=f"{SITE_URL}/blog", jsonld=jsonld,
         hero_extra=_search_form(klass="hero-search", with_heading=False))
@@ -756,7 +968,7 @@ def blog_search():
     items = []
     if q:
         like = f"%{q}%"
-        items = (BlogPost.query.filter(
+        items = (_light().filter(
                     _live_filter(),
                     or_(BlogPost.title.ilike(like),
                         BlogPost.excerpt.ilike(like),
@@ -774,7 +986,7 @@ def blog_search():
         empty_msg = "Type a search term above and hit Search to find articles."
     return _render_listing(
         items=items, page=page, base_path=base, h1=h1, lede=lede,
-        title=(f"Search: {q} — {BRAND} Blog" if q else f"Search — {BRAND} Blog"),
+        title=(f"Search: {q} | {BRAND} Blog" if q else f"Search | {BRAND} Blog"),
         description=f"Search the {BRAND} blog for Telegram & Discord community guides.",
         canonical_base=f"{SITE_URL}/blog/search", noindex=True, empty_msg=empty_msg,
         hero_extra=_search_form(klass="hero-search", with_heading=False))
@@ -826,9 +1038,9 @@ def blog_subscribe():
         except Exception:
             db.session.rollback()
     if ok:
-        inner = (f'<h1>You’re subscribed 🎉</h1>'
-                 f'<p>Thanks — we’ll send {_html.escape(email)} our best Telegram &amp; '
-                 f'Discord community guides. No spam, unsubscribe anytime.</p>'
+        inner = (f'<h1>You’re subscribed</h1>'
+                 f'<p>Thanks, we’ll send {_html.escape(email)} our Telegram and '
+                 f'Discord guides. No spam, unsubscribe anytime.</p>'
                  f'<p><a class="cta" href="{SITE_URL}/register">Start free</a></p>'
                  f'<p class="back"><a href="{SITE_URL}/blog">← Back to the blog</a></p>')
     else:
@@ -836,68 +1048,83 @@ def blog_subscribe():
                  '<p>Please go back and enter a valid email address.</p>'
                  f'<p class="back"><a href="{SITE_URL}/blog">← Back to the blog</a></p>')
     body = f'<section class="article notice">{inner}</section>'
-    return _page(f"Newsletter — {BRAND} Blog", "Newsletter subscription.",
+    return _page(f"Newsletter | {BRAND} Blog", "Newsletter subscription.",
                  body, canonical=f"{SITE_URL}/blog", noindex=True)
 
 
 @blog_bp.get("/blog/category/<cat>")
+@_cached
 def blog_category(cat):
     page = request.args.get("page", 1, type=int) or 1
-    items = (BlogPost.query.filter(_live_filter(), BlogPost.category.ilike(cat))
+    items = (_light().filter(_live_filter(), func.lower(BlogPost.category) == cat.lower())
              .order_by(BlogPost.published_at.desc()).all())
+    if not items:
+        return _not_found(f"category/{quote(cat)}")
+    cat = items[0].category
     return _render_listing(
         items=items, page=page, base_path=f"{SITE_URL}/blog/category/{quote(cat)}",
         h1=cat, lede=f"{BRAND} articles in {cat}.",
-        title=f"{cat} — {BRAND} Blog", description=f"{BRAND} guides and articles about {cat}.",
+        title=f"{cat} | {BRAND} Blog", description=f"{BRAND} guides and articles about {cat}.",
         canonical_base=f"{SITE_URL}/blog/category/{quote(cat)}")
 
 
 @blog_bp.get("/blog/tag/<tag>")
+@_cached
 def blog_tag(tag):
     page = request.args.get("page", 1, type=int) or 1
-    live = (BlogPost.query.filter(_live_filter())
+    live = (_light().filter(_live_filter())
             .order_by(BlogPost.published_at.desc()).all())
     tl = tag.lower()
     items = [p for p in live if tl in [str(t).lower() for t in (p.tags or [])]]
+    if not items:
+        return _not_found(f"tag/{quote(tag)}")
     return _render_listing(
         items=items, page=page, base_path=f"{SITE_URL}/blog/tag/{quote(tag)}",
         h1=f"#{tag}", lede=f"{BRAND} articles tagged “{tag}”.",
-        title=f"#{tag} — {BRAND} Blog", description=f"{BRAND} articles tagged {tag}.",
-        canonical_base=f"{SITE_URL}/blog/tag/{quote(tag)}")
+        title=f"#{tag} | {BRAND} Blog", description=f"{BRAND} articles tagged {tag}.",
+        canonical_base=f"{SITE_URL}/blog/tag/{quote(tag)}", noindex=True)   # thin page, links still count
+
+
+def _not_found(path):
+    """Minimal 404 (still server-rendered) so crawlers get a clean 404."""
+    return _page(f"Not found | {BRAND} Blog", "This article could not be found.",
+                 '<section class="article"><h1>Post not found</h1>'
+                 f'<p><a href="{SITE_URL}/blog">← Back to the blog</a></p></section>',
+                 canonical=f"{SITE_URL}/blog/{path}", noindex=True), 404
 
 
 @blog_bp.get("/blog/<slug>")
+@_cached
 def blog_post(slug):
+    if slug not in _live_slugs():        # made-up addresses never reach the database
+        return _not_found(quote(slug))
     post = BlogPost.query.filter(_live_filter(), BlogPost.slug == slug).first()
     if not post:
-        # Minimal 404 (still server-rendered) so crawlers get a clean 404.
-        return _page(f"Not found — {BRAND} Blog", "This article could not be found.",
-                     '<section class="article"><h1>Post not found</h1>'
-                     f'<p><a href="{SITE_URL}/blog">← Back to the blog</a></p></section>',
-                     canonical=f"{SITE_URL}/blog/{_html.escape(slug)}", noindex=True), 404
+        return _not_found(quote(slug))
 
-    try:
-        post.views = (post.views or 0) + 1
-        # A scheduled post whose time has arrived self-corrects to published.
-        if post.status == "scheduled" and post.published_at and post.published_at <= datetime.utcnow():
+    # A scheduled post whose time has arrived self-corrects to published.
+    if post.status == "scheduled":
+        try:
             post.status = "published"
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
+            db.session.commit()
+            _ping_search_engines(f"{SITE_URL}/blog/{post.slug}")
+        except Exception:
+            db.session.rollback()
 
-    body_html = _render_embeds(post.body_html or "")
+    plain = blog_tools.unlink_dead(public_html(post.body_html), _live_slugs())
+    body_html = _render_embeds(plain)
     body_html, toc_items = _add_toc(body_html)
     # Stored naive UTC → mark as UTC for schema.org / <time> correctness.
     date_iso = (post.published_at.isoformat() + "Z") if post.published_at else ""
     mod_iso = (post.updated_at.isoformat() + "Z") if post.updated_at else date_iso
     date_h = post.published_at.strftime("%B %d, %Y") if post.published_at else ""
-    cover = (f'<img class="cover" src="{_html.escape(post.cover_image_url)}" '
-             f'alt="{_html.escape(post.title)}" loading="eager">'
+    media = _media_of(post.cover_image_url)
+    size = f' width="{media.width}" height="{media.height}"' if media and media.width else ""
+    cover = (f'<img class="cover" src="{_html.escape(post.cover_image_url, quote=True)}"{size} '
+             f'alt="{_html.escape((media.alt_text if media else "") or post.title, quote=True)}" fetchpriority="high">'
              if post.cover_image_url else "")
-    tags = "".join(f'<span class="tag">{_html.escape(t)}</span>'
-                   for t in (post.tags or []))
     canonical = post.canonical_url or f"{SITE_URL}/blog/{post.slug}"
-    og_image = post.og_image_url or post.cover_image_url or f"{SITE_URL}/og-image.png"
+    og_image = _abs(post.og_image_url or post.cover_image_url) or f"{SITE_URL}/og-image.png"
 
     # Clickable category chip + crumb
     cat_name = post.category or "Article"
@@ -923,12 +1150,12 @@ def blog_post(slug):
         '</div>')
 
     # Related posts: same category first, then most recent, excluding self.
-    related = (BlogPost.query.filter(_live_filter(), BlogPost.id != post.id,
+    related = (_light().filter(_live_filter(), BlogPost.id != post.id,
                                      BlogPost.category == post.category)
                .order_by(BlogPost.published_at.desc()).limit(3).all())
     if len(related) < 3:
         seen = {p.id for p in related} | {post.id}
-        for m in (BlogPost.query.filter(_live_filter())
+        for m in (_light().filter(_live_filter())
                   .order_by(BlogPost.published_at.desc()).limit(8).all()):
             if m.id not in seen:
                 related.append(m); seen.add(m.id)
@@ -942,65 +1169,92 @@ def blog_post(slug):
 <nav class="crumbs"><a href="{SITE_URL}/">Home</a> › <a href="{SITE_URL}/blog">Blog</a> › {crumb_cat}<span>{_html.escape(post.title)}</span></nav>
 {cat_html}
 <h1>{_html.escape(post.title)}</h1>
-<div class="byline">By {_html.escape(post.author_name or BRAND)} · <time datetime="{date_iso}">{date_h}</time> · {post.reading_minutes or 1} min read · {_fmt_views(post.views)} views</div>
+<div class="byline">By {_html.escape(post.author_name or BRAND)} · <time datetime="{date_iso}">{date_h}</time> · {post.reading_minutes or 1} min read{_views(post)}</div>
 {cover}
 <div class="prose">{body_html}</div>
 <div class="tags">{tags}</div>
 {share}
-<div class="endcta"><h3>Run your community on autopilot</h3>
-<p>{BRAND} moderates, engages and grows your Telegram &amp; Discord groups 24/7.</p>
+<div class="endcta"><h3>Try it in your own group</h3>
+<p>Add {BRAND} to a Telegram group or Discord server and turn on only the rules you need. Free to start.</p>
 <a class="cta" href="{SITE_URL}/register">Start free</a></div>
 {related_html}
 <p class="back"><a href="{SITE_URL}/blog">← Back to all articles</a></p>
 </article>"""
 
-    img_for_ld = (og_image or "").replace('"', "")
-    jsonld = (
-        '{"@context":"https://schema.org","@type":"BlogPosting",'
-        f'"headline":{_json_str(post.title)},'
-        f'"description":{_json_str(_meta_desc(post))},'
-        f'"image":["{img_for_ld}"],'
-        f'"datePublished":"{date_iso}",'
-        f'"dateModified":"{mod_iso}",'
-        f'"author":{{"@type":"Organization","name":{_json_str(post.author_name or BRAND)}}},'
-        f'"publisher":{{"@type":"Organization","name":"{BRAND}",'
-        f'"logo":{{"@type":"ImageObject","url":"{SITE_URL}/icons/icon-192.png"}}}},'
-        f'"mainEntityOfPage":{{"@type":"WebPage","@id":"{canonical}"}}}}'
-    )
-    title = post.meta_title or f"{post.title} — {BRAND} Blog"
+    crumbs = [("Home", SITE_URL + "/"), ("Blog", f"{SITE_URL}/blog"), (cat_name, cat_link), (post.title, canonical)]
+    org = {"@type": "Organization", "name": BRAND, "url": SITE_URL,
+           "logo": {"@type": "ImageObject", "url": f"{SITE_URL}/icons/icon-192.png"}}
+    graph = [{
+        "@type": "BlogPosting", "headline": post.title, "description": _meta_desc(post), "image": [og_image],
+        "datePublished": date_iso, "dateModified": mod_iso, "inLanguage": "en",
+        "author": {**org, "name": post.author_name or BRAND}, "publisher": org,
+        "articleSection": cat_name, "keywords": ", ".join(post.tags or []),
+        "wordCount": len(re.findall(r"\w+", _strip_tags(plain))),
+        "mainEntityOfPage": {"@type": "WebPage", "@id": canonical},
+    }, {
+        "@type": "BreadcrumbList", "itemListElement": [
+            {"@type": "ListItem", "position": i, "name": n, "item": u} for i, (n, u) in enumerate(crumbs, 1)],
+    }]
+    faq = blog_tools.faq_pairs(plain)
+    if faq:
+        graph.append({"@type": "FAQPage", "mainEntity": [
+            {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faq]})
+    jsonld = json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False)
+    title = post.meta_title or f"{post.title} | {BRAND}"
     return _page(title, _meta_desc(post), body, canonical=canonical,
                  og_image=og_image, noindex=post.noindex, jsonld=jsonld,
-                 og_type="article", sidebar=_article_sidebar(post, toc_items))
-
-
-def _json_str(s: str) -> str:
-    """JSON-encode a string for inline JSON-LD."""
-    import json
-    return json.dumps(s or "")
+                 og_type="article", sidebar=_article_sidebar(post, toc_items), slug=post.slug)
 
 
 # ════════════════════════════ PUBLIC: sitemap + RSS ════════════════════════════
 @blog_bp.get("/blog-sitemap.xml")
+@_cached
 def blog_sitemap():
-    posts = (BlogPost.query.filter(_live_filter())
-             .filter(BlogPost.noindex.is_(False))
+    posts = (BlogPost.query.filter(_live_filter(), BlogPost.noindex.is_(False))
              .order_by(BlogPost.published_at.desc()).all())
-    urls = [f"<url><loc>{SITE_URL}/blog</loc><changefreq>daily</changefreq><priority>0.8</priority></url>"]
+    urls = [f"<url><loc>{SITE_URL}/blog</loc></url>"]
+    for c in sorted({p.category for p in posts if p.category}):
+        urls.append(f"<url><loc>{SITE_URL}/blog/category/{quote(c)}</loc></url>")
     for p in posts:
         lastmod = (p.updated_at or p.published_at)
-        lm = lastmod.strftime("%Y-%m-%d") if lastmod else ""
-        urls.append(
-            f"<url><loc>{SITE_URL}/blog/{_html.escape(p.slug)}</loc>"
-            f"<lastmod>{lm}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>")
+        lm = f"<lastmod>{lastmod.strftime('%Y-%m-%d')}</lastmod>" if lastmod else ""
+        pics = [p.cover_image_url] + re.findall(r'<img[^>]*src="([^"]+)"', public_html(p.body_html))
+        images = "".join(f"<image:image><image:loc>{_html.escape(_html.unescape(_abs(u)))}</image:loc></image:image>"
+                         for u in dict.fromkeys(pics) if u and not u.startswith("data:"))
+        urls.append(f"<url><loc>{SITE_URL}/blog/{_html.escape(p.slug)}</loc>{lm}{images}</url>")
     xml = ('<?xml version="1.0" encoding="UTF-8"?>'
-           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+           'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">'
            + "".join(urls) + "</urlset>")
     return Response(xml, content_type="application/xml; charset=utf-8")
 
 
+@blog_bp.get("/llms.txt")
+@_cached
+def llms_txt():
+    """A plain summary of the site for AI assistants (llmstxt.org), with every article."""
+    posts = _light().filter(_live_filter(), BlogPost.noindex.is_(False)).order_by(BlogPost.published_at.desc()).all()
+    lines = [
+        "# Telegizer", "",
+        "> Telegizer is a management bot and web dashboard for Telegram groups. Its sister product Guildizer does the "
+        "same for Discord servers. One account and one plan cover both.", "",
+        "Admins use it for spam and link filtering, warnings and bans, new member verification, welcome messages, "
+        "scheduled posts, XP and levels, giveaways, quizzes, invite tracking and analytics. The free plan uses the "
+        "shared bot. Pro is $9 a month and Enterprise is $49 a month; both allow custom bots under your own name.", "",
+        "## Product", "",
+        f"- [Telegizer for Telegram]({SITE_URL}/): what the bot does",
+        f"- [Guildizer for Discord]({SITE_URL}/guildizer-landing): the Discord version",
+        f"- [Pricing]({SITE_URL}/pricing): plans and limits", "", "## Guides", ""]
+    one_line = lambda s: re.sub(r"\s+", " ", s or "").strip()
+    lines += [f"- [{one_line(p.title)}]({SITE_URL}/blog/{p.slug}): {one_line(p.meta_description or p.excerpt)}" for p in posts] \
+        or [f"- [Blog]({SITE_URL}/blog)"]
+    return Response("\n".join(lines) + "\n", content_type="text/plain; charset=utf-8")
+
+
 @blog_bp.get("/blog/feed.xml")
+@_cached
 def blog_rss():
-    posts = (BlogPost.query.filter(_live_filter())
+    posts = (_light().filter(_live_filter())
              .order_by(BlogPost.published_at.desc()).limit(30).all())
     items = []
     for p in posts:
@@ -1020,17 +1274,17 @@ def blog_rss():
 
 # ── Self-contained dark-theme styles for the public blog (brand-aligned) ────────
 _CSS = """
-:root{--bg:#0b0d12;--bg2:#12151c;--card:#151922;--bd:#222836;--tx:#e7eaf0;--mut:#9aa3b2;--pl:#9d6cf7;--bl:#3d8ef8}
+:root{--bg:#0f1012;--bg2:#131416;--card:#18191c;--bd:#26272b;--tx:#ececee;--mut:#a3a5ac;--pl:#8cc2f7;--bl:#4a9ff5;--on:#0f1012}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
 a{color:var(--bl);text-decoration:none}a:hover{text-decoration:underline}
-.topbar{position:sticky;top:0;z-index:50;background:rgba(11,13,18,.82);backdrop-filter:saturate(160%) blur(10px);-webkit-backdrop-filter:saturate(160%) blur(10px);border-bottom:1px solid var(--bd)}
+.topbar{position:sticky;top:0;z-index:50;background:rgba(15,16,18,.88);backdrop-filter:saturate(160%) blur(10px);-webkit-backdrop-filter:saturate(160%) blur(10px);border-bottom:1px solid var(--bd)}
 .nav{display:flex;align-items:center;justify-content:space-between;padding:13px 24px;max-width:1180px;margin:0 auto}
 .brand{font-weight:800;font-size:1.2rem;color:#fff}
 .nav nav{display:flex;gap:20px;align-items:center}
 .nav nav a:not(.cta){color:var(--mut);font-weight:600}.nav nav a:not(.cta):hover{color:var(--tx);text-decoration:none}
-.nav .cta,.cta{background:linear-gradient(135deg,var(--pl),var(--bl));color:#fff;padding:9px 16px;border-radius:9px;font-weight:600;display:inline-block}
+.nav .cta,.cta{background:var(--bl);color:var(--on);padding:9px 16px;border-radius:9px;font-weight:600;display:inline-block}
 .cta:hover{text-decoration:none;opacity:.92}
 main{max-width:1180px;margin:0 auto;padding:0 24px}
 main.has-side{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:48px;align-items:start}
@@ -1040,7 +1294,7 @@ main.has-side{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:48px;al
 .side-inner{display:flex;flex-direction:column}
 .widget{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:18px;margin-bottom:18px}
 .widget h3{margin:0 0 12px;font-size:1rem;color:var(--tx)}
-.widget.cta-card{background:linear-gradient(135deg,rgba(157,108,247,.16),rgba(61,142,248,.12));border-color:#2c3550}
+.widget.cta-card{background:var(--card)}
 .widget.cta-card p{color:var(--mut);font-size:.9rem;margin:0 0 14px}
 .widget.cta-card .cta{display:block;text-align:center}
 .recent ul{list-style:none;margin:0;padding:0}
@@ -1068,23 +1322,22 @@ main.has-side{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:48px;al
 .search form,.newsletter form{display:flex;flex-direction:column;gap:9px}
 .search input,.newsletter input[type=email]{background:var(--bg2);border:1px solid var(--bd);border-radius:9px;padding:10px 12px;color:var(--tx);font-size:.92rem;width:100%}
 .search input:focus,.newsletter input:focus,.hero-search input:focus{outline:none;border-color:var(--pl)}
-.search button,.newsletter button{background:linear-gradient(135deg,var(--pl),var(--bl));color:#fff;border:0;border-radius:9px;padding:10px;font-weight:700;cursor:pointer;font-size:.92rem}
+.search button,.newsletter button{background:var(--bl);color:var(--on);border:0;border-radius:9px;padding:10px;font-weight:700;cursor:pointer;font-size:.92rem}
 .search button:hover,.newsletter button:hover,.hero-search button:hover{opacity:.92}
 .newsletter p{color:var(--mut);font-size:.85rem;margin:0 0 12px}
 .hero-search{margin-top:20px;display:flex;gap:8px;max-width:460px}
 .hero-search input{flex:1;background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:11px 14px;color:var(--tx);font-size:.95rem}
-.hero-search button{background:linear-gradient(135deg,var(--pl),var(--bl));color:#fff;border:0;border-radius:10px;padding:11px 20px;font-weight:700;cursor:pointer}
+.hero-search button{background:var(--bl);color:var(--on);border:0;border-radius:10px;padding:11px 20px;font-weight:700;cursor:pointer}
 .notice{text-align:center;padding:60px 0}
 .hero-blog{padding:48px 0 28px;border-bottom:1px solid var(--bd);margin-bottom:32px}
-.hero-blog h1{font-size:2.2rem;margin:0 0 10px;letter-spacing:-.02em}
+.hero-blog h1{font-weight:600;font-size:2.2rem;margin:0 0 10px;letter-spacing:-.02em}
 .lede{color:var(--mut);font-size:1.1rem;margin:0;max-width:640px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px;padding-bottom:60px}
-.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;transition:transform .15s,border-color .15s}
-.card:hover{transform:translateY(-3px);border-color:#33405c}
-.thumb{display:block;height:170px;background-size:cover;background-position:center;background-color:#1b2030}
-.thumb.noimg{background:linear-gradient(135deg,rgba(157,108,247,.25),rgba(61,142,248,.18))}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;transition:border-color .15s}
+.card:hover{border-color:var(--mut)}
+.thumb{display:block;aspect-ratio:16/9;background:var(--bg2)}.thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .card-body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
-.card-meta{color:var(--pl);font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.card-meta{color:var(--pl);font-size:.8rem;font-weight:600}
 .card h2{font-size:1.15rem;margin:0;line-height:1.35}
 .card h2 a{color:#fff}
 .card-body p{color:var(--mut);font-size:.92rem;margin:0;flex:1}
@@ -1093,20 +1346,22 @@ main.has-side{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:48px;al
 .article{max-width:760px;margin:0 auto;padding:32px 0 60px}
 .crumbs{color:var(--mut);font-size:.82rem;margin-bottom:18px}
 .crumbs span{color:var(--tx)}
-.cat{color:var(--pl);font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:.74rem;margin-bottom:8px}
-.article h1{font-size:2.3rem;line-height:1.2;letter-spacing:-.02em;margin:0 0 14px}
+.cat{color:var(--pl);font-weight:600;font-size:.85rem;margin-bottom:8px}
+.article h1{font-weight:600;font-size:2.3rem;line-height:1.2;letter-spacing:-.02em;margin:0 0 14px}
 .byline{color:var(--mut);font-size:.9rem;margin-bottom:24px}
 .cover{width:100%;height:auto;border-radius:14px;margin:0 0 28px;display:block}
 .prose{font-size:1.08rem}
 .prose h2{font-size:1.6rem;margin:2em 0 .6em;letter-spacing:-.01em;scroll-margin-top:90px}
 .prose h3{font-size:1.28rem;margin:1.6em 0 .5em}
 .prose p{margin:0 0 1.2em}
+.prose .answer{background:var(--bg2);border:1px solid var(--bd);border-radius:12px;padding:16px 20px;margin:0 0 1.6em}.prose .answer p:last-child{margin:0}
+.prose table{display:block;overflow-x:auto}
 .prose img{max-width:100%;height:auto;display:block;margin:1.6em auto;border-radius:12px}
 .prose figure{margin:1.6em 0}.prose figcaption{color:var(--mut);font-size:.85rem;text-align:center;margin-top:8px}
 .prose ul,.prose ol{margin:0 0 1.2em;padding-left:1.4em}.prose li{margin:.4em 0}
 .prose a{text-decoration:underline}
 .prose blockquote{margin:1.6em 0;padding:14px 20px;border-left:3px solid var(--pl);background:var(--bg2);border-radius:0 10px 10px 0;color:var(--tx)}
-.prose pre{background:#0d1017;border:1px solid var(--bd);border-radius:10px;padding:16px;overflow:auto;font-size:.9rem}
+.prose pre{background:var(--bg2);border:1px solid var(--bd);border-radius:10px;padding:16px;overflow:auto;font-size:.9rem}
 .prose code{background:var(--bg2);padding:2px 6px;border-radius:6px;font-size:.9em}
 .prose pre code{background:none;padding:0}
 .prose table{width:100%;border-collapse:collapse;margin:1.4em 0}
@@ -1127,7 +1382,7 @@ main.has-side{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:48px;al
 .related h2{font-size:1.4rem;margin:0 0 18px}
 .pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 0 60px;color:var(--mut)}
 .pager a{font-weight:600}.pageno{font-size:.85rem}
-.endcta{background:linear-gradient(135deg,rgba(157,108,247,.12),rgba(61,142,248,.1));border:1px solid var(--bd);border-radius:16px;padding:28px;text-align:center;margin:36px 0}
+.endcta{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:28px;text-align:center;margin:36px 0}
 .endcta h3{margin:0 0 8px;font-size:1.3rem}.endcta p{color:var(--mut);margin:0 0 18px}
 .back{margin-top:30px}
 footer{border-top:1px solid var(--bd);margin-top:60px;padding:48px 24px 26px;color:var(--mut);font-size:.9rem;background:var(--bg2)}
@@ -1137,7 +1392,7 @@ footer .wrap{max-width:1180px;margin:0 auto}
 .foot-brand p{margin:.4em 0 16px;max-width:280px;color:var(--mut)}
 .socials{display:flex;gap:10px}
 .socials a{display:grid;place-items:center;width:38px;height:38px;border:1px solid var(--bd);border-radius:9px;color:var(--mut);background:var(--card)}
-.socials a:hover{color:#fff;border-color:var(--pl);text-decoration:none}
+.socials a:hover{color:var(--tx);border-color:var(--pl);text-decoration:none}
 .socials svg{width:18px;height:18px;fill:currentColor}
 .foot-col h4{color:var(--tx);font-size:.95rem;margin:0 0 12px}
 .foot-col a{display:block;color:var(--mut);margin:.55em 0}.foot-col a:hover{color:var(--tx)}
@@ -1145,16 +1400,15 @@ footer .wrap{max-width:1180px;margin:0 auto}
 .foot-bottom{border-top:1px solid var(--bd);margin-top:34px;padding-top:20px;text-align:center;color:var(--mut);font-size:.82rem}
 @media(max-width:980px){main.has-side{grid-template-columns:1fr}.sidebar{position:static;margin-top:44px}.content .article{max-width:none}}
 @media(max-width:860px){.foot-grid{grid-template-columns:1fr 1fr}.foot-news{grid-column:1/-1}}
-@media(max-width:600px){.hero-blog h1{font-size:1.8rem}.article h1{font-size:1.7rem}.foot-grid{grid-template-columns:1fr}.hero-search{flex-wrap:wrap}}
+@media(max-width:600px){.prose table{font-size:.86rem;line-height:1.45}.prose th,.prose td{padding:7px 8px;overflow-wrap:anywhere;hyphens:auto}.hero-blog h1{font-size:1.8rem}.article h1{font-size:1.7rem}.foot-grid{grid-template-columns:1fr}.hero-search{flex-wrap:wrap}}
 /* ── Day/night toggle button (header) ─────────────────────────────────────── */
 .theme-form{display:flex;margin:0;padding:0}
 .theme-toggle{display:grid;place-items:center;width:38px;height:38px;background:var(--bg2);border:1px solid var(--bd);border-radius:9px;color:var(--mut);cursor:pointer;padding:0}
 .theme-toggle:hover{color:var(--tx);border-color:var(--pl)}
 .theme-toggle svg{width:18px;height:18px;fill:currentColor}
 /* ── Light (day) palette — applied when the reader picks day mode ──────────── */
-:root[data-theme=light]{--bg:#ffffff;--bg2:#f4f6fa;--card:#ffffff;--bd:#e4e8ef;--tx:#171a21;--mut:#5b6472;--pl:#7c3aed;--bl:#2563eb}
+:root[data-theme=light]{--bg:#ffffff;--bg2:#f5f6f7;--card:#ffffff;--bd:#e3e4e7;--tx:#17181b;--mut:#5c5f67;--pl:#1f5f9f;--bl:#1f6ab5;--on:#ffffff}
 [data-theme=light] .topbar{background:rgba(255,255,255,.85)}
 [data-theme=light] .brand,[data-theme=light] .foot-brand .brand,[data-theme=light] .card h2 a{color:#171a21}
 [data-theme=light] .prose pre{background:#f4f6fa;border-color:var(--bd)}
-[data-theme=light] .thumb{background-color:#e9edf3}
 """

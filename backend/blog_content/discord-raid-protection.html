@@ -1,0 +1,107 @@
+<!--
+{
+ "title": "Discord Raid Protection: Settings to Turn On Today",
+ "excerpt": "How to protect a Discord server against raids from outside and damage from inside, with a plan for the day it happens.",
+ "category": "Discord",
+ "tags": [
+  "discord",
+  "raid",
+  "security",
+  "anti-nuke"
+ ],
+ "keyword": "discord raid protection",
+ "meta": "Discord raid protection in the right order: verification level, raid alerts, permissions, anti-nuke limits, and what to do while a raid is going on."
+}
+-->
+
+<!--image {"kind": "cover", "file": "discord-raid-protection", "alt": "Discord server security settings with raid alerts and verification level switched on", "caption": "", "prompt": "A settings panel titled \"Safety\" with four rows: \"Verification level: Medium\", \"Raid alerts: on\", \"Mention limit: on\", \"Two-factor for staff: on\". On the right a small bar chart of joins with one tall bar labelled \"raid\". Headline: \"Ready before the raid\"."}-->
+
+<div class="answer"><p>For solid Discord raid protection, set the verification level to Medium or higher, turn on raid alerts under Safety Setup, take dangerous permissions away from everyone who doesn't need them, and limit how much a single admin can delete. The first two stop crowds, the last two stop insiders.</p></div>
+
+<p>Two different things are called a raid. In one, a crowd of accounts joins and floods the channels. In the other, usually called a nuke, a single account with admin rights deletes channels and bans members. They need different answers.</p>
+
+<h2>Against crowds from outside</h2>
+
+<h3>Verification level</h3>
+<p>Under Server Settings, Safety Setup, choose how much an account has to prove before it can write:</p>
+
+<table>
+<thead><tr><th>Level</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>Low</td><td>Verified email</td></tr>
+<tr><td>Medium</td><td>Registered on Discord for more than 5 minutes</td></tr>
+<tr><td>High</td><td>Member of your server for more than 10 minutes</td></tr>
+<tr><td>Highest</td><td>Verified phone number</td></tr>
+</tbody>
+</table>
+
+<p>Medium suits most public servers. Go to High for the evening when something is brewing. Highest shuts out many honest members, so keep it for emergencies. Members who have a role skip this check, which is worth knowing if your bot gives everyone a role on arrival.</p>
+
+<h3>Raid alerts</h3>
+<p>In the same place, Discord can <a href="https://support.discord.com/hc/en-us/articles/10989121220631" target="_blank" rel="noopener">watch for unusual joins</a>, post an alert in a channel you choose and ask new members for a captcha for an hour. Send the alerts to a channel that staff have switched to notify.</p>
+
+<h3>AutoMod</h3>
+<p>Set a mention limit and block invite links. A raid that can't ping anyone is far less fun. See <a href="/blog/discord-automod-setup">Discord AutoMod setup</a>.</p>
+
+<!--image {"kind": "inline", "file": "discord-verification-levels", "alt": "The four Discord verification levels from Low to Highest", "caption": "Medium for every day, High when trouble is coming.", "prompt": "Four steps rising from left to right labelled \"Low: email\", \"Medium: 5 min on Discord\", \"High: 10 min on server\", \"Highest: phone\". The step \"Medium\" has a blue outline."}-->
+
+<h2>Against damage from inside</h2>
+
+<p>Most destroyed servers weren't hacked by a genius. A staff member clicked a fake login page or scanned a QR code, and the attacker used their account.</p>
+
+<p><strong>Hand out less.</strong> Administrator overrides every other setting. Almost nobody needs it. Moderators need timeouts, message deletion and perhaps kicks.</p>
+
+<p><strong>Watch these permissions:</strong> Administrator, Manage Server, Manage Roles, Manage Channels, Manage Webhooks, Ban Members, Mention Everyone. Go through your roles and ask of each one who has it and why.</p>
+
+<p><strong>Two-factor for staff.</strong> You can require it for moderation actions under Safety Setup.</p>
+
+<p><strong>Mind the order of roles.</strong> A person or a bot can only act on roles below their own. Your security bot belongs near the top, or it can do nothing about a rogue admin.</p>
+
+<p><strong>Set an anti-nuke limit.</strong> A bot can count how many channels, roles or members one account removes in a short time, and take that account's roles when it goes too far. <a href="/guildizer-landing">Guildizer</a> includes this in the free plan. No bot can stop the server owner or anyone ranked above it.</p>
+
+<p><strong>Keep a copy.</strong> A backup of roles, channels and permissions turns a lost week into a lost evening. Messages can't be restored.</p>
+
+<h2>During a raid</h2>
+
+<ol>
+<li><strong>Pause invites.</strong> Discord has a switch for it in the invite settings and in the raid alert. New people can't join for a while.</li>
+<li><strong>Raise verification</strong> to High or Highest.</li>
+<li><strong>Lock the main channels</strong> by taking Send Messages from everyone, or use a bot's lockdown command.</li>
+<li><strong>Say one sentence</strong> to your members and ask them not to open links.</li>
+<li><strong>Ban by time of joining.</strong> Everyone from the last ten minutes is suspicious. Check the list before you confirm.</li>
+<li><strong>Reopen slowly</strong>, with verification left on High for a day.</li>
+</ol>
+
+<p>If it's an insider, do something else first: remove every role from the account that causes the damage. Then look for webhooks and bots it added, and delete them. Webhooks keep posting after the person is gone.</p>
+
+<h2>After it's over</h2>
+
+<p>Look in the audit log for what happened and how they got in. If a staff account was stolen, its owner has to change the password, which also logs out all devices, before they get their roles back.</p>
+
+<p>Report the accounts to Discord. And talk to your staff about the login page or the QR code, without blame. People who are afraid of trouble report late.</p>
+
+<h2>A 15 minute check for today</h2>
+
+<ul>
+<li>Verification level at least Medium</li>
+<li>Raid alerts on, sent to a channel someone reads</li>
+<li>Administrator limited to two or three people</li>
+<li>Two-factor required for moderation</li>
+<li>Mention limit on</li>
+<li>Bot role above the roles it has to control</li>
+<li>Old webhooks and unused bots removed</li>
+</ul>
+
+<h2>Frequently asked questions</h2>
+
+<h3>What is a Discord nuke?</h3>
+<p>An attack from inside. An account with high permissions deletes channels, bans members or spams through webhooks within seconds.</p>
+
+<h3>Does Discord stop raids by itself?</h3>
+<p>It helps with alerts, captchas and verification. You have to set them up, and they do little against a stolen admin account.</p>
+
+<h3>Can deleted channels be restored?</h3>
+<p>Not by Discord. A bot backup can rebuild the channels and permissions, and the messages are gone.</p>
+
+<h3>Should every member need a phone number?</h3>
+<p>Only for a short time during an attack. It keeps out many real people.</p>

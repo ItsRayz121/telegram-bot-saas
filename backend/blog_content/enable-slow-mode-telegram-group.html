@@ -1,0 +1,100 @@
+<!--
+{
+ "title": "How to Enable Slow Mode in a Telegram Group",
+ "excerpt": "Slow mode makes each member wait between messages. How to switch it on, which interval to pick and when to use something else.",
+ "category": "Guides",
+ "tags": [
+  "telegram",
+  "moderation",
+  "slow mode",
+  "group management"
+ ],
+ "keyword": "enable slow mode in a telegram group",
+ "meta": "Enable slow mode in a Telegram group in five steps, choose the right interval, and learn why the option is missing and why no bot can switch it on."
+}
+-->
+
+<!--image {"kind": "cover", "file": "enable-slow-mode-telegram-group", "alt": "Telegram group with slow mode on and a countdown next to the message field", "caption": "", "prompt": "A chat window with four message bubbles and a text field at the bottom that shows a countdown \"0:24\" instead of the send button. On the right a slider titled \"Slow mode\" with marks \"Off, 5s, 10s, 30s, 1m, 5m, 15m, 1h\", set to \"30s\" in blue. Headline: \"Slow the chat down\"."}-->
+
+<div class="answer"><p>To enable slow mode in a Telegram group, tap the group name, then Edit and Permissions, scroll to Slow Mode and pick an interval between 5 seconds and 1 hour. Each member then has to wait that long between messages. Admins aren't affected.</p></div>
+
+<p>It takes a minute, and only the owner or an admin who may ban users can do it. It has to be done by a person in the Telegram app, because Telegram gives bots no way to change this setting.</p>
+
+<h2>Step by step</h2>
+
+<ol>
+<li>Open the group and tap its name at the top.</li>
+<li>Tap <strong>Edit</strong> (the pencil).</li>
+<li>Open <strong>Permissions</strong>.</li>
+<li>Find <strong>Slow Mode</strong> and move the slider to an interval.</li>
+<li>Save. Members now see a countdown before they can write again.</li>
+</ol>
+
+<p>On <strong>Telegram Desktop</strong>, click the group name, open the menu with the three dots, choose Manage Group and then Permissions. The names differ a little between versions.</p>
+
+<p>To switch it off, go the same way and set it to Off.</p>
+
+<h2>Which interval to pick</h2>
+
+<table>
+<thead><tr><th>Interval</th><th>Use it when</th></tr></thead>
+<tbody>
+<tr><td>5 to 15 seconds</td><td>The chat is lively and slightly too fast</td></tr>
+<tr><td>30 seconds to 1 minute</td><td>Several hundred people talk at once</td></tr>
+<tr><td>5 minutes</td><td>A question round or a heated debate</td></tr>
+<tr><td>15 minutes to 1 hour</td><td>Every member should post once, for example a feedback thread</td></tr>
+</tbody>
+</table>
+
+<p>Start low. With 10 seconds, people stop splitting one thought over five messages, and that alone calms many groups. Beyond a minute, real conversation gets difficult, because nobody can answer a question about their own post.</p>
+
+<!--image {"kind": "inline", "file": "telegram-slow-mode-settings", "alt": "Slow mode slider in the permissions of a Telegram group", "caption": "Start with 10 or 30 seconds. You can change it at any time.", "prompt": "A panel titled \"Permissions\" with two rows of switches and below them a slider labelled \"Slow mode\" set to \"30s\". A small grey note under the slider: \"Members can send one message every 30 seconds\"."}-->
+
+<h2>What slow mode does and doesn't do</h2>
+
+<p>It limits how often one person writes. It doesn't check what they write, so a spammer with a slow hand still gets their link through. For that you need <a href="/blog/stop-spam-telegram-group">filters and permissions</a>.</p>
+
+<p>It doesn't stop a raid either. A hundred accounts can each send one message, and that's still a hundred messages. In that case, close the chat for everyone, as described in <a href="/blog/telegram-raid">what to do during a raid</a>.</p>
+
+<p>It's at its best when the people are fine and the pace is the problem: a launch, a match, a live event, a debate that is getting loud.</p>
+
+<h2>Tell people first</h2>
+
+<p>A countdown that appears without notice looks like a punishment. One line is enough: "Slow mode is on for the next two hours so everyone can follow. 30 seconds between messages."</p>
+
+<p>Then switch it off again. Slow mode left on after an event makes a group quieter week by week, and people don't say why they stopped writing.</p>
+
+<h2>If the noise doesn't stop</h2>
+
+<p>Constant noise usually has another cause, such as three subjects in one chat. <a href="/blog/telegram-topics">Topics</a> fix that better than a waiting time.</p>
+
+<p>If two or three people write most of the messages, a friendly private word helps more than slowing down everyone. A mute of an hour is the next step.</p>
+
+<h2>Why you can't see the option</h2>
+
+<ul>
+<li>You're not the owner, or your admin rights don't include banning users.</li>
+<li>You're in a channel. Slow mode exists only in groups.</li>
+<li>The app is out of date. Try Telegram Desktop or the web version.</li>
+<li>It's a very small, newly created group. Telegram may have to upgrade it first, which happens when you change a permission.</li>
+</ul>
+
+<h2>Slow mode and Telegizer</h2>
+
+<p><a href="/">Telegizer</a> can't switch slow mode on, and neither can any other bot. It works alongside it: Telegram handles the waiting time, and the bot looks after spam, links, repeated messages and warnings. You can also set a flood limit in the bot, which acts only on people who send many messages in a few seconds and leaves everyone else alone. In many groups that is the gentler choice.</p>
+
+<p>Telegram introduced the feature in 2019, and its <a href="https://telegram.org/blog/silent-messages-slow-mode" target="_blank" rel="noopener">announcement</a> is still a good short description.</p>
+
+<h2>Frequently asked questions</h2>
+
+<h3>Does slow mode apply to admins?</h3>
+<p>No. The owner and the admins can write without waiting.</p>
+
+<h3>Can a bot turn on slow mode in Telegram?</h3>
+<p>No. Telegram offers this setting only to people using the app.</p>
+
+<h3>Can I enable slow mode for one person?</h3>
+<p>No, it applies to all members. For one person, use a mute or a restriction with a time limit.</p>
+
+<h3>Do edited messages count?</h3>
+<p>Editing doesn't start a new countdown. Members can correct a message while they wait.</p>

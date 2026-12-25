@@ -1,0 +1,88 @@
+<!--
+{
+ "title": "Telegram Captcha Bot: How to Verify New Members",
+ "excerpt": "Button, question or approval? How to check new Telegram members without scaring off the real ones.",
+ "category": "Telegram",
+ "tags": [
+  "telegram",
+  "verification",
+  "captcha",
+  "spam"
+ ],
+ "keyword": "telegram captcha bot",
+ "meta": "How a Telegram captcha bot works, which check to choose, a sensible time limit, and how join requests and the new guardian bots compare with it."
+}
+-->
+
+<!--image {"kind": "cover", "file": "telegram-captcha-bot", "alt": "Telegram captcha bot asking a new member to answer a question before writing in the group", "caption": "", "prompt": "A chat window with a system line \"Maya joined the group\" and a bot message \"Hi Maya, which animal is in our logo?\" with three buttons \"Fox\", \"Owl\", \"Whale\". A small timer reads \"4:58\". Headline: \"Check new members at the door\"."}-->
+
+<div class="answer"><p>A Telegram captcha bot mutes each new member until they pass a small test, such as pressing a button or answering a question, and removes them if they don't answer in time. For most groups, a question about the group with three buttons and a five minute limit is the best balance.</p></div>
+
+<p>Automated accounts join groups by the thousand. They don't read, so any step that needs reading stops the majority of them. The skill is in picking a step that costs a real person two seconds and no annoyance.</p>
+
+<h2>The kinds of check</h2>
+
+<table>
+<thead><tr><th>Check</th><th>Stops</th><th>Effort for a person</th></tr></thead>
+<tbody>
+<tr><td>Press a button</td><td>Simple bots that only join and post</td><td>One tap</td></tr>
+<tr><td>Question with buttons</td><td>Bots that press any button</td><td>A few seconds</td></tr>
+<tr><td>Question with a typed answer</td><td>Most automation</td><td>Ten seconds, some give up</td></tr>
+<tr><td>Maths or picture captcha</td><td>Most automation</td><td>Annoying on a phone</td></tr>
+<tr><td>Admin approval</td><td>Nearly everything</td><td>Has to wait for you</td></tr>
+</tbody>
+</table>
+
+<p>I would start with the question. Pick something that people who belong there know without thinking, like the city in the group's name or the animal in the logo. Avoid trick questions. The people who fail those are your members, because the bot running the other side has all the time in the world.</p>
+
+<h2>Settings that matter</h2>
+
+<p><strong>Time limit.</strong> Five minutes works well. With 30 seconds you lose people who joined and then answered the door. With an hour, the unverified accounts pile up.</p>
+
+<p><strong>What happens on failure.</strong> Remove the person, and let them join again. A permanent ban punishes someone whose phone lost signal.</p>
+
+<p><strong>Number of tries.</strong> Two or three.</p>
+
+<p><strong>Where the check appears.</strong> In the group it's visible and simple, and at busy times it clutters the chat. In a private chat it's tidy, but a bot can't write to someone who hasn't pressed Start, so it needs an extra step. If your group uses topics, give the check a topic of its own.</p>
+
+<p><strong>Clean up.</strong> Have the bot delete its question once the person passed. Otherwise the chat becomes a list of greetings.</p>
+
+<!--image {"kind": "inline", "file": "telegram-verification-settings", "alt": "Verification settings with a question, a five minute limit and three attempts", "caption": "Good starting values for a public group.", "prompt": "A settings panel titled \"New member check\" with four rows: \"Type: Question with buttons\", \"Time limit: 5 minutes\", \"Attempts: 3\", \"If failed: Remove, may rejoin\". A blue switch at the top is on."}-->
+
+<h2>Join requests: a check without a bot</h2>
+
+<p>You can create an invite link with "Request Admin Approval" switched on. People who open it wait outside until an admin lets them in. For private groups with a few new members a day, this is all you need.</p>
+
+<p>It stops working when you are asleep and forty people are waiting. A request that sits for a day is usually a member lost.</p>
+
+<h2>Guardian bots, new in 2026</h2>
+
+<p>In June 2026 Telegram let admins put a bot in charge of join requests. Telegram calls them <a href="https://telegram.org/blog/watch-apps-and-more" target="_blank" rel="noopener">guardian bots</a>. The bot can talk to the applicant in a small app window before they ever enter, so the check happens outside the chat.</p>
+
+<p>This solves the clutter problem. It is also young, so try it on a test group first, and keep a normal link ready in case the bot goes down. When the guardian is offline, nobody gets in.</p>
+
+<h2>Signs that your check is too strict</h2>
+
+<p>Compare two numbers for a week: how many people joined and how many passed. If a third fail, look at who they are. Accounts with no photo and a random name are supposed to fail. If you see normal profiles, the question is unclear or the time is too short.</p>
+
+<p>Language is a common reason. A check in English in a group where people write Spanish loses real members. Write it in the language of the group.</p>
+
+<h2>A captcha is one layer</h2>
+
+<p>Some spam is posted by hand, and those people pass any test. So combine the check with one rule for newcomers, for example no links during the first day. The rest of the setup is in <a href="/blog/stop-spam-telegram-group">how to stop spam in a Telegram group</a>.</p>
+
+<p><a href="/">Telegizer</a> has the button and question checks, with the time limit and number of tries as settings, and shows how many people passed. It's included in the free plan.</p>
+
+<h2>Frequently asked questions</h2>
+
+<h3>Does a captcha bot need to be an admin?</h3>
+<p>Yes. It has to restrict new members and remove those who fail, so it needs the Ban Users right.</p>
+
+<h3>Will a captcha reduce the number of members?</h3>
+<p>The count, yes, because fake accounts stop getting in. If real people drop out too, make the question easier.</p>
+
+<h3>Can a captcha bot check people who joined before?</h3>
+<p>Usually it only checks new arrivals. Asking everyone at once would mute your whole group, so clean up old accounts by hand.</p>
+
+<h3>What if the bot is offline?</h3>
+<p>New members come in unchecked, or stay muted if it went down in the middle of a check. Look at your member list after any outage.</p>

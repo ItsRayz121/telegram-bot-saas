@@ -84,10 +84,10 @@ def list_groups(*, page=1, per_page=50, search="", status="", bot_type="", visib
     elif bot_type == "custom":
         a.append(tg.linked_via_bot_type == "custom")
     if visibility == "public":
-        a.append(tg.username.isnot(None))
+        a.append(func.coalesce(tg.username, "") != "")
         b.append(func.coalesce(lg.c.chat_username, "") != "")
     elif visibility == "private":
-        a.append(tg.username.is_(None))
+        a.append(func.coalesce(tg.username, "") == "")
         b.append(func.coalesce(lg.c.chat_username, "") == "")
     if min_members:
         a.append(tg.member_count >= min_members)
@@ -142,19 +142,38 @@ def list_groups(*, page=1, per_page=50, search="", status="", bot_type="", visib
     return rows, total
 
 
+def connected():
+    """(id, created_at) of every listed group, for counting over time."""
+    lg = _legacy_only()
+    return union_all(
+        select(TelegramGroup.id.label("id"), TelegramGroup.created_at.label("created_at")).where(~taken_over()),
+        select(lg.c.id.label("id"), lg.c.created_at.label("created_at"))).subquery().c
+
+
+def running_bots() -> int:
+    """Bots at work in groups: every running custom bot once, plus the official bot."""
+    names = {(u or "").lstrip("@").lower() for (u,) in
+             db.session.query(Bot.bot_username).filter(Bot.is_active.is_(True)).all()}
+    names |= {(u or "").lstrip("@").lower() for (u,) in
+              db.session.query(CustomBot.bot_username).filter(CustomBot.status == "active").all()}
+    return len(names - {""}) + 1
+
+
 def counts() -> dict:
     """Totals over both places."""
     lg = _legacy_only()
-    n, running = db.session.execute(
-        select(func.count(), func.coalesce(func.sum(case((lg.c.bot_active.is_(True), 1), else_=0)), 0))
+    n, running, public = db.session.execute(
+        select(func.count(), func.coalesce(func.sum(case((lg.c.bot_active.is_(True), 1), else_=0)), 0),
+               func.coalesce(func.sum(case((func.coalesce(lg.c.chat_username, "") != "", 1), else_=0)), 0))
         .select_from(lg)).one()
+    public += TelegramGroup.query.filter(~taken_over(), func.coalesce(TelegramGroup.username, "") != "").count()
     by_type = dict(db.session.query(TelegramGroup.linked_via_bot_type, func.count(TelegramGroup.id)).filter(~taken_over())
                    .group_by(TelegramGroup.linked_via_bot_type).all())
     custom = int(by_type.pop("custom", 0)) + int(n)
     owners = union_all(
         select(TelegramGroup.owner_user_id.label("uid")).where(TelegramGroup.owner_user_id.isnot(None)),
         select(lg.c.owner_id.label("uid"))).subquery()
-    return {"legacy": int(n), "legacy_running": int(running), "custom": custom,
+    return {"legacy": int(n), "legacy_running": int(running), "custom": custom, "public": int(public),
             "official": int(sum(by_type.values())),
             "owners": db.session.execute(select(func.count(func.distinct(owners.c.uid)))).scalar() or 0}
 

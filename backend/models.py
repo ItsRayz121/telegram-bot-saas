@@ -5145,7 +5145,9 @@ class BlogMedia(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     def url(self):
-        return f"/blog/media/{self.id}"
+        # The name and ending help image search and let the CDN keep a copy.
+        ext = {"image/webp": "webp", "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif"}.get(self.content_type)
+        return f"/blog/media/{self.id}/{self.filename}.{ext}" if ext and self.filename else f"/blog/media/{self.id}"
 
     def to_dict(self):
         return {
@@ -5224,6 +5226,17 @@ class BlogPost(db.Model):
                 "noindex": bool(self.noindex),
             })
         return d
+
+
+class BlogTraffic(db.Model):
+    """Blog visits per day, article and source. Totals only: no reader is stored."""
+    __tablename__ = "blog_traffic"
+
+    day = db.Column(db.Date, primary_key=True)
+    slug = db.Column(db.String(220), primary_key=True)
+    source = db.Column(db.String(24), primary_key=True)    # google | chatgpt | youtube | direct ...
+    visits = db.Column(db.Integer, nullable=False, default=0)
+    clicks = db.Column(db.Integer, nullable=False, default=0)   # of those, clicked "Start free"
 
 
 class BlogSubscriber(db.Model):

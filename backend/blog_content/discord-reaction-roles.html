@@ -1,0 +1,102 @@
+<!--
+{
+ "title": "Discord Reaction Roles or Buttons: How to Set Up",
+ "excerpt": "Let members choose their own roles with reactions, buttons or a menu, and avoid the mistake that breaks most setups.",
+ "category": "Discord",
+ "tags": [
+  "discord",
+  "roles",
+  "reaction roles",
+  "self roles"
+ ],
+ "keyword": "discord reaction roles",
+ "meta": "Set up Discord reaction roles, buttons or menus so members pick their own roles. Steps, the permission that usually fails, and roles worth offering."
+}
+-->
+
+<!--image {"kind": "cover", "file": "discord-reaction-roles", "alt": "Discord message with buttons that let members choose their own roles", "caption": "", "prompt": "A message card titled \"Pick your roles\" with six rounded buttons in two rows: \"Events\", \"News\", \"PC\", \"Console\", \"Europe\", \"Americas\". Two of them are filled blue with a tick. Headline: \"Let members choose\"."}-->
+
+<div class="answer"><p>Discord reaction roles let members give themselves a role by reacting to a message. You need a bot, a message with the choices, and the bot's role placed above the roles it hands out. For a new setup, take buttons or a menu, because they're clearer on a phone and answer the member directly.</p></div>
+
+<p>Self-assigned roles save moderators a surprising amount of work. Nobody has to ask "can I have the event role?", and pings reach only the people who want them.</p>
+
+<h2>Reactions, buttons or a menu?</h2>
+
+<table>
+<thead><tr><th></th><th>Good for</th><th>Weak point</th></tr></thead>
+<tbody>
+<tr><td>Reactions</td><td>Old servers where people know them</td><td>An emoji doesn't explain itself, easy to click by accident</td></tr>
+<tr><td>Buttons</td><td>Up to about ten choices</td><td>Takes space in the channel</td></tr>
+<tr><td>Menu</td><td>Long lists such as games or countries</td><td>One more tap</td></tr>
+<tr><td>Discord onboarding</td><td>Choices at the time of joining</td><td>Community servers only</td></tr>
+</tbody>
+</table>
+
+<p>I'd use buttons for the few roles that matter and a menu for the long list. Reactions still work, but a member never sees whether the role arrived.</p>
+
+<h2>Set it up in five steps</h2>
+
+<ol>
+<li><strong>Create the roles.</strong> Leave their permissions empty unless the role is supposed to allow something.</li>
+<li><strong>Move the bot's role above them.</strong> Server Settings, Roles, drag it up. A bot can only give roles below its own, and this is the reason for almost every "it doesn't work".</li>
+<li><strong>Make a channel</strong> such as #roles where nobody can write.</li>
+<li><strong>Build the message</strong> in your bot's dashboard: a title, one sentence, the buttons.</li>
+<li><strong>Test it</strong> with an account that isn't an admin. Click on, click off.</li>
+</ol>
+
+<p>The bot also needs the Manage Roles permission.</p>
+
+<!--image {"kind": "inline", "file": "discord-bot-role-order", "alt": "Discord role list with the bot's role above the roles it hands out", "caption": "If the bot's role is below, it can't assign anything.", "prompt": "A vertical role list: \"Admin\", \"Bot\" with a blue outline, \"Events\", \"News\", \"Europe\". A small arrow beside the \"Bot\" row points up with the note \"must be above\"."}-->
+
+<h2>Roles worth offering</h2>
+
+<p><strong>Notifications.</strong> The most useful group by far: events, news, streams, new videos. Then you ping @Events instead of everybody, and members stop muting the server.</p>
+
+<p><strong>Region or time zone.</strong> Helps to plan events.</p>
+
+<p><strong>Platform or subject.</strong> PC or console, beginner or advanced, whatever sorts your members.</p>
+
+<p><strong>Pronouns.</strong> Many members like them. Offer several and an "ask me" option.</p>
+
+<p><strong>Colours.</strong> Harmless fun. Allow only one at a time.</p>
+
+<p><strong>Channel access.</strong> A role that opens a noisy channel, such as #politics or #memes. People who don't choose it never see it.</p>
+
+<p>Offer at most fifteen in total. With forty choices, people pick none.</p>
+
+<h2>One choice or several?</h2>
+
+<p>Set colours, regions and age groups to a single choice, so that a new pick replaces the old one. Notifications and games should allow several. Many bots call these modes "unique" or "single" and "multiple".</p>
+
+<h2>Never give these away</h2>
+
+<p>Check that no self-assigned role carries permissions like Manage Messages, Mention Everyone, Kick Members or Administrator. It happens by accident when someone copies an existing role. One wrong button can hand a stranger the keys, and the <a href="/blog/discord-raid-protection">raid protection guide</a> lists the permissions to look out for.</p>
+
+<p>The same goes for roles that prove something, such as "verified" or "over 18". A button is no proof.</p>
+
+<h2>When it stops working</h2>
+
+<ul>
+<li><strong>The button says "interaction failed":</strong> the bot is offline or was removed.</li>
+<li><strong>It answers, but the role doesn't arrive:</strong> the bot's role is too low, or it lost Manage Roles.</li>
+<li><strong>It worked and stopped:</strong> someone deleted the role and made a new one with the same name. To the bot, that's a different role. Pick it again.</li>
+<li><strong>Old reactions do nothing:</strong> many bots only see reactions made while they were online.</li>
+</ul>
+
+<h2>With Guildizer</h2>
+
+<p><a href="/guildizer-landing">Guildizer</a> offers buttons and reactions in the free plan, built in the dashboard. You choose the channel and the roles, and the dashboard tells you if the bot can't hand one out. If you want roles people earn, use <a href="/blog/discord-leveling-system">levels</a> for that and leave the buttons for preferences.</p>
+
+<h2>Frequently asked questions</h2>
+
+<h3>Can I make reaction roles without a bot?</h3>
+<p>Not with reactions. Onboarding on Community servers can give roles by question, without a bot.</p>
+
+<h3>How many roles can a Discord server have?</h3>
+<p>Discord's limit is 250 roles. You'll lose the overview long before that.</p>
+
+<h3>Why can't members see the reaction message?</h3>
+<p>Check that @everyone may see the channel and read its history.</p>
+
+<h3>Can members remove a role themselves?</h3>
+<p>Yes. They take back the reaction or press the button again, unless the bot is set to give the role only once.</p>

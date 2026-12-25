@@ -1,0 +1,86 @@
+<!--
+{
+ "title": "How to Create a Telegram Bot Without Writing Code",
+ "excerpt": "Make your own Telegram bot with BotFather, give it a name and photo, and put it to work in a group without programming.",
+ "category": "Guides",
+ "tags": [
+  "telegram",
+  "bots",
+  "botfather",
+  "beginners"
+ ],
+ "keyword": "create a telegram bot",
+ "meta": "Create a Telegram bot with BotFather in about five minutes, keep its token safe, add it to your group and connect it to a service that does the work."
+}
+-->
+
+<!--image {"kind": "cover", "file": "create-telegram-bot-botfather", "alt": "BotFather chat in Telegram showing the newbot command and a finished bot profile", "caption": "", "prompt": "A chat window titled \"BotFather\" with three bubbles: \"/newbot\", \"Choose a name for your bot\", \"Garden Club Helper\". To the right a finished bot profile card with a round blue avatar, the name \"Garden Club Helper\" and \"@gardenclub_bot\". Headline: \"Your own bot in five minutes\"."}-->
+
+<div class="answer"><p>To create a Telegram bot, open a chat with @BotFather, send <code>/newbot</code>, choose a display name and a username that ends in "bot", and copy the token it gives you. The bot exists from that moment, but it does nothing until you connect the token to a program or a service.</p></div>
+
+<p>That last part is where many guides stop and many people get stuck. So here are both halves: making the bot, and giving it something to do.</p>
+
+<h2>Step 1: make the bot with BotFather</h2>
+
+<ol>
+<li>Search for <strong>@BotFather</strong> in Telegram and check for the blue verification mark. There are copies.</li>
+<li>Tap Start and send <code>/newbot</code>.</li>
+<li>Type a display name. This is what members see, for example "Garden Club Helper". You can change it later.</li>
+<li>Type a username. It must end in "bot", such as <code>gardenclub_bot</code>, and it has to be free. Treat it as permanent.</li>
+<li>BotFather answers with a token: a number, a colon and a long string of letters.</li>
+</ol>
+
+<h2>Step 2: treat the token like a password</h2>
+
+<p>Whoever has the token controls the bot. They can read what it receives and post as it. Don't put it in a screenshot, a public repository or a support chat.</p>
+
+<p>If it leaks, send <code>/revoke</code> to BotFather and pick the bot. The old token stops working at once, and you enter the new one wherever the bot is connected.</p>
+
+<!--image {"kind": "inline", "file": "telegram-bot-token-safety", "alt": "Telegram bot token hidden behind dots with a revoke button next to it", "caption": "If a token leaks, revoke it in BotFather. The old one stops working at once.", "prompt": "A card titled \"Bot token\" showing a row of dots instead of the token, a small lock icon, and a button labelled \"Revoke\". Below in small grey text: \"Anyone with this token controls your bot\"."}-->
+
+<h2>Step 3: give it a face</h2>
+
+<p>A bot with no photo looks like spam. In BotFather, send <code>/mybots</code>, choose your bot and open Edit Bot. Set a photo, an About line and a Description. The description is what people read before they press Start, so say plainly what the bot does and who runs it.</p>
+
+<h2>Step 4: let it work in groups</h2>
+
+<p>Two settings decide what your bot can do in a group.</p>
+
+<p><strong>Privacy mode</strong> is on for every new bot. With it on, the bot sees commands and replies to its own messages, and that's all. A moderation bot needs to see everything, so either make it an admin or turn the mode off with <code>/setprivacy</code>. If you change it after the bot joined, remove the bot and add it again.</p>
+
+<p><strong>Admin rights</strong> decide what it may do. A bot that deletes spam needs Delete Messages and Ban Users. It doesn't need the right to add new admins, and I would never give it that one.</p>
+
+<h2>Step 5: connect it to something</h2>
+
+<p>There are three ways to put a bot to work.</p>
+
+<ul>
+<li><strong>A ready-made service.</strong> You paste the token into a dashboard and switch features on. No code, and somebody else keeps it running. This fits most community owners.</li>
+<li><strong>A no-code builder.</strong> You draw the conversation as a flow. Good for order forms and menus, less suited to moderation.</li>
+<li><strong>Your own program.</strong> Telegram's <a href="https://core.telegram.org/bots/api" target="_blank" rel="noopener">Bot API</a> is free and well documented. You need somewhere to host the code and the time to look after it.</li>
+</ul>
+
+<p>One bot can only be connected to one program at a time. If you paste the same token into two services, messages will go to one of them or neither, and it looks like the bot is broken. <a href="/blog/telegram-bot-not-responding">Bot not responding</a> covers this and the other usual causes.</p>
+
+<h2>Do you need your own bot at all?</h2>
+
+<p>Often you don't. If you want spam filters, welcome messages and scheduled posts, an existing bot does it today with nothing to set up. Your own bot makes sense when you want your name and logo in the chat instead of someone else's.</p>
+
+<p><a href="/">Telegizer</a> works both ways. The shared bot is free for your groups, and on the <a href="/pricing">Pro plan</a> you can connect up to three bots of your own, made with the steps above, and run them from the same dashboard.</p>
+
+<h2>Frequently asked questions</h2>
+
+<h3>Is it free to create a Telegram bot?</h3>
+<p>Yes. BotFather and the Bot API cost nothing. You only pay if you use a paid service or rent a server for your code.</p>
+
+<h3>How many bots can I create?</h3>
+<p>Telegram Info lists a limit of 20 bots per account and 40 with Premium. BotFather tells you when you reach yours.</p>
+
+<h3>Can I change the bot's username later?</h3>
+<p>Don't count on it. The display name, photo and texts can be changed at any time, so choose the username with care.</p>
+
+<h3>Can my bot message people first?</h3>
+<p>No. A person has to press Start or write to the bot before it can send them a private message.</p>
+
+<h3>Can I delete a bot?</h3>
+<p>Yes. Send <code>/deletebot</code> to BotFather and choose it. This can't be undone.</p>

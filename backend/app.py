@@ -757,6 +757,7 @@ def create_app():
             _run_pending_verification_columns_migration,
             _run_knowledge_sources_migration,
             _run_retry_cap_migration,
+            _run_blog_migration,
         ])
 
         # Self-healing custom-bot reconciliation: auto-create missing custom_bots
@@ -1596,6 +1597,26 @@ def _job_due_daily(app, job_name, hour, minute=0):
         return False
     today_at_target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     return _claim_job(app, job_name, today_at_target, now)
+
+
+def _run_blog_migration():
+    """Close the new blog_traffic table to Supabase's public API like the other tables, and add
+    the articles in blog_content/ as drafts (each one once)."""
+    _mig_log = logging.getLogger("migrations")
+    try:
+        if db.engine.dialect.name == "postgresql":
+            with db.engine.connect() as conn:
+                # Only when it is still open: ALTER TABLE locks the table. The owner (this app) is not affected.
+                if not conn.execute(text("SELECT relrowsecurity FROM pg_class WHERE oid = 'blog_traffic'::regclass")).scalar():
+                    conn.execute(text("ALTER TABLE blog_traffic ENABLE ROW LEVEL SECURITY"))
+                conn.commit()
+        from .blog_tools import import_ready_drafts
+        added = import_ready_drafts()
+        if added:
+            _mig_log.info("blog: %d ready-made drafts added", added)
+    except Exception as exc:
+        db.session.rollback()
+        _mig_log.warning("blog setup failed: %s", exc)
 
 
 def _run_custom_bot_lifecycle_migration():
@@ -3239,6 +3260,14 @@ def _run_celery_jobs(app):
         job = getattr(_sched, name, None)
         if job is not None and _job_due_daily(app, name, hour, minute):
             _run_task_with_timeout(job, timeout=300, label=name, flask_app=app)
+
+    # One researched blog draft a week. Works in its own thread, so nothing here waits for it.
+    if _job_due_daily(app, "blog_autodraft", 6):
+        try:
+            from .blog_autodraft import weekly
+            weekly(app)
+        except Exception:
+            logging.getLogger("blog.autodraft").exception("weekly blog draft did not start")
 
     # Hourly, not daily: the old apply_async(countdown=30*86400) fired at exactly the
     # 30-day mark, and we promise the user "removed within 30 days". A daily sweep

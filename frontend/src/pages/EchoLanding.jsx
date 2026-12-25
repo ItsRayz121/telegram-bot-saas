@@ -598,6 +598,7 @@ export default function EchoLanding() {
                 <Button size="small" onClick={() => navigate('/')} sx={{ color: 'text.secondary' }}>Telegram groups</Button>
                 <Button size="small" onClick={() => navigate('/guildizer-landing')} sx={{ color: 'text.secondary' }}>Discord</Button>
                 <Button size="small" onClick={() => navigate('/pricing')} sx={{ color: 'text.secondary' }}>Pricing</Button>
+                <Button size="small" href="/blog" sx={{ color: 'text.secondary' }}>Blog</Button>
                 <Button size="small" onClick={() => navigate('/login')} sx={{ color: 'text.secondary' }}>Log in</Button>
                 <Button size="small" onClick={() => navigate('/register')} sx={{ color: 'text.secondary' }}>Register</Button>
                 <Button size="small" onClick={() => navigate('/terms')} sx={{ color: 'text.secondary' }}>Terms</Button>

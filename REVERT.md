@@ -24,6 +24,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 
 | Variable | Set to | Effect |
 |---|---|---|
+| `BLOG_AUTODRAFT_ENABLED` | `0` | **Telegizer.** Stops the weekly AI blog draft (Mondays, up to 3 tries). The "Write a draft now" button keeps working. Drafts already saved stay. |
+| `BLOG_INDEXNOW_ENABLED` | `0` | **Telegizer.** Stops telling Bing and other IndexNow search engines when an article is published or changed. |
 | `RETENTION_ENABLED` | `0` | **Stops all data deletion instantly.** Nothing is pruned or archived. |
 | `RETENTION_DRY_RUN` | `1` | Sweep still runs and reports, but **deletes nothing**. This is the default. |
 | `CUSTOM_BOT_LIFECYCLE_ENABLED` | `0` | (Telegizer web service and, separately, the Guildizer **Discord Bot (worker)**.) Stops the custom-bot pause/retain/delete lifecycle instantly. Nothing gets warned, paused, or deleted. |
@@ -5850,6 +5852,34 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - `discord-board/backend/tests/test_plan_sync.py`: a paid manager does not upgrade a free server; a paying owner's server is paid for everyone, on billing and in the bot.
 - `backend/tests/test_admin_all_groups.py`: a taken-over group is listed once, and counts match.
+
+## `<sha: see git log "feat(blog)">` — Blog articles, weekly AI draft, reader sources, group totals, pricing text
+**Date:** 2026-12-25 · **Risk:** low · **Touches:** a scheduled AI job (small cost), public blog pages
+
+### What changed
+- 26 articles from `backend/blog_content/` are added to Admin > Blog as **drafts** on the first start after the deploy. Each is added once; edited or deleted ones are never touched again.
+- Every Monday one article is researched and saved as a draft (about $0.10 to $0.30 a week, at most 3 tries). Nothing is published by itself.
+- Visits are counted per article, day and source in a new table, `blog_traffic`. No personal data is stored.
+- `telegizer.com/blog`, `/blog-sitemap.xml` and `/llms.txt` now go from Vercel straight to the Railway address, because Cloudflare on api.telegizer.com answered search engines with a 403 challenge.
+- Admin > TG Groups has a row of totals and shorter lines. Pricing texts name 5 custom bots on Discord (the limit itself did not change).
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+Only the crawler fix: in `frontend/vercel.json` change `telegram-bot-saas-production.up.railway.app` back to `api.telegizer.com`.
+
+### What revert restores, and what it does NOT
+- ✅ Old pages, admin lists and texts come back.
+- ⚠️ Drafts and published articles stay in the database. Delete the ones you don't want in Admin > Blog. The `blog_traffic` table stays, unused.
+- ⚠️ AI calls already made stay paid for.
+
+### Kill switch
+- `BLOG_AUTODRAFT_ENABLED=0` and `BLOG_INDEXNOW_ENABLED=0` on the Telegizer web service.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_blog.py`: drafts are added once, the weekly job makes one draft a week and stops after 3 failures, and image boxes and notes never reach readers.
 
 ## Template — copy this for the next change
 

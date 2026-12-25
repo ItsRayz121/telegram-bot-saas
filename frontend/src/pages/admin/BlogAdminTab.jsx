@@ -11,11 +11,13 @@ import {
   OndemandVideo, FormatClear, Add, ArrowBack, Visibility, Delete,
   CheckCircle, Warning, RadioButtonUnchecked, Title as TitleIcon,
   Code, HorizontalRule, Schedule, Search as SearchIcon, Download, MailOutline,
-  Close, OpenInNew,
+  Close, OpenInNew, ContentCopy, Insights,
 } from '@mui/icons-material';
 import { admin } from '../../services/api';
 import { toast } from 'react-toastify';
 import { PALETTE } from '../../theme';
+import { listSlots, fillSlot, withoutSlots } from './blogImageSlots';
+import BlogInsights from './BlogInsights';
 
 const CATEGORIES = ['Guides', 'Telegram', 'Discord', 'Growth', 'Product', 'Comparisons', 'Case studies', 'News'];
 
@@ -69,11 +71,11 @@ function RichEditor({ initialHTML, onChange, onImageUpload }) {
     e.target.value = '';
     if (!file) return;
     try {
-      const url = await onImageUpload(file);
-      const alt = (window.prompt('Image alt text (helps SEO & accessibility):') || '')
-        .replace(/"/g, '&quot;');
+      const altText = (window.prompt('Image alt text (say what the picture shows):') || '').trim();
+      const media = await onImageUpload(file, { alt: altText });
+      const alt = escHtml(altText).replace(/"/g, '&quot;');
       const caption = (window.prompt('Optional caption shown under the image (leave blank for none):') || '').trim();
-      const img = `<img src="${url}" alt="${alt}" loading="lazy">`;
+      const img = `<img src="${media.url}" alt="${alt}" width="${media.width || ''}" height="${media.height || ''}" loading="lazy">`;
       const html = caption
         ? `<figure>${img}<figcaption>${escHtml(caption)}</figcaption></figure><p><br></p>`
         : `${img}<p><br></p>`;
@@ -181,6 +183,11 @@ function RichEditor({ initialHTML, onChange, onImageUpload }) {
             border: `1px dashed ${PALETTE.border1}`, borderRadius: 1, p: 1.5, my: 1.5,
             color: 'text.secondary', bgcolor: PALETTE.bg2, fontSize: '0.9rem', textAlign: 'center',
           },
+          '& .img-prompt, & .editor-note': {
+            border: `1px dashed ${PALETTE.border2}`, borderRadius: 1, px: 1.5, py: 0.5, my: 1.5,
+            color: 'text.secondary', bgcolor: PALETTE.bg2, fontSize: '0.85rem', '& p': { my: 0.75 },
+          },
+          '& .answer': { border: `1px solid ${PALETTE.border1}`, borderRadius: 1, px: 2, py: 0.5, bgcolor: PALETTE.bg2 },
           '&:empty:before': { content: '"Write your article here… (paste a draft, then style with the toolbar)"', color: 'text.disabled' },
         }}
       />
@@ -190,7 +197,9 @@ function RichEditor({ initialHTML, onChange, onImageUpload }) {
 
 // ───────────────────────── Real-time SEO analyzer (deterministic) ─────────────
 function analyzeSeo({ title, metaDescription, focusKeyword, html, slug }) {
-  const text = (html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const slots = listSlots(html).length;
+  html = withoutSlots(html);
+  const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const words = (text.match(/\w+/g) || []).length;
   const kw = (focusKeyword || '').trim().toLowerCase();
   const has = (s) => kw && (s || '').toLowerCase().includes(kw);
@@ -216,6 +225,7 @@ function analyzeSeo({ title, metaDescription, focusKeyword, html, slug }) {
     { state: words >= 600 ? 'ok' : (words >= 300 ? 'warn' : 'todo'), label: `Length: ${words} words (aim 600+, min 300)` },
     { state: imgs.length === 0 ? 'warn' : (imgsWithAlt === imgs.length ? 'ok' : 'warn'),
       label: imgs.length ? `Image alt text: ${imgsWithAlt}/${imgs.length} have alt` : 'Add at least one image' },
+    ...(slots ? [{ state: 'warn', label: `${slots} image${slots === 1 ? '' : 's'} still to add` }] : []),
     { state: links >= 1 ? 'ok' : 'warn', label: `Links: ${links} (add internal/external links)` },
   ];
   const scored = checks.filter((c) => c.state !== 'todo');
@@ -264,6 +274,7 @@ function PostPreviewDialog({ open, onClose, post, bodyHtml, liveUrl }) {
   const dateLabel = post.published_at
     ? new Date(post.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
     : 'Not published yet';
+  const readerHtml = useMemo(() => (open ? withoutSlots(bodyHtml) : ''), [open, bodyHtml]);
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth
       PaperProps={{ sx: { bgcolor: PALETTE.bg1, backgroundImage: 'none' } }}>
@@ -312,7 +323,7 @@ function PostPreviewDialog({ open, onClose, post, bodyHtml, liveUrl }) {
             </Typography>
           )}
           <Box
-            dangerouslySetInnerHTML={{ __html: bodyHtml || '<p style="opacity:.6">No content yet.</p>' }}
+            dangerouslySetInnerHTML={{ __html: readerHtml || '<p style="opacity:.6">No content yet.</p>' }}
             sx={{
               fontSize: '1.05rem', lineHeight: 1.75, color: 'text.primary',
               '& h2': { fontSize: '1.6rem', mt: 3, mb: 1.5, fontWeight: 600 },
@@ -338,6 +349,43 @@ function PostPreviewDialog({ open, onClose, post, bodyHtml, liveUrl }) {
   );
 }
 
+// ───────────────────────── Images still to be made ────────────────────────────
+function ImageSlotsCard({ slots, onFill }) {
+  const [busy, setBusy] = useState(null);
+  const copy = (text, what) => navigator.clipboard.writeText(text)
+    .then(() => toast.success(`${what} copied`), () => toast.error('Copying is blocked in this browser.'));
+  return (
+    <Card sx={{ bgcolor: PALETTE.bg1, border: `1px solid ${PALETTE.border1}` }}>
+      <CardContent>
+        <Typography variant="subtitle2" fontWeight={600}>Images to add ({slots.length})</Typography>
+        <Typography variant="caption" color="text.secondary" display="block" mb={1.5}>
+          Copy the prompt into your image tool, then upload the result here. Alt text, caption and file name are filled in for you.
+        </Typography>
+        <Stack divider={<Divider />} spacing={1.5}>
+          {slots.map((s) => (
+            <Box key={`${s.index}-${s.file}`}>
+              <Typography variant="body2" fontWeight={500}>{s.cover ? 'Cover: ' : ''}{s.alt}</Typography>
+              <Stack direction="row" spacing={1} mt={1} flexWrap="wrap" useFlexGap>
+                <Button size="small" variant="outlined" startIcon={<ContentCopy />} onClick={() => copy(s.prompt, 'Prompt')}>Copy prompt</Button>
+                <Button size="small" variant="contained" component="label" disabled={busy !== null}
+                  startIcon={busy === s.index ? <CircularProgress size={14} /> : <ImageIcon />}>
+                  Upload picture
+                  <input type="file" hidden accept="image/*" aria-label={`Upload picture: ${s.alt}`} onChange={async (e) => {
+                    const f = e.target.files?.[0]; e.target.value = '';
+                    if (!f) return;
+                    setBusy(s.index);
+                    try { await onFill(s, f); } catch { toast.error('Image upload failed.'); } finally { setBusy(null); }
+                  }} />
+                </Button>
+              </Stack>
+            </Box>
+          ))}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ───────────────────────────────── Main tab ───────────────────────────────────
 export default function BlogAdminTab({ onAdminError }) {
   const [view, setView] = useState('list');      // list | edit
@@ -353,6 +401,7 @@ export default function BlogAdminTab({ onAdminError }) {
   const [subscribers, setSubscribers] = useState([]);
   const [subsLoading, setSubsLoading] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [editorRev, setEditorRev] = useState(0);   // bumped to load changed HTML into the editor
 
   const load = useCallback(() => {
     setLoading(true);
@@ -363,6 +412,15 @@ export default function BlogAdminTab({ onAdminError }) {
   }, [onAdminError]);
 
   useEffect(() => { load(); }, [load]);
+
+  // "New blog draft" notifications link straight to the post.
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get('post'));
+    if (!id) return;
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    openEdit(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const loadSubscribers = useCallback(() => {
     setSubsLoading(true);
@@ -385,11 +443,21 @@ export default function BlogAdminTab({ onAdminError }) {
     URL.revokeObjectURL(url);
   };
 
-  const uploadImage = async (file) => {
+  const uploadImage = async (file, { alt = '', name = '' } = {}) => {
     const fd = new FormData();
     fd.append('file', file);
+    if (alt) fd.append('alt', alt);
+    if (name) fd.append('name', name);
     const { data } = await admin.uploadBlogMedia(fd);
-    return data.url;
+    return data;
+  };
+
+  const fillImage = async (slot, file) => {
+    const media = await uploadImage(file, { alt: slot.alt, name: slot.file });
+    if (slot.cover) set({ cover_image_url: media.url });
+    setBodyHtml((html) => fillSlot(html, slot.index, media));
+    setEditorRev((n) => n + 1);
+    toast.success('Picture added. Save to keep it.');
   };
 
   const openNew = () => {
@@ -413,6 +481,8 @@ export default function BlogAdminTab({ onAdminError }) {
 
   const save = async (status) => {
     if (!post.title.trim()) { toast.error('Add a title first.'); return; }
+    if ((status === 'published' || status === 'scheduled') && slots.length && post.status !== status
+      && !window.confirm(`${slots.length} image${slots.length === 1 ? ' is' : 's are'} still missing. Readers won't see the empty boxes. Continue anyway?`)) return;
     let publishedAt = post.published_at;
     if (status === 'scheduled') {
       if (!scheduleAt) { toast.error('Pick a date & time to schedule.'); return; }
@@ -459,10 +529,14 @@ export default function BlogAdminTab({ onAdminError }) {
     setTagInput('');
   };
 
+  const slots = useMemo(() => listSlots(bodyHtml), [bodyHtml]);
+
   const seo = useMemo(() => analyzeSeo({
     title: post.meta_title || post.title, metaDescription: post.meta_description,
     focusKeyword: post.focus_keyword, html: bodyHtml, slug: effectiveSlug,
   }), [post.meta_title, post.title, post.meta_description, post.focus_keyword, bodyHtml, effectiveSlug]);
+
+  if (view === 'insights') return <BlogInsights onBack={() => { setView('list'); load(); }} onOpen={openEdit} onAdminError={onAdminError} />;
 
   // ── Subscribers view ──
   if (view === 'subscribers') {
@@ -525,10 +599,11 @@ export default function BlogAdminTab({ onAdminError }) {
           <Box>
             <Typography variant="h5" fontWeight={600}>Blog</Typography>
             <Typography variant="body2" color="text.secondary">
-              One blog for the whole site — published posts go live instantly at telegizer.com/blog.
+              Published posts go live at once on telegizer.com/blog.
             </Typography>
           </Box>
-          <Stack direction="row" spacing={1} alignItems="center">
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Button variant="outlined" startIcon={<Insights />} onClick={() => setView('insights')}>Traffic and drafts</Button>
             <Button variant="outlined" startIcon={<MailOutline />} onClick={openSubscribers}>Subscribers</Button>
             <Button variant="contained" startIcon={<Add />} onClick={openNew}>New post</Button>
           </Stack>
@@ -575,6 +650,11 @@ export default function BlogAdminTab({ onAdminError }) {
                       <Chip size="small" label={p.status}
                         color={p.status === 'published' ? 'success' : p.status === 'scheduled' ? 'warning' : 'default'}
                         variant={p.status === 'draft' ? 'outlined' : 'filled'} />
+                      {p.images_left > 0 && (
+                        <Typography variant="caption" color="text.secondary" display="block" whiteSpace="nowrap">
+                          {p.images_left} image{p.images_left === 1 ? '' : 's'} to add
+                        </Typography>
+                      )}
                     </TableCell>
                     <TableCell><Typography variant="caption">{p.category || '—'}</Typography></TableCell>
                     <TableCell align="right"><Typography variant="caption">{p.views}</Typography></TableCell>
@@ -641,7 +721,7 @@ export default function BlogAdminTab({ onAdminError }) {
               onChange={(e) => { setSlugTouched(true); set({ slug: slugify(e.target.value) }); }}
               InputProps={{ disableUnderline: true, sx: { fontSize: '0.8rem', color: PALETTE.blueLt } }} />
           </Box>
-          <RichEditor initialHTML={post.body_html} onChange={setBodyHtml} onImageUpload={uploadImage} />
+          <RichEditor key={`${post.id}-${editorRev}`} initialHTML={bodyHtml} onChange={setBodyHtml} onImageUpload={uploadImage} />
         </Grid>
 
         {/* Sidebar */}
@@ -674,6 +754,8 @@ export default function BlogAdminTab({ onAdminError }) {
               </CardContent>
             </Card>
 
+            {slots.length > 0 && <ImageSlotsCard slots={slots} onFill={fillImage} />}
+
             {/* Cover image */}
             <Card sx={{ bgcolor: PALETTE.bg1, border: `1px solid ${PALETTE.border1}` }}>
               <CardContent>
@@ -690,7 +772,7 @@ export default function BlogAdminTab({ onAdminError }) {
                     <input type="file" hidden accept="image/*" onChange={async (e) => {
                       const f = e.target.files?.[0]; e.target.value = '';
                       if (!f) return;
-                      try { set({ cover_image_url: await uploadImage(f) }); }
+                      try { set({ cover_image_url: (await uploadImage(f, { alt: post.title })).url }); }
                       catch { toast.error('Upload failed'); }
                     }} />
                   </Button>

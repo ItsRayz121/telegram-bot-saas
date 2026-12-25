@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Typography, Button, Container } from '@mui/material';
+import { Box, Typography, Button, Container, useMediaQuery } from '@mui/material';
 import { ArrowForward, Verified, Check } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import Reveal, { useInView } from './Reveal';
@@ -210,6 +210,8 @@ function StepRow({ step, i }) {
 export default function SetupSteps() {
   const navigate = useNavigate();
   const listRef = useRef(null);
+  // Only phones scroll the steps sideways, so only there does the list take keyboard focus.
+  const isPhone = useMediaQuery((theme) => theme.breakpoints.down('sm'));
   const [slide, setSlide] = useState(0);
 
   // Phone: the dashes follow the swipe.
@@ -248,8 +250,9 @@ export default function SetupSteps() {
           component="ol"
           onScroll={onScroll}
           aria-label="Four setup steps"
-          tabIndex={-1}
+          tabIndex={isPhone ? 0 : -1}
           sx={{
+            '&:focus-visible': { outline: `2px solid ${PALETTE.blue}`, outlineOffset: -2 },
             listStyle: 'none', m: 0, position: 'relative',
             p: { xs: '24px 0 8px', sm: '96px 0 48px', md: '120px 0' },
             display: 'flex', flexDirection: { xs: 'row', sm: 'column' }, rowGap: { sm: '48px', md: '64px' },

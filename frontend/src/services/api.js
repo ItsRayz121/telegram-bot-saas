@@ -947,6 +947,8 @@ export const admin = {
     headers: { 'Content-Type': undefined },
   }),
   listBlogSubscribers: () => api.get('/api/admin/blog/subscribers'),
+  getBlogInsights: (days) => api.get('/api/admin/blog/insights', { params: { days } }),
+  writeBlogDraft: (topic) => api.post('/api/admin/blog/autodraft', { topic }),
   // Live chat support inbox
   supportUnreadCount: () => api.get('/api/admin/support/unread-count'),
   supportConversations: (params) => api.get('/api/admin/support/conversations', { params }),

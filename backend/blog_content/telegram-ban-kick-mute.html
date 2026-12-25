@@ -1,0 +1,93 @@
+<!--
+{
+ "title": "Telegram Ban vs Kick vs Mute: Which One to Use",
+ "excerpt": "Four ways to deal with a member who breaks the rules, what each really does in Telegram, and a fair order to use them in.",
+ "category": "Telegram",
+ "tags": [
+  "telegram",
+  "moderation",
+  "bans"
+ ],
+ "keyword": "telegram ban vs kick",
+ "meta": "Telegram ban vs kick vs mute vs restrict: what each one does, whether the person can return, how long it lasts and which to choose in common cases."
+}
+-->
+
+<!--image {"kind": "cover", "file": "telegram-ban-kick-mute", "alt": "Four Telegram moderation actions: warn, mute, kick and ban, from mild to strict", "caption": "", "prompt": "Four cards in a row from left to right with line icons: \"Warn\" speech bubble, \"Mute\" crossed bell, \"Kick\" open door, \"Ban\" closed door. A thin line under them runs from \"mild\" to \"strict\". Headline: \"Pick the smallest action that works\"."}-->
+
+<div class="answer"><p>In a Telegram ban vs kick comparison, the difference is the way back: a kicked member can join again, a banned member can't until an admin lifts the ban. A muted or restricted member stays in the group but can't write, or can't send certain things.</p></div>
+
+<p>The words cause confusion because Telegram's own menu doesn't use all of them. It has "Restrict" and "Remove from group". Bots added the rest.</p>
+
+<h2>What each action does</h2>
+
+<table>
+<thead><tr><th>Action</th><th>Still in the group?</th><th>Can write?</th><th>Can come back?</th></tr></thead>
+<tbody>
+<tr><td>Warn</td><td>Yes</td><td>Yes</td><td>Not needed</td></tr>
+<tr><td>Mute</td><td>Yes</td><td>No, for a set time or for good</td><td>Not needed</td></tr>
+<tr><td>Restrict</td><td>Yes</td><td>Partly, for example text but no links</td><td>Not needed</td></tr>
+<tr><td>Kick</td><td>No</td><td>No</td><td>Yes, at once</td></tr>
+<tr><td>Ban</td><td>No</td><td>No</td><td>Only after an admin unbans</td></tr>
+</tbody>
+</table>
+
+<h2>What "Remove from group" really does</h2>
+
+<p>If you remove someone through Telegram's own menu, they land on the Removed Users list, and people on that list can't return through an invite link. So the built-in removal is a ban, even though it sounds milder.</p>
+
+<p>To let someone back in, open Edit, Permissions, Removed Users, and take them off the list. A bot's kick command does this for you: it removes the person and clears the list in one go.</p>
+
+<h2>Mutes and time limits</h2>
+
+<p>In the app, tap the member, choose Restrict, switch off what you want and set a duration. For a bot, you write the time in the command, for example <code>/mute 2h</code>. The exact wording depends on the bot.</p>
+
+<p>There's one odd detail in Telegram's <a href="https://core.telegram.org/bots/api#banchatmember" target="_blank" rel="noopener">Bot API</a>: a ban or restriction shorter than 30 seconds or longer than 366 days counts as permanent. If you tell a bot to mute someone for 400 days, that means forever.</p>
+
+<!--image {"kind": "inline", "file": "telegram-warning-ladder", "alt": "Warning ladder for a Telegram group: warning, one hour mute, one day mute, ban", "caption": "A fixed ladder saves discussions, because everyone gets the same treatment.", "prompt": "Four steps rising from left to right labelled \"1st: warning\", \"2nd: mute 1 hour\", \"3rd: mute 1 day\", \"4th: ban\". The fourth step has a thin red-grey outline, the others are neutral with blue numbers."}-->
+
+<h2>Which one for which case</h2>
+
+<p><strong>Spam account that joined today:</strong> ban, and delete its messages. There's nobody to talk to.</p>
+
+<p><strong>Regular member who posts an advert:</strong> warn. Many don't know the rule.</p>
+
+<p><strong>Heated argument:</strong> mute both for an hour. An hour is long enough to cool down and short enough that nobody feels thrown out.</p>
+
+<p><strong>Someone who floods with stickers:</strong> restrict stickers and media, leave text.</p>
+
+<p><strong>Harassment:</strong> ban, and say so. Members watch how you handle this one, and it sets the tone for months.</p>
+
+<p><strong>Inactive or duplicate account:</strong> kick. No harm if they return.</p>
+
+<h2>A ladder that people accept</h2>
+
+<p>Punishments cause trouble when they look random. A fixed ladder solves that: a warning, a one hour mute, a one day mute, then a ban. Let warnings expire after a month or so. A person who slipped twice in a year isn't a problem.</p>
+
+<p>Write the ladder into your <a href="/blog/telegram-group-rules">group rules</a>. When somebody complains, you can point to the line.</p>
+
+<p>Always give a reason, in five words if need be. "Muted 1 hour: insults" is enough. It tells the member what to change, and it tells the other admins what happened.</p>
+
+<h2>If you banned the wrong person</h2>
+
+<p>Unban, write to them if you can, and say it was a mistake. They won't be added back by the unban. They have to join again themselves, so send a link.</p>
+
+<p>Mistakes happen most often with filters and least often with people, so check the log in the first days after you add a new rule. <a href="/">Telegizer</a> keeps the reason with each action and lets a member appeal, which spares you the angry private messages. The ladder, the time limits and the log are part of the free plan.</p>
+
+<h2>Who can do this</h2>
+
+<p>An admin needs the Ban Users right for all of these except deleting messages. Admins can't ban other admins unless they promoted them, and nobody can ban the owner. The <a href="/blog/telegram-admin-rights">admin rights guide</a> has the full list.</p>
+
+<h2>Frequently asked questions</h2>
+
+<h3>Does a banned member know they were banned?</h3>
+<p>The group disappears from their list or shows that they can't write there. Telegram sends no explanation, so the reason has to come from you.</p>
+
+<h3>Can a banned person still read the group?</h3>
+<p>If the group is public, they can open it by its username without being a member. In a private group they can't.</p>
+
+<h3>Are messages deleted when I ban someone?</h3>
+<p>Not automatically. In the app you can tick a box to delete all their messages. With a bot it depends on the settings.</p>
+
+<h3>Can someone come back with a second account?</h3>
+<p>Yes, a ban applies to one account. A check for new members makes it more tiresome to try.</p>

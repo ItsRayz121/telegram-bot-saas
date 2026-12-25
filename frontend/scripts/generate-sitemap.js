@@ -9,7 +9,6 @@ const fs = require('fs');
 const path = require('path');
 
 const BASE_URL = 'https://telegizer.com';
-const TODAY = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
 
 /**
  * priority: 1.0 = most important, 0.5 = default
@@ -18,6 +17,8 @@ const TODAY = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
 const PAGES = [
   { loc: '/',               changefreq: 'weekly',  priority: '1.0' },
   { loc: '/pricing',        changefreq: 'weekly',  priority: '0.9' },
+  { loc: '/guildizer-landing', changefreq: 'weekly', priority: '0.9' },
+  { loc: '/echo',           changefreq: 'weekly',  priority: '0.7' },
   { loc: '/blog',           changefreq: 'daily',   priority: '0.8' },
   { loc: '/directory',      changefreq: 'daily',   priority: '0.8' },
   { loc: '/marketplace',    changefreq: 'weekly',  priority: '0.7' },
@@ -32,7 +33,7 @@ function buildSitemap(pages) {
   const urls = pages
     .map(
       ({ loc, changefreq, priority }) =>
-        `  <url>\n    <loc>${BASE_URL}${loc}</loc>\n    <lastmod>${TODAY}</lastmod>\n    <changefreq>${changefreq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`
+        `  <url>\n    <loc>${BASE_URL}${loc}</loc>\n    <changefreq>${changefreq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`
     )
     .join('\n');
 
@@ -41,4 +42,4 @@ function buildSitemap(pages) {
 
 const outPath = path.join(__dirname, '..', 'public', 'sitemap.xml');
 fs.writeFileSync(outPath, buildSitemap(PAGES), 'utf8');
-console.log(`[sitemap] Written ${PAGES.length} URLs → ${outPath} (lastmod: ${TODAY})`);
+console.log(`[sitemap] Written ${PAGES.length} URLs → ${outPath}`);

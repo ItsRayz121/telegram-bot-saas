@@ -970,7 +970,48 @@ function UsersTab({ onAdminError, initialFilter, onNavigate }) {
 // TAB 2 — TELEGRAM GROUPS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function TelegramGroupsTab({ onAdminError, initialFilter }) {
+const PER_PAGE_GROUPS = 50;
+
+/** One thin row of totals above the groups list. Each number opens the groups behind it. */
+function GroupStatStrip({ stats: s, visibility, status, onPick, onBots }) {
+  const n = (v) => (v ?? null) === null ? '–' : v.toLocaleString();
+  const items = [
+    { label: 'Bots', value: s?.bots_running, onClick: onBots,
+      tip: s ? `Bots running now: the official bot and ${s.bots_running - 1} custom. Open the bots list.` : '' },
+    { label: 'Connected', value: s?.total_linked_groups, on: !status && !visibility, onClick: () => onPick({ status: '', visibility: '' }),
+      tip: s ? `${s.official_groups} on the official bot, ${s.custom_groups} on custom bots` : '' },
+    { label: 'Public', value: s?.public_groups, on: visibility === 'public', onClick: () => onPick({ visibility: visibility === 'public' ? '' : 'public' }),
+      tip: 'Groups with a public @username' },
+    { label: 'Private', value: s?.private_groups, on: visibility === 'private', onClick: () => onPick({ visibility: visibility === 'private' ? '' : 'private' }),
+      tip: 'Groups you can only join with an invite link' },
+    { label: 'Active', value: s?.active_groups, on: status === 'active', onClick: () => onPick({ status: status === 'active' ? '' : 'active' }),
+      tip: 'A bot is running in the group now' },
+    { label: 'Left us', value: s?.removed_groups, on: status === 'removed', onClick: () => onPick({ status: status === 'removed' ? '' : 'removed' }),
+      tip: 'The official bot was removed and no custom bot took over' },
+  ];
+  return (
+    <Box role="group" aria-label="Group totals" sx={{
+      display: 'grid', gridTemplateColumns: { xs: 'repeat(3, 1fr)', sm: 'repeat(6, 1fr)' }, mb: 1.5,
+      border: '1px solid', borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden', bgcolor: 'background.paper',
+    }}>
+      {items.map((i) => (
+        <Tooltip key={i.label} title={i.tip}>
+          <Box component="button" type="button" onClick={i.onClick} aria-pressed={i.on === undefined ? undefined : !!i.on} sx={{
+            display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 0.75, minHeight: 40, py: 1, px: 0.5,
+            border: 0, cursor: 'pointer', font: 'inherit', color: 'text.primary', bgcolor: i.on ? 'action.selected' : 'transparent',
+            '&:hover': { bgcolor: 'action.hover' },
+            '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+          }}>
+            <Typography component="span" fontWeight={600} sx={{ fontSize: '0.95rem', fontVariantNumeric: 'tabular-nums' }}>{n(i.value)}</Typography>
+            <Typography component="span" variant="caption" color="text.secondary" noWrap>{i.label}</Typography>
+          </Box>
+        </Tooltip>
+      ))}
+    </Box>
+  );
+}
+
+function TelegramGroupsTab({ onAdminError, initialFilter, onNavigate }) {
   const navigate = useNavigate();
   const [groups, setGroups] = useState([]);
   const [total, setTotal] = useState(0);
@@ -991,7 +1032,7 @@ function TelegramGroupsTab({ onAdminError, initialFilter }) {
     setLoading(true);
     try {
       const res = await admin.getTelegramGroups({
-        page: p.page || 1, per_page: 20,
+        page: p.page || 1, per_page: PER_PAGE_GROUPS,
         search: p.search || '', status: p.status || '',
         bot_type: p.bot_type || '', visibility: p.visibility || '',
         min_members: p.min_members || undefined, recent: p.recent || undefined,
@@ -1022,6 +1063,12 @@ function TelegramGroupsTab({ onAdminError, initialFilter }) {
     fetchGroups(next);
   };
 
+  const [totals, setTotals] = useState(null);
+  const loadTotals = useCallback(() => {
+    admin.getTelegramGroupStats().then((r) => setTotals(r.data.stats)).catch(() => {});
+  }, []);
+  useEffect(() => { loadTotals(); }, [loadTotals]);
+
   useEffect(() => {
     if (!initialFilter) fetchGroups({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1036,10 +1083,13 @@ function TelegramGroupsTab({ onAdminError, initialFilter }) {
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [initialFilter]);
 
-  const refresh = () => fetchGroups({
-    page, search, status: statusFilter, bot_type: botType, visibility,
-    min_members: highMembers ? 1000 : undefined, recent: recentOnly ? '1' : undefined,
-  });
+  const refresh = () => {
+    loadTotals();
+    return fetchGroups({
+      page, search, status: statusFilter, bot_type: botType, visibility,
+      min_members: highMembers ? 1000 : undefined, recent: recentOnly ? '1' : undefined,
+    });
+  };
 
   // Full routed detail page (replaces the legacy modal).
   const openDetail = (g) => navigate(`/admin/groups/${g.telegram_group_id}`);
@@ -1068,13 +1118,15 @@ function TelegramGroupsTab({ onAdminError, initialFilter }) {
     catch { toast.error('Failed to unlink group'); }
   };
 
-  const pages = Math.ceil(total / 20);
+  const pages = Math.ceil(total / PER_PAGE_GROUPS);
   const m = detail?.moderation || {};
   const pm = detail?.proof_metrics || {};
 
   return (
     <Box>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} mb={1.5}>
+      <GroupStatStrip stats={totals} visibility={visibility} status={statusFilter}
+        onPick={query} onBots={() => onNavigate?.('bots')} />
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} mb={1}>
         <TextField
           size="small" placeholder="Search title, group ID or @username…" value={search}
           onChange={(e) => query({ search: e.target.value })}
@@ -1102,17 +1154,11 @@ function TelegramGroupsTab({ onAdminError, initialFilter }) {
       </Stack>
 
       {/* Quick filter chips */}
-      <Stack direction="row" spacing={0.75} mb={2} flexWrap="wrap" useFlexGap>
+      <Stack direction="row" spacing={0.75} mb={1} flexWrap="wrap" useFlexGap>
         {[['', 'All bots'], ['official', 'Official'], ['custom', 'Custom']].map(([val, label]) => (
           <Chip key={val || 'allbot'} label={label} size="small"
             color={botType === val ? 'primary' : 'default'} variant={botType === val ? 'filled' : 'outlined'}
             onClick={() => query({ bot_type: val })} />
-        ))}
-        <Box sx={{ width: 8 }} />
-        {[['', 'Any'], ['public', 'Public'], ['private', 'Private']].map(([val, label]) => (
-          <Chip key={val || 'anyvis'} label={label} size="small"
-            color={visibility === val ? 'info' : 'default'} variant={visibility === val ? 'filled' : 'outlined'}
-            onClick={() => query({ visibility: val })} />
         ))}
         <Box sx={{ width: 8 }} />
         <Chip label="High members (1k+)" size="small" color={highMembers ? 'secondary' : 'default'}
@@ -1124,13 +1170,14 @@ function TelegramGroupsTab({ onAdminError, initialFilter }) {
       {loading ? <Box display="flex" justifyContent="center" mt={4}><CircularProgress /></Box> : (
         <>
           <TableContainer component={Paper} sx={{ border: '1px solid', borderColor: 'divider', mb: 2, overflowX: 'auto' }}>
-            <Table size="small">
+            <Table size="small" sx={{ '& td': { py: 0.25, whiteSpace: 'nowrap' }, '& th': { py: 0.75, whiteSpace: 'nowrap' } }}>
               <TableHead>
                 <TableRow>
                   <TableCell>Group</TableCell>
+                  <TableCell>Group ID</TableCell>
                   <TableCell>Owner</TableCell>
                   <TableCell>Bot</TableCell>
-                  <TableCell>Members</TableCell>
+                  <TableCell align="right">Members</TableCell>
                   <TableCell>Status</TableCell>
                   <TableCell>Last activity</TableCell>
                   <TableCell>Linked</TableCell>
@@ -1138,22 +1185,22 @@ function TelegramGroupsTab({ onAdminError, initialFilter }) {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {groups.length === 0 ? <EmptyRow cols={8} /> : groups.map((g) => (
-                  <TableRow key={g.telegram_group_id} hover sx={{ cursor: 'pointer' }} onClick={() => openDetail(g)}>
-                    <TableCell sx={{ minWidth: 180 }}>
-                      <Typography variant="body2" fontWeight={500}><GroupLink id={g.telegram_group_id}>{g.title}</GroupLink></Typography>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>{g.telegram_group_id}</Typography>
+                {groups.length === 0 ? <EmptyRow cols={9} /> : groups.map((g) => (
+                  <TableRow key={g.telegram_group_id} hover sx={{ cursor: 'pointer', height: 36 }} onClick={() => openDetail(g)}>
+                    <TableCell sx={{ maxWidth: 240 }}>
+                      <Typography variant="body2" fontWeight={500} noWrap title={g.title}><GroupLink id={g.telegram_group_id}>{g.title}</GroupLink></Typography>
                     </TableCell>
-                    <TableCell><Typography variant="body2">{g.owner_email || '—'}</Typography></TableCell>
+                    <TableCell><Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>{g.telegram_group_id}</Typography></TableCell>
+                    <TableCell sx={{ maxWidth: 200 }}><Typography variant="body2" noWrap title={g.owner_email || ''}>{g.owner_email || '—'}</Typography></TableCell>
                     <TableCell>
                       <Chip size="small" variant="outlined" color={g.linked_via_bot_type === 'official' ? 'success' : 'primary'}
                         label={g.linked_via_bot_type === 'official' ? 'Official' : g.bot_username ? `@${g.bot_username}` : 'Custom'} />
                     </TableCell>
-                    <TableCell>
-                      {(g.member_count || 0).toLocaleString()}
-                      <Tooltip title={g.member_count_synced_at ? `Live count synced ${fmtRelative(g.member_count_synced_at)}` : 'Estimate from join/leave events — never synced live. Click “Refresh member counts”.'}>
-                        <Typography variant="caption" color={g.member_count_synced_at ? 'text.disabled' : 'warning.main'} display="block">
-                          {g.member_count_synced_at ? `synced ${fmtRelative(g.member_count_synced_at)}` : 'not synced'}
+                    <TableCell align="right">
+                      <Tooltip title={g.member_count_synced_at ? `Live count synced ${fmtRelative(g.member_count_synced_at)}` : 'Estimate, never synced live. Use “Refresh member counts”.'}>
+                        <Typography component="span" variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}
+                          color={g.member_count_synced_at ? 'text.primary' : 'warning.main'}>
+                          {g.member_count_synced_at ? '' : '~'}{(g.member_count || 0).toLocaleString()}
                         </Typography>
                       </Tooltip>
                     </TableCell>
@@ -5680,7 +5727,7 @@ export default function AdminPanel() {
     { key: 'users', label: 'Users', icon: <People fontSize="small" />, permission: 'users.view',
       render: () => <UsersTab onAdminError={handleAdminError} initialFilter={navFilter?.key === 'users' ? navFilter : null} onNavigate={goToTab} /> },
     { key: 'groups', label: 'TG Groups', icon: <Groups fontSize="small" />, permission: 'groups.view',
-      render: () => <TelegramGroupsTab onAdminError={handleAdminError} initialFilter={navFilter?.key === 'groups' ? navFilter : null} /> },
+      render: () => <TelegramGroupsTab onAdminError={handleAdminError} initialFilter={navFilter?.key === 'groups' ? navFilter : null} onNavigate={goToTab} /> },
     { key: 'bots', label: 'Custom Bots', icon: <SmartToy fontSize="small" />, permission: 'bots.view',
       render: () => <CustomBotsTab onAdminError={handleAdminError} /> },
     { key: 'feature-usage', label: 'Feature Usage', icon: <Insights fontSize="small" />, permission: 'analytics.view',

@@ -119,17 +119,17 @@ const FEATURES = [
 const PLANS = [
   {
     name: 'Free', price: '$0', daily: null, period: 'forever', color: 'default',
-    features: ['1 bot', '3 servers per bot', 'Basic moderation', 'Anti-Nuke Guard', 'Welcome messages', 'Leveling & XP'],
+    features: ['Shared Guildizer bot', 'Unlimited servers', 'Basic moderation', 'Anti-Nuke Guard', 'Welcome messages', 'Leveling & XP'],
     cta: 'Start Free', ctaVariant: 'outlined', tier: null,
   },
   {
     name: 'Pro', price: '$9', daily: '$0.30/day', period: '/month', color: 'primary', popular: true,
-    features: ['3 bots', 'Unlimited servers', 'Advanced AutoMod', 'Tickets', 'Analytics', 'Priority support'],
+    features: ['5 custom bots on Discord', 'Unlimited servers', 'Advanced AutoMod', 'Tickets', 'Analytics', 'Priority support'],
     cta: 'Get Pro', ctaVariant: 'contained', tier: 'pro',
   },
   {
     name: 'Enterprise', price: '$49', daily: '$1.63/day', period: '/month', color: 'secondary',
-    features: ['50 bots', 'All Pro features', 'Webhook integrations', 'SLA guarantee', 'Dedicated support'],
+    features: ['5 custom bots on Discord', 'All Pro features', 'Webhook integrations', 'SLA guarantee', 'Dedicated support'],
     cta: 'Get Enterprise', ctaVariant: 'outlined', tier: 'enterprise',
   },
 ];
@@ -165,7 +165,7 @@ const FAQS = [
   },
   {
     q: 'Can I run my own branded Discord bot?',
-    a: 'Yes. Custom branded bots are supported on Pro (3 bots) and Enterprise (50 bots), each with its own settings, roles, and automation.',
+    a: 'Yes. Pro and Enterprise both include 5 custom bots on Discord, each with its own name, avatar, settings and automation.',
   },
 ];
 
@@ -615,6 +615,7 @@ export default function GuildizerLanding() {
                 <Button size="small" onClick={() => navigate('/')} sx={{ color: 'text.secondary' }}>Telegram</Button>
                 <Button size="small" onClick={() => navigate('/echo')} sx={{ color: 'text.secondary' }}>Echo</Button>
                 <Button size="small" onClick={() => navigate('/pricing')} sx={{ color: 'text.secondary' }}>Pricing</Button>
+                <Button size="small" href="/blog" sx={{ color: 'text.secondary' }}>Blog</Button>
                 <Button size="small" onClick={() => navigate('/login')} sx={{ color: 'text.secondary' }}>Log in</Button>
                 <Button size="small" onClick={() => navigate('/register')} sx={{ color: 'text.secondary' }}>Register</Button>
                 <Button size="small" onClick={() => navigate('/terms')} sx={{ color: 'text.secondary' }}>Terms</Button>

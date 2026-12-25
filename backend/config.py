@@ -282,7 +282,8 @@ class Config:
             "max_bots": 3,
             "ai_tokens_day": 200_000,
             "features": [
-                "3 custom bots",
+                "3 custom Telegram bots",
+                "5 custom bots on Discord",
                 "Unlimited groups",
                 "Everything in Free",
                 "AI Auto-Reply (knowledge base Q&A)",
@@ -303,7 +304,8 @@ class Config:
             "max_bots": 50,
             "ai_tokens_day": 500_000,
             "features": [
-                "50 custom bots",
+                "50 custom Telegram bots",
+                "5 custom bots on Discord",
                 "Unlimited groups",
                 "Everything in Pro",
                 "White-label custom bots",

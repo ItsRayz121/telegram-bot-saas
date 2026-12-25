@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Box, Typography, Button, Stack } from '@mui/material';
 import { SmartToy } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
@@ -9,6 +9,14 @@ export default function NotFound() {
     'Page Not Found',
     "The page you were looking for doesn't exist."
   );
+  // Vercel serves the app shell with a 200 for unknown URLs, so tell crawlers not to index them.
+  useEffect(() => {
+    const robots = document.querySelector('meta[name="robots"]');
+    if (!robots) return undefined;
+    const before = robots.getAttribute('content');
+    robots.setAttribute('content', 'noindex');
+    return () => robots.setAttribute('content', before);
+  }, []);
   const navigate = useNavigate();
   const token = localStorage.getItem('token');
 

@@ -1,0 +1,90 @@
+<!--
+{
+ "title": "Telegram Bot Not Responding? 9 Causes and Fixes",
+ "excerpt": "A checklist for a silent Telegram bot, from the one-minute checks to the problems only the bot's operator can fix.",
+ "category": "Guides",
+ "tags": [
+  "telegram",
+  "bots",
+  "troubleshooting"
+ ],
+ "keyword": "telegram bot not responding",
+ "meta": "Telegram bot not responding in your group? Check privacy mode, admin rights, topics, the token and six other causes, in the order that finds it fastest."
+}
+-->
+
+<!--image {"kind": "cover", "file": "telegram-bot-not-responding", "alt": "Telegram chat where a command to a bot gets no answer, next to a checklist", "caption": "", "prompt": "A chat window with a sent bubble \"/start\" and an empty space below it with three grey dots. On the right a checklist panel: \"Privacy mode\", \"Admin rights\", \"Topic\", \"Token\" with small square boxes, the first two ticked in blue. Headline: \"Why is my bot silent?\"."}-->
+
+<div class="answer"><p>If your Telegram bot is not responding in a group, the cause is usually privacy mode or missing admin rights. Make the bot an admin, or turn privacy mode off in BotFather and add the bot to the group again. If it is silent in a private chat too, the problem is on the server side.</p></div>
+
+<p>That private chat test is the best first step. Open the bot directly and send <code>/start</code>. The answer splits the problem in half.</p>
+
+<h2>It answers in private but not in the group</h2>
+
+<h3>1. Privacy mode is on</h3>
+<p>New bots only see commands and replies to their own messages in groups. That's Telegram's default, described in the <a href="https://core.telegram.org/bots/faq" target="_blank" rel="noopener">bot FAQ</a>. Make the bot an admin, or send <code>/setprivacy</code> to BotFather, pick the bot and choose Disable. After changing it, remove the bot from the group and add it back, or the old setting stays.</p>
+
+<h3>2. It's missing a right</h3>
+<p>A bot without Delete Messages sees the spam and can't touch it. Check Edit, Administrators, and tap the bot.</p>
+
+<h3>3. You wrote the command for another bot</h3>
+<p>In groups with several bots, <code>/help</code> may go to one of them or to all. Add the name: <code>/help@yourbot</code>.</p>
+
+<h3>4. It answers in a different topic</h3>
+<p>If the group uses <a href="/blog/telegram-topics">topics</a>, the reply may land in General or in a topic set in the bot's settings.</p>
+
+<h3>5. The group's ID changed</h3>
+<p>When Telegram upgrades a small group to a supergroup, the group gets a new internal ID. Some bots lose it. Remove the bot and add it again.</p>
+
+<!--image {"kind": "inline", "file": "telegram-bot-privacy-mode-check", "alt": "Decision path for a silent Telegram bot: works in private chat or not", "caption": "Test the bot in a private chat first. The result tells you where to look.", "prompt": "A simple decision path. Top box: \"Does it answer in a private chat?\". Left branch \"Yes\" leads to \"Check group: privacy mode, admin rights, topic\". Right branch \"No\" leads to \"Check service: token, server, limits\". Thin grey lines, the top box outlined in blue."}-->
+
+<h2>It doesn't answer anywhere</h2>
+
+<h3>6. The token was changed or revoked</h3>
+<p>If someone used <code>/revoke</code> in BotFather, the old token is dead. Copy the new one into the service that runs the bot.</p>
+
+<h3>7. Two programs use the same token</h3>
+<p>A bot can deliver its messages to one place only. If you tried a second service and left the first one connected, they fight over it, and messages vanish at random. Disconnect one of them.</p>
+
+<h3>8. The service is down or the plan ended</h3>
+<p>Look at the provider's status page or dashboard. Bots on small servers also stop when the machine restarts and nobody started the program again.</p>
+
+<h3>9. It is being slowed down by Telegram</h3>
+<p>Telegram limits how fast a bot can send. The bot FAQ mentions about 20 messages a minute in one group. A bot that greets hundreds of new members during a raid can hit that limit, and the answers arrive late.</p>
+
+<h2>It answers some people and not others</h2>
+
+<p>Two reasons cover most of these cases. The person has blocked the bot, or never pressed Start, so it can't write to them in private. Or the command is reserved for admins and the bot ignores everyone else without saying so. Anonymous admins run into this as well: they post as the group, and many bots can't tell who they are.</p>
+
+<h2>Does a bot see what other bots write?</h2>
+
+<p>For years the answer was no. In May 2026 Telegram introduced <a href="https://telegram.org/blog/ai-bot-revolution-11-new-features" target="_blank" rel="noopener">bot-to-bot communication</a>, which developers have to switch on. Unless your bot's maker mentions it, assume your bot doesn't react to other bots.</p>
+
+<h2>Before you contact support</h2>
+
+<p>Send these four things and you'll save a day of questions:</p>
+
+<ol>
+<li>the bot's username</li>
+<li>what you typed, and in which group or topic</li>
+<li>whether it answers in a private chat</li>
+<li>a screenshot of the bot's admin rights</li>
+</ol>
+
+<p>Never send the token. Real support doesn't need it.</p>
+
+<p>If your bot runs on <a href="/">Telegizer</a>, open the dashboard. Each group shows whether the bot can work there, and names the right that is missing. If you're still at the beginning, start with <a href="/blog/create-telegram-bot">how to create a Telegram bot</a>.</p>
+
+<h2>Frequently asked questions</h2>
+
+<h3>Why does my bot only react to commands?</h3>
+<p>Privacy mode. With it on, the bot doesn't receive ordinary messages unless it's an admin.</p>
+
+<h3>How do I restart a Telegram bot?</h3>
+<p>You can only restart the program behind it. With a hosted service, use the stop and start buttons there. Blocking and unblocking the bot in Telegram doesn't restart anything.</p>
+
+<h3>Can I see if a bot is online?</h3>
+<p>Telegram shows no online status for bots. Send <code>/start</code> in private and wait ten seconds.</p>
+
+<h3>Is it dangerous to turn privacy mode off?</h3>
+<p>The bot can then read every message in the groups it's in. Do it only for bots you trust or run yourself.</p>

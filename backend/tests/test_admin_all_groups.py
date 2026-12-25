@@ -117,6 +117,7 @@ def test_stats_count_both(env):
     s = env[0]("/telegram-groups/stats")["stats"]
     assert (s["total_linked_groups"], s["official_groups"], s["custom_groups"]) == (4, 1, 3)
     assert s["active_groups"] == 3 and s["users_using_bot"] == 2
+    assert (s["public_groups"], s["private_groups"], s["bots_running"]) == (1, 3, 2)   # annbot + official
 
 
 def test_detail_of_a_custom_only_group(env):

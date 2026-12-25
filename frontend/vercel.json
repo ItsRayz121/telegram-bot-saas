@@ -5,6 +5,12 @@
   "outputDirectory": "build",
   "headers": [
     {
+      "source": "/blog/media/:path*",
+      "headers": [
+        { "key": "x-vercel-enable-rewrite-caching", "value": "1" }
+      ]
+    },
+    {
       "source": "/sw.js",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
@@ -100,10 +106,11 @@
     }
   ],
   "rewrites": [
-    { "source": "/blog", "destination": "https://api.telegizer.com/blog" },
-    { "source": "/blog/feed.xml", "destination": "https://api.telegizer.com/blog/feed.xml" },
-    { "source": "/blog-sitemap.xml", "destination": "https://api.telegizer.com/blog-sitemap.xml" },
-    { "source": "/blog/:path*", "destination": "https://api.telegizer.com/blog/:path*" },
+    { "source": "/blog", "destination": "https://telegram-bot-saas-production.up.railway.app/blog" },
+    { "source": "/blog/feed.xml", "destination": "https://telegram-bot-saas-production.up.railway.app/blog/feed.xml" },
+    { "source": "/blog-sitemap.xml", "destination": "https://telegram-bot-saas-production.up.railway.app/blog-sitemap.xml" },
+    { "source": "/llms.txt", "destination": "https://telegram-bot-saas-production.up.railway.app/llms.txt" },
+    { "source": "/blog/:path*", "destination": "https://telegram-bot-saas-production.up.railway.app/blog/:path*" },
     {
       "source": "/((?!api|static|sw\\.js|tg-boot\\.js|manifest\\.json|offline\\.html|app\\.html|favicon\\.ico|sitemap\\.xml|blog-sitemap\\.xml|blog|robots\\.txt|\\.well-known).+)",
       "destination": "/app.html"

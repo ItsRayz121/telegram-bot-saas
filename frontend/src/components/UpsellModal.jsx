@@ -12,7 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import { track } from '../services/analytics';
 
 const PRO_FEATURES = [
-  { icon: SmartToy,   label: '3 custom bots',          sub: 'not available on Free' },
+  { icon: SmartToy,   label: '3 custom Telegram bots', sub: 'plus 5 custom bots on Discord' },
   { icon: Groups,     label: 'Unlimited linked groups', sub: 'on your own bots' },
   { icon: Psychology, label: 'AI Assistant & Hub',       sub: 'Full knowledge base & digests' },
   { icon: BarChart,   label: 'Advanced analytics',       sub: 'Member growth, engagement charts' },

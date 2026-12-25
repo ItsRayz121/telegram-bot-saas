@@ -761,8 +761,8 @@ def growth_analytics():
     """Time-bucketed growth for users, linked Telegram groups and custom bots.
 
     ?range = 1d | 7d | 30d | 6m | 1y | all   (default 30d)
-    Group "connected" = a TelegramGroup row (the bot was added to the group);
-    "active" is the subset whose bot_status is currently 'active'.
+    Group "connected" = a group a bot was added to, official or custom;
+    "active" is the subset where a bot is running now.
     """
     key = request.args.get("range", "30d")
     if key not in _GROWTH_RANGES:
@@ -774,11 +774,12 @@ def growth_analytics():
         return jsonify(cached[1])
 
     users, unit = _growth_block(User, key, now)
-    groups, _ = _growth_block(TelegramGroup, key, now)
+    from ..admin_groups import connected, counts, taken_over
+    groups, _ = _growth_block(connected(), key, now)       # the same groups the Groups page lists
     bots, _ = _growth_block(CustomBot, key, now)
     groups["active_now"] = TelegramGroup.query.filter(
-        TelegramGroup.bot_status == "active", TelegramGroup.is_disabled == False  # noqa: E712
-    ).count()
+        ~taken_over(), TelegramGroup.bot_status == "active", TelegramGroup.is_disabled == False  # noqa: E712
+    ).count() + counts()["legacy_running"]
 
     payload = {"range": key, "bucket": unit, "generated_at": now.isoformat(),
                "users": users, "groups": groups, "custom_bots": bots}
@@ -1387,7 +1388,7 @@ def admin_list_telegram_groups():
 @require_permission(rbac.P_GROUPS_VIEW)
 @rate_limit(requests_per_minute=30)
 def admin_telegram_group_stats():
-    from ..admin_groups import counts, taken_over
+    from ..admin_groups import counts, running_bots, taken_over
     shown = TelegramGroup.query.filter(~taken_over())     # the same rows as the groups list
     total = shown.count()
     active = shown.filter_by(bot_status="active").count()
@@ -1411,6 +1412,9 @@ def admin_telegram_group_stats():
     return jsonify({
         "stats": {
             "total_linked_groups": total + both["legacy"],
+            "public_groups": both["public"],
+            "private_groups": total + both["legacy"] - both["public"],
+            "bots_running": running_bots(),
             "official_groups": both["official"],
             "custom_groups": both["custom"],
             "active_groups": active + both["legacy_running"],

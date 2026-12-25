@@ -478,7 +478,7 @@ PROOF_METRIC_SOURCES = {
     "active_members_today": "feature_usage_events (distinct user_ref since today 00:00 UTC)",
     "custom_bots_created": "custom_bots + bots tables (row count)",
     "official_groups": "telegram_groups (active, not disabled, linked_via_bot_type='official')",
-    "groups_ever": "telegram_groups (every group the bot was ever added to, any status)",
+    "groups_ever": "telegram_groups + groups known only to a custom bot (every group a bot was ever added to, any status)",
     "new_members_week": "official_members (joined_at in the last 7 days)",
     "errors_24h": "bot_health_events (severity != 'info', last 24h)",
 }
@@ -570,14 +570,17 @@ def compute_proof_metrics(public_keys=None) -> dict:
         FeatureUsageEvent.feature, func.coalesce(func.sum(FeatureUsageEvent.count), 0)
     ).filter(FeatureUsageEvent.created_at >= week_ago).group_by(FeatureUsageEvent.feature).all()}
     official_groups = active_groups.filter(TelegramGroup.linked_via_bot_type == "official").count()
-    groups_ever = TelegramGroup.query.count()
+    from .admin_groups import connected
+    every_group = connected()       # official and custom-bot groups, each chat once
+    groups_ever = db.session.query(func.count(every_group.id)).scalar() or 0
     new_members_week = db.session.query(func.count(OfficialMember.id)).filter(
         OfficialMember.joined_at >= week_ago).scalar() or 0
     added_7d = {
         "groups_managed": active_groups.filter(TelegramGroup.created_at >= week_ago).count(),
         "official_groups": active_groups.filter(
             TelegramGroup.linked_via_bot_type == "official", TelegramGroup.created_at >= week_ago).count(),
-        "groups_ever": TelegramGroup.query.filter(TelegramGroup.created_at >= week_ago).count(),
+        "groups_ever": db.session.query(func.count(every_group.id)).filter(
+            every_group.created_at >= week_ago).scalar() or 0,
         "members_protected": int(new_members_week),
         "new_members_week": None,
         "custom_bots_created": (CustomBot.query.filter(CustomBot.created_at >= week_ago).count() or 0)

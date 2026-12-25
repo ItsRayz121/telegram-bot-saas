@@ -1,0 +1,90 @@
+<!--
+{
+ "title": "How to Stop Spam in a Telegram Group for Good",
+ "excerpt": "The settings that stop most Telegram group spam, in the order to switch them on, and what to do with the spam that still gets through.",
+ "category": "Telegram",
+ "tags": [
+  "telegram",
+  "spam",
+  "moderation"
+ ],
+ "keyword": "stop spam in telegram group",
+ "meta": "Stop spam in a Telegram group with the right permissions, Telegram's own anti-spam switch, a new member check and a short list of filters that work."
+}
+-->
+
+<!--image {"kind": "cover", "file": "stop-spam-telegram-group", "alt": "Telegram group chat where a spam message with a link is removed before members see it", "caption": "", "prompt": "A phone-sized chat window in the centre. Three ordinary message bubbles, and one bubble with a link that is crossed out in grey and labelled \"Removed\". On the right a small panel titled \"Filters\" with three rows, \"Links\", \"New members\", \"Repeated text\", each with a blue switch turned on. Headline at top left: \"Stop spam in your Telegram group\"."}-->
+
+<div class="answer"><p>To stop spam in a Telegram group, take away the permissions spammers need (links, media and adding members), switch on Telegram's Aggressive Anti-Spam if your group is big enough to have it, and make new members pass a quick check before they can write. Then add a bot for whatever still gets through.</p></div>
+
+<p>Most group spam comes from accounts that joined minutes ago. They drop a link, or a photo with text on it so that word filters miss it, and they leave or get banned. That pattern is useful, because it means you can be strict with new members and relaxed with everyone else.</p>
+
+<h2>Start with the permissions you already have</h2>
+
+<p>Open your group, tap its name, then Edit and Permissions. This list decides what an ordinary member can do. For a public group I would turn these off:</p>
+
+<ul>
+<li><strong>Add Users.</strong> Spam rings use it to pull other fake accounts in.</li>
+<li><strong>Embed Links.</strong> People can still paste a link, but it loses the big preview that makes a scam look convincing.</li>
+<li><strong>Pin Messages</strong> and <strong>Change Group Info.</strong> Nobody except admins needs them.</li>
+</ul>
+
+<p>Leave text messages on. A group where nobody can write without asking is safe and empty.</p>
+
+<h2>Turn on Aggressive Anti-Spam</h2>
+
+<p>Telegram has its own spam filter for larger groups. Go to Edit, then Administrators, and look for Aggressive Anti-Spam. Telegram decides from what size a group gets the option, and it is commonly reported as 200 members. If the switch is missing, your group is probably below that.</p>
+
+<p>The filter removes messages without asking you, so check Recent Actions a few times during the first week. If it deleted something harmless, you can report the false positive there and the filter learns from it.</p>
+
+<!--image {"kind": "inline", "file": "telegram-group-permissions-list", "alt": "Telegram group permissions screen with Embed Links and Add Users switched off", "caption": "Two switches do most of the work in a public group: Embed Links and Add Users.", "prompt": "A single phone screen titled \"Permissions\" with a list of switches: \"Send Messages\" on in blue, \"Send Media\" on in blue, \"Embed Links\" off in grey, \"Add Users\" off in grey, \"Pin Messages\" off in grey. A thin blue outline marks the rows \"Embed Links\" and \"Add Users\"."}-->
+
+<h2>Make new members prove they are people</h2>
+
+<p>A button that says "I am human" stops the simplest bots. A question about your group stops more of them, because the answer isn't on the button. Until the person passes, the bot keeps them muted, and if they do nothing for a few minutes it removes them. The <a href="/blog/telegram-captcha-bot">guide to Telegram captcha bots</a> explains which type to pick.</p>
+
+<p>If your group is private, a join request link does a similar job without a bot. You see each person before they come in.</p>
+
+<h2>Filters worth having</h2>
+
+<p>Once the front door is guarded, a moderation bot handles the rest. More rules mean more false alarms, so start with this short list and wait a week before adding anything:</p>
+
+<table>
+<thead><tr><th>Filter</th><th>What it catches</th><th>Watch out for</th></tr></thead>
+<tbody>
+<tr><td>Links from new members</td><td>Phishing, casino and "airdrop" posts</td><td>Allow your own domains</td></tr>
+<tr><td>Forwarded messages</td><td>Channel promotion</td><td>Members who share news</td></tr>
+<tr><td>Repeated text</td><td>The same message posted many times</td><td>Short replies like "thanks"</td></tr>
+<tr><td>Contact cards and @mentions of bots</td><td>Bot promotion</td><td>Members recommending a real tool</td></tr>
+</tbody>
+</table>
+
+<p>Long lists of banned words disappoint. Spammers swap letters for lookalikes, and your members get warned for normal sentences. Ban the six or seven phrases you really see each week and leave the rest to the other filters.</p>
+
+<h2>Decide the punishment before you need it</h2>
+
+<p>Deleting a message costs a spammer nothing. Removing the account does. A setup that works in most groups is to delete and ban at once for links from accounts that joined today, and to warn regular members first. Three warnings and a one-day mute is a fair ladder. The difference between those actions is covered in <a href="/blog/telegram-ban-kick-mute">ban, kick, mute and restrict</a>.</p>
+
+<p>Write the rule down where people can read it. A pinned line such as "Links from new members are removed automatically" saves you a dozen private messages.</p>
+
+<h2>When spam arrives in waves</h2>
+
+<p>Twenty accounts joining within a minute is a raid, and one-by-one bans are too slow. Close the door first: switch the group to approval or turn off sending for everyone, then clean up. The steps are in <a href="/blog/telegram-raid">what to do during a Telegram raid</a>.</p>
+
+<h2>Where Telegizer fits</h2>
+
+<p><a href="/">Telegizer</a> is the bot we make, so take this as our own recommendation. It does the link, forward and repetition filters from the table, checks new members and keeps a log of what it removed and why. The shared bot is free. Add it as an admin with the rights to delete messages and ban users, and begin with the link filter only.</p>
+
+<h2>Frequently asked questions</h2>
+
+<h3>Why does my group get spam even though it is private?</h3>
+<p>Usually because the invite link was posted somewhere public. Revoke it, make a new one, and use a join request link if it happens again.</p>
+
+<h3>Can Telegram delete spam without a bot?</h3>
+<p>Yes, with Aggressive Anti-Spam, in groups large enough to have the option. It can't warn people or apply your own rules.</p>
+
+<h3>Should I ban or mute a spammer?</h3>
+<p>Ban accounts that only came to advertise. Mute a regular member who got carried away, since they may be worth keeping.</p>
+
+<h3>Do captcha bots stop all spam accounts?</h3>
+<p>No. Some spam is posted by people who are paid to do it. A captcha removes the automated part, and link rules for new members deal with the rest.</p>

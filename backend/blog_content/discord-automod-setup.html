@@ -1,0 +1,104 @@
+<!--
+{
+ "title": "Discord AutoMod Setup: Rules Worth Turning On",
+ "excerpt": "Set up Discord's built-in AutoMod in fifteen minutes, with rules that catch real trouble and few false alarms.",
+ "category": "Discord",
+ "tags": [
+  "discord",
+  "automod",
+  "moderation",
+  "spam"
+ ],
+ "keyword": "discord automod setup",
+ "meta": "Discord AutoMod setup from start to finish: the rule types, their limits, wildcards that catch variations, exceptions for staff and what a bot adds."
+}
+-->
+
+<!--image {"kind": "cover", "file": "discord-automod-setup", "alt": "Discord AutoMod rules for blocked words, spam and mention limits", "caption": "", "prompt": "A panel titled \"AutoMod\" with four rows and switches: \"Blocked words\", \"Spam\", \"Mention spam: 8\", \"Invite links\", all on in blue. A blocked message below in grey with the note \"Message blocked\". Headline: \"AutoMod in 15 minutes\"."}-->
+
+<div class="answer"><p>For a good Discord AutoMod setup, open Server Settings, then Safety Setup and AutoMod, turn on the spam filter, set a mention limit of about 8, and add one word rule with the terms you really want blocked. Send alerts to a private staff channel and exclude your staff roles.</p></div>
+
+<p>AutoMod is Discord's own filter. It checks a message before anyone sees it, which no bot can do, because a bot has to delete after the fact. So it should be your first layer.</p>
+
+<h2>What AutoMod can do</h2>
+
+<table>
+<thead><tr><th>Rule</th><th>How many</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Custom words</td><td>6 rules</td><td>Up to 1,000 terms in each, up to 60 characters per term</td></tr>
+<tr><td>Common word lists</td><td>1 rule</td><td>Discord's lists for insults, slurs and sexual content</td></tr>
+<tr><td>Spam</td><td>1 rule</td><td>Messages Discord thinks are spam</td></tr>
+<tr><td>Mention spam</td><td>1 rule</td><td>Too many mentions in one message, limit up to 50</td></tr>
+</tbody>
+</table>
+
+<p>The numbers come from Discord's <a href="https://docs.discord.com/developers/resources/auto-moderation" target="_blank" rel="noopener">developer documentation</a>. You need the Manage Server permission to change rules.</p>
+
+<p>For each rule you decide what follows: block the message, send an alert to a channel, or put the member in timeout. A timeout can last up to four weeks and is available for word rules and mention spam.</p>
+
+<h2>Set it up in this order</h2>
+
+<ol>
+<li><strong>Make a private channel</strong> such as #automod-log that only staff can see.</li>
+<li><strong>Spam.</strong> Turn it on, block and alert.</li>
+<li><strong>Mention spam.</strong> Set the limit to 8. Ordinary people rarely mention more than three others at once. Add a timeout of ten minutes.</li>
+<li><strong>Common word lists.</strong> Start with slurs. The list for ordinary swearing catches a lot in adult servers, so decide whether that fits your place.</li>
+<li><strong>Your own words.</strong> One rule for real no-go terms, with a timeout. A second one for words that should only raise an alert.</li>
+<li><strong>Exceptions.</strong> Exclude staff roles, and channels like #memes if needed. Up to 20 roles and 50 channels per rule are possible.</li>
+</ol>
+
+<!--image {"kind": "inline", "file": "discord-automod-mention-limit", "alt": "Discord AutoMod mention limit set to 8 with block, alert and timeout", "caption": "A limit of 8 mentions rarely bothers normal members.", "prompt": "A rule card titled \"Mention spam\" with the value \"8 per message\" and three actions with blue ticks: \"Block message\", \"Alert in automod-log\", \"Timeout 10 minutes\"."}-->
+
+<h2>Wildcards: catch variations, spare innocent words</h2>
+
+<p>A star stands for any characters:</p>
+
+<ul>
+<li><code>scam</code> matches only the word on its own</li>
+<li><code>scam*</code> also matches "scammer"</li>
+<li><code>*scam*</code> matches it anywhere, also inside other words</li>
+</ul>
+
+<p>The last form is the one that causes false alarms. The classic problem is a short insult that hides inside a harmless word. Use it for long, unmistakable terms only, and use the allow list for exceptions.</p>
+
+<p>Discord supports patterns (regular expressions) as well. For invite links, a pattern on <code>discord.gg</code> and <code>discord.com/invite</code> is enough.</p>
+
+<h2>Write a useful block message</h2>
+
+<p>You can show the member a note of up to 150 characters. "Invites are only allowed in #partners" is a good one. People who know the reason don't open a ticket. For slurs I'd leave the note out, since they know.</p>
+
+<h2>Read the log for a week</h2>
+
+<p>Begin with alerts and blocking, and add timeouts after a week. In that week, read every alert. You'll find two or three terms that hit the wrong people. Take them out or add an exception.</p>
+
+<p>After that, five minutes a week are enough. If a rule hasn't triggered for months, it may still be doing its job. If one triggers twenty times a day, look at whether the problem is the members or the rule.</p>
+
+<h2>What AutoMod can't do</h2>
+
+<ul>
+<li>It doesn't count. A member with ten blocked messages looks like a new case each time.</li>
+<li>It doesn't slow down people who post quickly but politely.</li>
+<li>It doesn't look at what's in pictures. The explicit media filter is a separate setting.</li>
+<li>It does nothing about a rogue admin. That's a job for <a href="/blog/discord-raid-protection">raid and nuke protection</a>.</li>
+</ul>
+
+<p>This is where a bot helps. <a href="/guildizer-landing">Guildizer</a> works with AutoMod: it adds warnings that lead to a timeout or a ban, a log with history for each member, and limits against floods. Keep AutoMod on even with a bot, because it's faster.</p>
+
+<p>Then write your <a href="/blog/discord-server-rules">server rules</a> so that they match what the filters do. Members forgive strict filters when they were told about them.</p>
+
+<h2>Frequently asked questions</h2>
+
+<h3>Is Discord AutoMod free?</h3>
+<p>Yes, for every server.</p>
+
+<h3>Does AutoMod check messages from admins?</h3>
+<p>No. Members with Manage Server or Administrator aren't filtered. Others can be excluded by role.</p>
+
+<h3>Can AutoMod ban people?</h3>
+<p>No. The strongest action is a timeout. Bans need a person or a bot.</p>
+
+<h3>Does AutoMod work in threads and voice chat text?</h3>
+<p>It covers text in your server's channels, including threads. It doesn't listen to voice.</p>
+
+<h3>Why was a harmless message blocked?</h3>
+<p>Usually a wildcard matched part of a word. The alert shows which term it was.</p>
