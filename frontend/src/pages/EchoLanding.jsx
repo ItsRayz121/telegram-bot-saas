@@ -494,7 +494,7 @@ export default function EchoLanding() {
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                 <Lock fontSize="small" color="success" />
-                <Typography variant="body2" color="text.secondary">14-day money-back guarantee</Typography>
+                <Typography variant="body2" color="text.secondary">14-day money-back on first purchase</Typography>
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                 <CheckCircle fontSize="small" sx={{ color: 'text.secondary' }} />

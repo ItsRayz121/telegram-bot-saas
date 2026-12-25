@@ -56,7 +56,7 @@ const PRODUCT_FAMILY = [
 const FAQ = [
   { q: 'Is it safe to add the bot as admin?', a: 'Telegizer only asks for the Telegram permissions it needs: delete messages, ban or restrict users, pin messages and invite links. It never reads private messages or group data outside the scope of bot commands.' },
   { q: 'Which Telegram permissions does the bot need?', a: 'At minimum: delete messages, restrict members, pin messages and add members. Invite link tracking also needs "Invite users via link". Telegram shows the exact prompt when you make the bot admin.' },
-  { q: 'What happens if I cancel or my plan expires?', a: 'Your bots keep running, but paid features such as advanced moderation and analytics become read-only. Free plan features stay on indefinitely, and everything comes back as soon as you renew.' },
+  { q: 'What happens if I cancel or my plan expires?', a: 'Groups on the shared @telegizer_bot keep running with the Free features. Your own custom Telegram bots pause a few days after the plan or trial ends, and we remind you first. You can move their groups to @telegizer_bot for free, or renew and switch the bots back on. Settings and member XP are kept.' },
   { q: 'Which coins and payment methods are supported?', a: 'Payments go through NOWPayments and support USDT, BTC, ETH, BNB, TRX, SOL and 300+ other coins. Card payments are not available yet.' },
   { q: 'How long do crypto payments take to confirm?', a: 'Most confirm in 1 to 10 minutes. Bitcoin and Ethereum can take 10 to 30 minutes or more when the network is busy. Your plan activates automatically once the payment confirms.' },
   { q: 'Can I manage several groups with one bot?', a: 'Yes. The shared @telegizer_bot can join unlimited groups on every plan. Your own custom bots come with Pro and Enterprise and can join unlimited groups too. Each group keeps its own settings, rules, XP and schedule. Pro includes up to 3 custom Telegram bots and Enterprise up to 50; both include 5 custom bots on Discord.' },
@@ -336,7 +336,7 @@ function Pricing() {
             })}
           </Box>
           <Typography sx={{ mt: 3.5, textAlign: 'center', fontSize: 13.5, fontWeight: 500, color: 'text.secondary' }}>
-            14-day money-back guarantee · no auto-renew · every account starts with 14 days of Pro
+            14-day money-back guarantee on your first purchase · no auto-renew · every account starts with 14 days of Pro
           </Typography>
           <Typography sx={{ mt: 1.5, textAlign: 'center', fontSize: 14, color: 'text.secondary' }}>
             Comparing plans in detail?{' '}

@@ -120,7 +120,7 @@ const COMPARISON = [
 export default function Pricing() {
   usePageMeta(
     'Pricing — Free, Pro & Enterprise plans',
-    'Telegizer pricing: start free, Pro from $9/month, Enterprise $49/month. 14-day Pro trial, crypto payments, no auto-renew, 14-day money-back guarantee.'
+    'Telegizer pricing: start free, Pro from $9/month, Enterprise $49/month. 14-day Pro trial, crypto payments, no auto-renew, 14-day money-back guarantee on your first purchase.'
   );
   const navigate = useNavigate();
   const location = useLocation();
@@ -544,7 +544,7 @@ export default function Pricing() {
         </Grid>
 
         <Typography variant="body2" color="text.secondary" mt={3} mb={0.5}>
-          Every paid plan has a 14-day money-back guarantee
+          14-day money-back guarantee on your first purchase
         </Typography>
         <Typography variant="caption" color="text.disabled">
           Payments via crypto — USDT, BTC, ETH, BNB, TRX, SOL and 300+ coins via NOWPayments
@@ -625,7 +625,7 @@ export default function Pricing() {
             },
             {
               q: 'Can I get a refund?',
-              a: 'Yes, within 14 days of payment if the platform did not work as described. Contact support with your payment ID. Crypto refunds are processed back to the originating wallet.',
+              a: 'Yes. Your first subscription purchase has a 14-day money-back guarantee: if you are not satisfied, contact support with your payment ID within 14 days of payment for a full refund. Later billing periods are not refundable. Crypto refunds are processed at current exchange rates.',
             },
           ].map(({ q, a }) => (
             <Accordion key={q} disableGutters elevation={0}
