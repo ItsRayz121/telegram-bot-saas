@@ -24,7 +24,8 @@ def seed(client):
     from models import Guild, UserGuild
     db = SessionLocal()
     for gid, plan in ((PRO, "pro"), (FREE, "free"), (PRO2, "pro")):
-        db.add(Guild(id=gid, name=f"G{gid}", owner_id=OWNER, plan=plan))
+        # The free one has another owner: Pro on any server covers all of its owner's servers.
+        db.add(Guild(id=gid, name=f"G{gid}", owner_id=OWNER if plan == "pro" else 9749, plan=plan))
         db.flush()
         db.add(UserGuild(user_id=OWNER, guild_id=gid, can_manage=True, is_owner=True))
     db.commit()

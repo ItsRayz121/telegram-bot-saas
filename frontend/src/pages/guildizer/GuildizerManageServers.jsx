@@ -61,12 +61,6 @@ export default function GuildizerManageServers() {
     () => (state.guilds || []).filter((g) => (g.bot_present || g.bot_removed_at) && !g.custom_bot_id),
     [state.guilds],
   );
-  // Servers run by the user's own bot live under My Bots, not here.
-  const customCount = useMemo(
-    () => (state.guilds || []).filter((g) => g.custom_bot_id).length,
-    [state.guilds],
-  );
-
   if (state.loading) {
     return <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 320 }}><CircularProgress /></Box>;
   }
@@ -103,13 +97,6 @@ export default function GuildizerManageServers() {
             : <Button size="small" startIcon={<ArrowBack />} onClick={() => navigate('/guildizer')}>Back</Button>}
         >
           {state.error}
-        </Alert>
-      )}
-
-      {!state.error && customCount > 0 && (
-        <Alert severity="info" sx={{ mb: 2, borderRadius: 2 }}
-          action={<Button size="small" onClick={() => navigate('/guildizer/bots')}>Open my bots</Button>}>
-          {customCount} server{customCount !== 1 ? 's run' : ' runs'} on your own bot — manage {customCount !== 1 ? 'them' : 'it'} under My Bots.
         </Alert>
       )}
 

@@ -12,6 +12,9 @@ import App from './App';
 
 import { isTelegramMiniApp } from './utils/telegram';
 import { isDiscordActivity } from './utils/discordActivity';
+import { markIosHomeScreenApp } from './utils/iosApp';
+
+markIosHomeScreenApp();
 
 // The homepage is pre-rendered at build time (scripts/prerender.mjs). For a signed-out visitor outside
 // the Telegram Mini App the browser's first render matches that HTML exactly, so React hydrates it

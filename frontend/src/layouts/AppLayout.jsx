@@ -97,17 +97,18 @@ export default function AppLayout({ children }) {
         if (el) { el.focus(); el.scrollIntoView(); }
       }}
       sx={{
-        position: 'fixed', top: 8, left: 8, zIndex: 2000, px: 2, py: 1,
+        position: 'fixed', top: 'calc(8px + var(--safe-top, 0px))', left: 8, zIndex: 2000, px: 2, py: 1,
         borderRadius: 1, bgcolor: 'text.primary', color: 'background.default', fontWeight: 500, fontSize: '0.85rem',
-        textDecoration: 'none', transform: 'translateY(-200%)',
+        textDecoration: 'none', transform: 'translateY(calc(-200% - var(--safe-top, 0px)))',
         '&:focus': { transform: 'translateY(0)' },
       }}
     >
       Skip to main content
     </Box>
     <Box
+      className="app-shell"
       sx={{
-        display: 'flex', height: '100vh', overflow: 'hidden',
+        display: 'flex', height: 'var(--app-height, 100vh)', overflow: 'hidden',
         bgcolor: PALETTE.bg0,
       }}
     >
@@ -120,7 +121,7 @@ export default function AppLayout({ children }) {
             flexShrink: 0,
             position: 'sticky',
             top: 0,
-            height: '100vh',
+            height: 'var(--app-height, 100vh)',
             transition: 'width 0.2s ease',
           }}
         >

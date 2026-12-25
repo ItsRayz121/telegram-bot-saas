@@ -15,7 +15,7 @@ import {
 } from '../../../utils/rechartsMotion';
 import guildizerApi from '../../../services/guildizerApi';
 import {
-  StatCard, Field, StatusChip, EmptyRow, fmtDate, fmtDateTime,
+  StatCard, Field, StatusChip, EmptyRow, fmtDate, fmtDateTime, ServerLink,
 } from '../../../components/guildizer/GuildizerAdminKit';
 import { guildizerAdminPath } from '../../../config/guildizerAdminNav';
 import { PALETTE } from '../../../theme';
@@ -138,7 +138,7 @@ export default function GuildizerAdminCustomBotDetail() {
               {data.linked_guilds.map((gd) => (
                 <TableRow key={gd.id} hover sx={{ cursor: 'pointer' }}
                   onClick={() => navigate(`/guildizer/admin/bots/servers/${gd.id}`)}>
-                  <TableCell>{gd.name || gd.id}</TableCell>
+                  <TableCell><ServerLink id={gd.id}>{gd.name}</ServerLink></TableCell>
                   <TableCell align="right">{gd.member_count}</TableCell>
                   <TableCell><Chip size="small" variant="outlined" label={gd.plan}
                     color={gd.plan === 'pro' ? 'success' : 'default'} /></TableCell>

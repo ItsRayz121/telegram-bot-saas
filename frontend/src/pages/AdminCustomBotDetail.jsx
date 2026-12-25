@@ -13,7 +13,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ReTooltip, ResponsiveContainer, CartesianGrid,
 } from '../utils/rechartsMotion';
 import { admin } from '../services/api';
-import { Field, SectionTitle, fmtDate, fmtDateTime, usd } from '../components/AdminDetailKit';
+import { Field, GroupLink, SectionTitle, fmtDate, fmtDateTime, usd } from '../components/AdminDetailKit';
 
 const GRADE_COLOR = (g) =>
   g === 'healthy' ? 'success' : g === 'warning' ? 'warning' : g === 'critical' ? 'error' : 'default';
@@ -177,7 +177,7 @@ export default function AdminCustomBotDetail() {
                 ? <TableRow><TableCell colSpan={3}><Typography variant="caption" color="text.disabled">No connected groups.</Typography></TableCell></TableRow>
                 : groups.map((g) => (
                   <TableRow key={g.telegram_group_id} hover>
-                    <TableCell><Typography variant="body2" noWrap sx={{ maxWidth: 360 }}>{g.title || g.telegram_group_id}</Typography></TableCell>
+                    <TableCell><Typography variant="body2" noWrap sx={{ maxWidth: 360 }}><GroupLink id={g.telegram_group_id}>{g.title}</GroupLink></Typography></TableCell>
                     <TableCell><Chip size="small" label={g.bot_status} color={g.bot_status === 'active' ? 'success' : 'default'} /></TableCell>
                     <TableCell align="right">{(g.member_count || 0).toLocaleString()}</TableCell>
                   </TableRow>

@@ -19,6 +19,27 @@ function telegramLink(detail) {
   return null;
 }
 
+// Is the bot really working in this group? Answered from what it last did and saw there.
+const ACTIVITY = {
+  working: { severity: 'success', title: 'Bot is active here' },
+  quiet: { severity: 'warning', title: 'Bot is on, but nothing happened here in the last 7 days' },
+  off: { severity: 'error', title: 'Bot is not running here' },
+};
+
+function ActivityBanner({ activity }) {
+  const s = ACTIVITY[activity?.state];
+  if (!s) return null;
+  return (
+    <Alert severity={s.severity} sx={{ mb: 2 }}>
+      <Typography variant="body2" fontWeight={600}>{s.title}</Typography>
+      <Typography variant="caption" color="text.secondary">
+        Last seen {fmtRelative(activity.last_seen_at)} · {activity.actions_7d.toLocaleString()} bot action{activity.actions_7d === 1 ? '' : 's'} in 7 days
+        {activity.last_action_at ? ` · last action ${fmtRelative(activity.last_action_at)}` : ''}
+      </Typography>
+    </Alert>
+  );
+}
+
 export default function AdminGroupDetail() {
   const { groupId } = useParams();
   const navigate = useNavigate();
@@ -59,6 +80,8 @@ export default function AdminGroupDetail() {
     run('ping', async () => {
       const res = isCustom && detail.linked_bot_id
         ? await admin.pingCustomBot(detail.linked_bot_id)
+        : isCustom && detail.legacy_bot_id
+        ? await admin.pingBot({ scope: 'custom', id: detail.legacy_bot_id })
         : await admin.pingBot({ scope: 'official' });
       const ok = res?.data?.ok;
       if (ok) toast.success('Bot reachable ✓'); else toast.warn(res?.data?.error || 'Bot ping failed');
@@ -77,6 +100,8 @@ export default function AdminGroupDetail() {
     );
   }
 
+  // Known only to its owner's custom bot: no official link to sync, cut or switch off.
+  const customOnly = detail.source === 'custom_bot';
   const m = detail.moderation || {};
   const pm = detail.proof_metrics || {};
   const tgLink = telegramLink(detail);
@@ -102,11 +127,15 @@ export default function AdminGroupDetail() {
 
       {loading && <LinearProgress sx={{ mb: 2 }} />}
 
+      <ActivityBanner activity={detail.activity} />
+
       {/* Action bar */}
       <Paper variant="outlined" sx={{ p: 1.5, mb: 2 }}>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          <Button size="small" variant="outlined" startIcon={action === 'sync' ? <CircularProgress size={14} /> : <Sync />}
-            onClick={handleSync} disabled={!!action}>Sync member count</Button>
+          {!customOnly && (
+            <Button size="small" variant="outlined" startIcon={action === 'sync' ? <CircularProgress size={14} /> : <Sync />}
+              onClick={handleSync} disabled={!!action}>Sync member count</Button>
+          )}
           <Button size="small" variant="outlined" startIcon={action === 'ping' ? <CircularProgress size={14} /> : <NetworkCheck />}
             onClick={handlePing} disabled={!!action}>Ping bot</Button>
           {tgLink ? (
@@ -118,10 +147,10 @@ export default function AdminGroupDetail() {
             </Tooltip>
           )}
           <Box flex={1} />
-          {detail.owner_user_id && (
+          {!customOnly && detail.owner_user_id && (
             <Button size="small" color="warning" startIcon={<LinkOff />} onClick={handleUnlink} disabled={!!action}>Unlink</Button>
           )}
-          {!detail.is_disabled && (
+          {!customOnly && !detail.is_disabled && (
             <Button size="small" color="error" startIcon={<Block />} onClick={handleDisable} disabled={!!action}>Disable</Button>
           )}
         </Stack>
@@ -161,7 +190,10 @@ export default function AdminGroupDetail() {
                 : '— (unlinked)'} />
           </Grid>
           <Grid item xs={6} sm={4}><Field label="Connected by" value={detail.ownership?.connected_by || '—'} /></Grid>
-          <Grid item xs={6} sm={4}><Field label="Managed by bot" value={detail.ownership?.managed_by_bot} /></Grid>
+          <Grid item xs={6} sm={4}><Field label="Managed by bot"
+            value={detail.ownership?.managed_bot_id
+              ? <MuiLink component={RouterLink} to={`/admin/custom-bots/${detail.ownership.managed_bot_id}`}>{detail.ownership.managed_by_bot}</MuiLink>
+              : detail.ownership?.managed_by_bot} /></Grid>
         </Grid>
         <Typography variant="caption" color="text.disabled" display="block" mt={0.5}>
           Telegram-side owner/admins are not synced from the Telegram API yet.

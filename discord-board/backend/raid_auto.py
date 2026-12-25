@@ -21,6 +21,7 @@ import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 
+import plan_limits
 import twitter_verify
 from database import SessionLocal
 from models import Campaign, Guild, RaidAutomation
@@ -239,7 +240,7 @@ def process(db, auto, tweets, now=None, rng=random, spawner=None):
     now = now or datetime.utcnow()
     spawner = spawner or spawn
     guild = db.get(Guild, auto.guild_id)
-    if guild is None or not guild.is_pro:
+    if guild is None or not plan_limits.guild_pro(db, guild):
         _finish(db, auto, now, error="Continuous raids need a Pro server.")
         return 0
     ids = [_tid(t) for t in tweets]
@@ -340,7 +341,7 @@ def check_now(db, auto, now=None, fetcher=fetch_latest, rng=random, spawner=None
 
 def upsert(db, guild, user_id, *, channel_id, x_handle, template, enabled_flag=True):
     """Create or update this server's automation. Pro only; one X account per person."""
-    if not guild.is_pro:
+    if not plan_limits.guild_pro(db, guild):
         raise AutoError("Continuous raids need a Pro server.", 403, "FEATURE_REQUIRES_PRO")
     handle = normalize_handle(x_handle)
     if not handle:

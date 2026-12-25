@@ -16,7 +16,7 @@ import {
 } from '../../../utils/rechartsMotion';
 import guildizerApi from '../../../services/guildizerApi';
 import {
-  StatCard, SectionTitle, EmptyRow, StatusChip, Field, fmtDateTime, fmtDate, usd,
+  StatCard, SectionTitle, EmptyRow, StatusChip, Field, ServerLink, ServerBotChip, fmtDateTime, fmtDate, usd,
 } from '../../../components/guildizer/GuildizerAdminKit';
 import {
   GUILDIZER_ADMIN_CATEGORIES, findGuildizerAdminItem, DEFAULT_GUILDIZER_ADMIN_KEY,
@@ -182,14 +182,15 @@ function DashboardSection() {
         </Stack>
         <Table size="small">
           <TableHead><TableRow>
-            <TableCell>Name</TableCell><TableCell>Members</TableCell><TableCell>Plan</TableCell>
+            <TableCell>Name</TableCell><TableCell>Bot</TableCell><TableCell>Members</TableCell><TableCell>Plan</TableCell>
             <TableCell align="right">Actions</TableCell>
           </TableRow></TableHead>
           <TableBody>
-            {guilds.length === 0 && <EmptyRow colSpan={4} label="No servers yet." />}
+            {guilds.length === 0 && <EmptyRow colSpan={5} label="No servers yet." />}
             {guilds.map((g) => (
               <TableRow key={g.id} hover>
-                <TableCell>{g.name}</TableCell>
+                <TableCell><ServerLink id={g.id}>{g.name}</ServerLink></TableCell>
+                <TableCell><ServerBotChip guild={g} /></TableCell>
                 <TableCell>{g.member_count}</TableCell>
                 <TableCell><Chip size="small" label={g.plan} color={g.is_pro ? 'success' : 'default'} variant="outlined" /></TableCell>
                 <TableCell align="right">
@@ -385,7 +386,7 @@ function AiUsageSection() {
         {ai.top_guilds.map((g) => (
           <ListItem key={g.guild_id} disableGutters
             secondaryAction={<Typography variant="caption">{g.tokens.toLocaleString()}</Typography>}>
-            <ListItemText primary={g.guild_id} primaryTypographyProps={{ variant: 'body2' }} />
+            <ListItemText primary={<ServerLink id={g.guild_id}>{g.name}</ServerLink>} primaryTypographyProps={{ variant: 'body2' }} />
           </ListItem>
         ))}
         {ai.top_guilds.length === 0 && <Typography variant="body2" color="text.secondary">No AI usage recorded yet.</Typography>}
@@ -401,7 +402,7 @@ function AiUsageSection() {
 const SOURCE_LABEL = {
   user: 'Message', menu: 'Menu', fallback: 'Not answered', ai: 'AI reply', limit: 'Limit reached',
   ai_error: 'AI failed', ai_off: 'AI off', thanks: 'Thanks', support_start: 'Chat started',
-  support_end: 'Chat ended', support_contact: 'Sent to contact page', 'button:support': 'Pressed Talk to support',
+  support_end: 'Chat ended', support_idle_prompt: 'Asked if anything else', support_idle_close: 'Closed: went quiet', support_contact: 'Sent to contact page', 'button:support': 'Pressed Talk to support',
   'button:referrals': 'Pressed Referrals', referrals: 'Referrals shown', referrals_signup: 'Asked to sign up',
   referrals_link: 'Referrals link', 'nudge:first_server': 'Sent: add to your first server',
 };
@@ -985,9 +986,23 @@ function SuspiciousSection() {
 function ServersSection() {
   const navigate = useNavigate();
   const [guilds, setGuilds] = useState(null);
+  const [counts, setCounts] = useState({});
+  const [bot, setBot] = useState('');
   const [q, setQ] = useState('');
-  useEffect(() => { guildizerApi.get('/api/admin/guilds').then(({ data }) => setGuilds(data.guilds || [])).catch(() => {}); }, []);
+  useEffect(() => {
+    let alive = true;
+    guildizerApi.get('/api/admin/guilds', { params: { bot } }).then(({ data }) => {
+      if (alive) { setGuilds(data.guilds || []); setCounts(data.counts || {}); }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [bot]);
   if (!guilds) return null;
+  const filters = [
+    ['', 'With a bot', (counts.official || 0) + (counts.custom || 0)],
+    ['official', 'Official bot', counts.official],
+    ['custom', 'Custom bots', counts.custom],
+    ['none', 'No bot', counts.none],
+  ];
   const needle = q.trim().toLowerCase();
   const rows = needle ? guilds.filter((g2) => (g2.name || '').toLowerCase().includes(needle) || String(g2.id).includes(needle)) : guilds;
   return (
@@ -996,6 +1011,12 @@ function ServersSection() {
         <Typography variant="subtitle1" fontWeight={600}>Servers ({rows.length})</Typography>
         <TextField size="small" placeholder="Search name or ID…" value={q}
           onChange={(e) => setQ(e.target.value)} sx={{ width: 240 }} />
+      </Stack>
+      <Stack direction="row" spacing={0.75} mb={1.5} flexWrap="wrap" useFlexGap>
+        {filters.map(([key, label, n]) => (
+          <Chip key={key || 'all'} size="small" label={`${label} · ${n ?? 0}`} onClick={() => setBot(key)}
+            color={bot === key ? 'primary' : 'default'} variant={bot === key ? 'filled' : 'outlined'} />
+        ))}
       </Stack>
       <Table size="small">
         <TableHead><TableRow>
@@ -1007,10 +1028,10 @@ function ServersSection() {
           {rows.map((g2) => (
             <TableRow key={g2.id} hover sx={{ cursor: 'pointer' }}
               onClick={() => navigate(`/guildizer/admin/bots/servers/${g2.id}`)}>
-              <TableCell>{g2.name || g2.id}</TableCell>
+              <TableCell><ServerLink id={g2.id}>{g2.name}</ServerLink></TableCell>
               <TableCell align="right">{g2.member_count}</TableCell>
               <TableCell><Chip size="small" variant="outlined" label={g2.plan} color={g2.is_pro ? 'success' : 'default'} /></TableCell>
-              <TableCell>{g2.bot_present ? '✓' : '—'}</TableCell>
+              <TableCell><ServerBotChip guild={g2} /></TableCell>
             </TableRow>
           ))}
         </TableBody>

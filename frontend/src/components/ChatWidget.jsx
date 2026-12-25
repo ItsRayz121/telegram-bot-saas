@@ -229,7 +229,7 @@ export default function ChatWidget() {
             display: 'flex', flexDirection: 'column',
             overflow: 'hidden',
             ...(isMobile
-              ? { inset: 0, borderRadius: 0 }
+              ? { inset: 0, borderRadius: 0, pt: 'var(--safe-top, 0px)' }
               : { bottom: 96, right: 24, width: 372, height: 'min(560px, 78vh)', borderRadius: 3,
                   border: '1px solid rgba(255,255,255,0.08)' }),
           }}

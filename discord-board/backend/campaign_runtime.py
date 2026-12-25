@@ -18,6 +18,7 @@ import campaign_limits
 import campaign_rewards
 import social_handles
 import leveling
+import plan_limits
 import twitter_verify
 from database import SessionLocal
 from models import (
@@ -79,7 +80,7 @@ def _live_verify_allowed(db, c: Campaign) -> tuple[bool, int | None]:
     """(can we check X live?, owner_user_id) — Pro + auto_verify_x + a usable key."""
     try:
         guild = db.get(Guild, c.guild_id)
-        if guild is None or not guild.is_pro:
+        if guild is None or not plan_limits.guild_pro(db, guild):
             return False, None
         owner_id = guild.owner_id
         if not _settings(c).get("auto_verify_x"):
@@ -1038,7 +1039,7 @@ def verify_raid_submission(cid: int, user_id: int, username: str, handle: str):
         if c.type != "raid":
             return ("not_raid", 0, {})
         guild = db.get(Guild, c.guild_id)
-        pro = bool(guild and guild.is_pro)
+        pro = plan_limits.guild_pro(db, guild)
         owner_id = guild.owner_id if guild else None
         goals = _settings(c).get("raid_goals") or {}
         reward = campaign_rewards.effective_reward(c)
@@ -1294,7 +1295,7 @@ def _task_x_result(db, c, task, handle):
                 and (task.type == "raid" or platform in ("x", "twitter"))):
             return None
         guild = db.get(Guild, c.guild_id)
-        if guild is None or not guild.is_pro:
+        if guild is None or not plan_limits.guild_pro(db, guild):
             return None
         owner_id = guild.owner_id
         if not twitter_verify.enabled(owner_id):
@@ -1315,7 +1316,7 @@ def _x_post_autoverifies(db, c, tid, value, extra_fields, user_id) -> bool:
         if os.environ.get("X_API_VERIFY_ENABLED", "1").strip().lower() in ("0", "false", "no", "off"):
             return False
         guild = db.get(Guild, c.guild_id)
-        if guild is None or not guild.is_pro or not twitter_verify.enabled(guild.owner_id):
+        if guild is None or not plan_limits.guild_pro(db, guild) or not twitter_verify.enabled(guild.owner_id):
             return False
         urls = [v for v in [value, *(extra_fields or {}).values()]
                 if isinstance(v, str) and twitter_verify.extract_tweet_id(v)]
@@ -1426,7 +1427,7 @@ def task_panel_kind(db, c, task):
         if os.environ.get("TASK_X_AUTOVERIFY_ENABLED", "1").strip().lower() in ("0", "false", "no", "off"):
             return None
         guild = db.get(Guild, c.guild_id)
-        if guild is None or not guild.is_pro or not twitter_verify.enabled(guild.owner_id):
+        if guild is None or not plan_limits.guild_pro(db, guild) or not twitter_verify.enabled(guild.owner_id):
             return None
         return "x"
     except Exception:  # noqa: BLE001
@@ -1467,7 +1468,7 @@ def _raid_autoverifies(db, c, value, extra_fields, user_id=None) -> bool:
     and key-gated; any uncertainty/error returns False (stays pending). Never raises."""
     try:
         guild = db.get(Guild, c.guild_id)
-        if guild is None or not guild.is_pro:
+        if guild is None or not plan_limits.guild_pro(db, guild):
             return False
         owner_id = guild.owner_id
         if not twitter_verify.enabled(owner_id):

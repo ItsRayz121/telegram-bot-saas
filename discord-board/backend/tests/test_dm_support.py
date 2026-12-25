@@ -3,6 +3,7 @@ card, fixed answers, support chat with capped AI, button clicks, the saved log a
 admin endpoints. Run from discord-board/backend:  python -m pytest tests/test_dm_support.py
 Throwaway SQLite; Discord, the AI and Telegizer are faked."""
 import asyncio
+import itertools
 import os
 import sys
 import tempfile
@@ -24,6 +25,9 @@ def db_setup():
     from models import Guild, User, UserGuild
     init_db()
     db = SessionLocal()
+    if db.get(User, LINKED) is not None:         # test_dm_idle.py shares these rows
+        db.close()
+        return
     db.add_all([User(id=LINKED, username="linked", telegizer_user_id=TG, telegizer_link_epoch=0, session_epoch=0),
                 User(id=STRANGER, username="stranger")])
     db.add(Guild(id=GUILD, name="Linked's", bot_present=True))
@@ -52,7 +56,10 @@ def env(monkeypatch):
         "milestones": [{"required": 3, "reward_days": 7, "reached": False},
                        {"required": 10, "reward_days": 30, "reached": False}]})
     import bot_core
+    import dm_idle
     bot_core._dm_last.clear()
+    dm_idle._timers.clear()
+    dm_idle._end_on.clear()
     _wipe()
 
 
@@ -78,12 +85,29 @@ class FakeAI:
         monkeypatch.setattr(ai, "complete", complete)
 
 
+_ids = itertools.count(1)
+
+
+def _sent(box, content, kw):
+    m = NS(id=next(_ids), content=content, view=None)
+    m.__dict__.update(kw)
+    box.append(m)
+    return m
+
+
 class Channel:
     def __init__(self):
         self.sent = []
 
     async def send(self, content=None, **kw):
-        self.sent.append(NS(content=content, **kw))
+        return _sent(self.sent, content, kw)
+
+    def get_partial_message(self, mid):
+        async def edit(**kw):
+            for m in self.sent:
+                if m.id == mid:
+                    m.view = kw["view"]
+        return NS(edit=edit)
 
     def typing(self):
         class _T:
@@ -99,6 +123,7 @@ def bot():
     import bot_core
     b = NS(application_id=42, custom_bot_id=None, _log_ai=lambda *a: None)
     b._handle_official_dm = lambda m: bot_core.CoreMixin._handle_official_dm(b, m)
+    b._answer_official_dm = lambda m, c: bot_core.CoreMixin._answer_official_dm(b, m, c)
     b._official_dm_button = lambda i, c: bot_core.CoreMixin._official_dm_button(b, i, c)
     return b
 
@@ -112,26 +137,31 @@ def dm(uid, text, ch=None):
 
 
 class Interaction:
-    def __init__(self, uid):
+    def __init__(self, uid, channel=None):
         self.user = NS(id=uid, name="x")
-        self.sent = []
+        self.channel = channel or Channel()
+        self.sent = self.channel.sent
+        self.edits = []
         outer = self
 
         class Resp:
             async def send_message(self_, content=None, **kw):
-                outer.sent.append(NS(content=content, **kw))
+                _sent(outer.sent, content, kw)
+
+            async def edit_message(self_, **kw):
+                outer.edits.append(kw)
 
             async def defer(self_):
                 return None
 
         class Follow:
             async def send(self_, content=None, **kw):
-                outer.sent.append(NS(content=content, **kw))
+                return _sent(outer.sent, content, kw)
         self.response, self.followup = Resp(), Follow()
 
 
-def click(uid, cid):
-    i = Interaction(uid)
+def click(uid, cid, ch=None):
+    i = Interaction(uid, ch)
     asyncio.run(bot()._official_dm_button(i, cid))
     return i
 
@@ -174,7 +204,8 @@ def test_card_for_a_linked_account():
     status = dm_support.account_status(LINKED)
     assert status["linked"] and status["servers"] == 1 and status["first_name"] == "Ana"
     embed, view = asyncio.run(_async(lambda: dm_support.card(status, 42)))
-    assert labels(view) == ["My dashboard", "Add to a server", "Custom bot", "Referrals", "Talk to support"]
+    assert labels(view) == ["My dashboard", "Add to a server", "My custom bot", "Compare plans",
+                            "My referral link", "Talk to support"]
     urls = {c.label: c.url for c in view.children}
     assert urls["My dashboard"] == "https://telegizer.com/guildizer"
     assert urls["Add to a server"] == "https://guild-api.example/auth/discord/add"
@@ -287,7 +318,7 @@ def test_end_chat_button(monkeypatch):
     fake = FakeAI(monkeypatch)
     click(LINKED, "gz:dm:support")
     i = click(LINKED, "gz:dm:end")
-    assert i.sent[0].content.startswith("Chat ended")
+    assert i.sent[0].content.startswith("Chat ended") and i.edits == [{"view": None}]
     dm(LINKED, "write me a poem")
     assert fake.calls == []
 

@@ -357,6 +357,18 @@ def get_user(user_id):
         "linked_via_bot_type": g.linked_via_bot_type,
         "linked_at": g.linked_at.isoformat() if g.linked_at else None,
     } for g in owned_groups]
+    # Groups known only to this user's custom bots.
+    _have = {g.telegram_group_id for g in owned_groups}
+    for g in Group.query.join(Bot, Bot.id == Group.bot_id).filter(
+            Bot.user_id == user_id, db.func.coalesce(Group.chat_type, "group") != "private").order_by(Group.id.desc()).all():
+        if g.telegram_group_id in _have:
+            continue
+        _have.add(g.telegram_group_id)
+        user_data["owned_groups"].append({
+            "telegram_group_id": g.telegram_group_id, "title": g.group_name or g.telegram_group_id,
+            "bot_status": "active" if g.bot.is_active else "inactive", "member_count": g.telegram_member_count or 0,
+            "linked_via_bot_type": "custom", "linked_at": g.created_at.isoformat() if g.created_at else None,
+        })
     admin_of = []
     if user.telegram_user_id:
         admin_rows = OfficialMember.query.filter_by(
@@ -1349,68 +1361,24 @@ def list_all_bots():
 @require_permission(rbac.P_GROUPS_VIEW)
 @rate_limit(requests_per_minute=30)
 def admin_list_telegram_groups():
-    page = request.args.get("page", 1, type=int)
-    per_page = min(request.args.get("per_page", 50, type=int), 200)
-    search = request.args.get("search", "")
-    status = request.args.get("status", "")
-    bot_type = request.args.get("bot_type", "")        # official | custom
-    visibility = request.args.get("visibility", "")    # public | private
-    min_members = request.args.get("min_members", type=int)
-    recent = request.args.get("recent", "")            # "1" → added in last 7 days
-    health = request.args.get("health", "")            # disabled | warning
-
-    query = TelegramGroup.query
-    if search:
-        query = query.filter(
-            TelegramGroup.title.ilike(f"%{search}%") |
-            TelegramGroup.telegram_group_id.ilike(f"%{search}%") |
-            TelegramGroup.username.ilike(f"%{search}%")
-        )
-    if status == "inactive":
-        # No recent activity (or never active) — a useful operational filter.
-        cutoff = datetime.utcnow() - timedelta(days=14)
-        query = query.filter(
-            db.or_(TelegramGroup.last_activity.is_(None), TelegramGroup.last_activity < cutoff)
-        )
-    elif status:
-        query = query.filter(TelegramGroup.bot_status == status)
-    if bot_type in ("official", "custom"):
-        query = query.filter(TelegramGroup.linked_via_bot_type == bot_type)
-    if visibility == "public":
-        query = query.filter(TelegramGroup.username.isnot(None))
-    elif visibility == "private":
-        query = query.filter(TelegramGroup.username.is_(None))
-    if min_members:
-        query = query.filter(TelegramGroup.member_count >= min_members)
-    if recent == "1":
-        query = query.filter(TelegramGroup.created_at >= datetime.utcnow() - timedelta(days=7))
-    if health == "disabled":
-        query = query.filter(TelegramGroup.is_disabled == True)  # noqa: E712
-    elif health == "warning":
-        query = query.filter(TelegramGroup.bot_status.in_(("removed", "disabled")))
-
-    query = query.order_by(TelegramGroup.created_at.desc())
-    paginated = query.paginate(page=page, per_page=per_page, error_out=False)
-
-    owner_ids = {tg.owner_user_id for tg in paginated.items if tg.owner_user_id}
-    owners_by_id = {}
-    if owner_ids:
-        for u in User.query.filter(User.id.in_(owner_ids)).all():
-            owners_by_id[u.id] = u
-
-    result = []
-    for tg in paginated.items:
-        d = tg.to_dict()
-        owner = owners_by_id.get(tg.owner_user_id) if tg.owner_user_id else None
-        d["owner_email"] = owner.email if owner else None
-        d["owner_name"] = owner.full_name if owner else None
-        d["command_count"] = len(tg.custom_commands)
-        result.append(d)
-
+    """Every group a bot runs: the official bot's and every custom bot's."""
+    from ..admin_groups import list_groups
+    page = max(1, request.args.get("page", 1, type=int))
+    per_page = max(1, min(request.args.get("per_page", 50, type=int), 200))
+    rows, total = list_groups(
+        page=page, per_page=per_page,
+        search=request.args.get("search", "").strip(),
+        status=request.args.get("status", ""),
+        bot_type=request.args.get("bot_type", ""),          # official | custom
+        visibility=request.args.get("visibility", ""),      # public | private
+        min_members=request.args.get("min_members", type=int),
+        recent=request.args.get("recent", "") == "1",       # added in the last 7 days
+        health=request.args.get("health", ""),              # disabled | warning
+    )
     return jsonify({
-        "groups": result,
-        "total": paginated.total,
-        "pages": paginated.pages,
+        "groups": rows,
+        "total": total,
+        "pages": (total + per_page - 1) // per_page,
         "page": page,
     })
 
@@ -1436,21 +1404,20 @@ def admin_telegram_group_stats():
     custom_bots_count = CustomBot.query.count()
     legacy_only = len(_legacy_usernames - _custom_usernames)
     total_custom_bots = custom_bots_count + legacy_only
-    total_users_with_groups = db.session.query(
-        TelegramGroup.owner_user_id
-    ).filter(
-        TelegramGroup.owner_user_id.isnot(None)
-    ).distinct().count()
+    from ..admin_groups import counts
+    both = counts()       # custom bots' groups that have no telegram_groups row count too
 
     return jsonify({
         "stats": {
-            "total_linked_groups": total,
-            "active_groups": active,
+            "total_linked_groups": total + both["legacy"],
+            "official_groups": both["official"],
+            "custom_groups": both["custom"],
+            "active_groups": active + both["legacy_running"],
             "pending_groups": pending,
             "removed_groups": removed,
             "disabled_groups": disabled,
             "total_custom_bots": total_custom_bots,
-            "users_using_bot": total_users_with_groups,
+            "users_using_bot": both["owners"],
         }
     })
 
@@ -1591,45 +1558,59 @@ def admin_group_detail(group_id):
     from ..models import (
         OfficialWarning, OfficialMember, AIActivity, FeatureUsageEvent, BotHealthEvent,
     )
+    from ..admin_groups import activity, custom_records, legacy_dict, recent_audit, refs_filter
     tg = TelegramGroup.query.filter_by(telegram_group_id=group_id).first()
-    if not tg:
+    records = custom_records(group_id)       # the custom bots' own rows for this chat
+    if not tg and not records:
         return jsonify({"error": "Group not found"}), 404
 
-    data = tg.to_dict()
+    # A group known only to a custom bot has no telegram_groups row.
+    data = {**tg.to_dict(), "source": "telegram_groups"} if tg else legacy_dict(records[0])
+    is_custom = data["linked_via_bot_type"] == "custom"
+    if not is_custom:
+        records = []
 
     # ── Ownership / who-connected / managed-by ─────────────────────────────────
-    owner = User.query.get(tg.owner_user_id) if tg.owner_user_id else None
+    owner = User.query.get(data["owner_user_id"]) if data["owner_user_id"] else None
     managed_by = "Official Telegizer bot"
     managed_bot_username = None
-    if tg.linked_via_bot_type == "custom" and tg.linked_bot_id:
-        cb = CustomBot.query.get(tg.linked_bot_id)
-        if cb:
-            managed_by = f"Custom bot @{cb.bot_username}"
-            managed_bot_username = cb.bot_username
+    if is_custom:
+        cb = CustomBot.query.get(data["linked_bot_id"]) if data["linked_bot_id"] else None
+        name = (cb.bot_username if cb else records[0].bot.bot_username if records else None) or ""
+        managed_bot_username = name.lstrip("@") or None
+        managed_by = f"Custom bot @{managed_bot_username}" if managed_bot_username else "Custom bot"
     data["ownership"] = {
         # Group Owner = the Telegizer account that linked/registered the group.
-        "owner_user_id": tg.owner_user_id,
+        "owner_user_id": data["owner_user_id"],
         "owner_email": owner.email if owner else None,
         "owner_name": owner.full_name if owner else None,
         # Connected By = best available is the same linking account.
         "connected_by": owner.email if owner else None,
         "managed_by_bot": managed_by,
         "managed_bot_username": managed_bot_username,
-        "linked_via_bot_type": tg.linked_via_bot_type,
+        "managed_bot_id": data["linked_bot_id"],
+        "linked_via_bot_type": data["linked_via_bot_type"],
         # Telegram-side owner/admin is not synced from the API yet.
         "telegram_owner_not_synced": True,
     }
-    data["visibility"] = "public" if tg.username else "private"
+    data["visibility"] = "public" if data["username"] else "private"
 
     # ── Members & admins ───────────────────────────────────────────────────────
     member_q = OfficialMember.query.filter_by(telegram_group_id=group_id)
     data["members"] = {
-        "member_count": tg.member_count,
-        "member_count_synced_at": tg.member_count_synced_at.isoformat() if tg.member_count_synced_at else None,
+        "member_count": data["member_count"],
+        "member_count_synced_at": data["member_count_synced_at"],
         "tracked_members": member_q.count(),
         "admin_count": member_q.filter_by(is_admin=True).count(),
         "muted_count": member_q.filter_by(is_muted=True).count(),
     }
+    if records:                              # a custom bot tracks members in its own table
+        from ..models import Member
+        own = Member.query.filter(Member.group_id == records[0].id, Member.removed_at.is_(None))
+        data["members"].update(
+            tracked_members=own.count(),
+            admin_count=own.filter(Member.role.in_(("admin", "administrator", "creator", "owner"))).count(),
+            muted_count=own.filter(Member.is_muted.is_(True)).count())
 
     # ── Moderation / feature throughput (FeatureUsageEvent spine) ──────────────
     usage_rows = (
@@ -1637,7 +1618,7 @@ def admin_group_detail(group_id):
             FeatureUsageEvent.feature,
             db.func.coalesce(db.func.sum(FeatureUsageEvent.count), 0),
         )
-        .filter(FeatureUsageEvent.group_ref == group_id)
+        .filter(refs_filter(FeatureUsageEvent, group_id, records))
         .group_by(FeatureUsageEvent.feature)
         .all()
     )
@@ -1658,7 +1639,7 @@ def admin_group_detail(group_id):
     # ── AI activity ────────────────────────────────────────────────────────────
     ai_rows = (
         db.session.query(AIActivity.category, db.func.count(AIActivity.id))
-        .filter(AIActivity.group_ref == group_id)
+        .filter(refs_filter(AIActivity, group_id, records))
         .group_by(AIActivity.category)
         .all()
     )
@@ -1669,10 +1650,15 @@ def admin_group_detail(group_id):
     err_q = BotHealthEvent.query.filter(BotHealthEvent.ref == group_id)
     recent_errors = err_q.order_by(BotHealthEvent.created_at.desc()).limit(10).all()
     now = datetime.utcnow()
+    running = data["bot_status"] == "active" and not data["is_disabled"]
+    if records:
+        running = running and any(g.bot.is_active for g in records)
+    data["activity"] = activity(group_id, records, tg.last_activity if tg else None, running)
+    data["last_activity"] = data["activity"]["last_seen_at"] or data["last_activity"]
     data["health"] = {
-        "bot_status": tg.bot_status,
-        "is_disabled": tg.is_disabled,
-        "last_activity": tg.last_activity.isoformat() if tg.last_activity else None,
+        "bot_status": data["bot_status"],
+        "is_disabled": data["is_disabled"],
+        "last_activity": data["last_activity"],
         "errors_24h": err_q.filter(BotHealthEvent.created_at >= now - timedelta(days=1)).count(),
         "errors_7d": err_q.filter(BotHealthEvent.created_at >= now - timedelta(days=7)).count(),
         "recent_errors": [e.to_dict() for e in recent_errors],
@@ -1681,18 +1667,19 @@ def admin_group_detail(group_id):
     # ── Recent events timeline ─────────────────────────────────────────────────
     events = BotEvent.query.filter_by(telegram_group_id=group_id)\
         .order_by(BotEvent.created_at.desc()).limit(15).all()
-    data["recent_events"] = [e.to_dict() for e in events]
+    data["recent_events"] = sorted([e.to_dict() for e in events] + recent_audit(records),
+                                   key=lambda e: e["created_at"] or "", reverse=True)[:15]
 
     # ── Proof-metrics subset (group-level) ─────────────────────────────────────
     data["proof_metrics"] = {
-        "members_protected": tg.member_count,
+        "members_protected": data["member_count"],
         "spam_deleted": data["moderation"]["spam_deleted"],
         "links_blocked": data["moderation"]["links_blocked"],
         "warnings_issued": data["moderation"]["warnings_issued"],
         "moderation_actions": data["moderation"]["total_actions"],
         "ai_checks": data["ai_usage"]["total"],
     }
-    data["command_count"] = len(tg.custom_commands)
+    data["command_count"] = len(tg.custom_commands) if tg else 0
 
     return jsonify({"group": data})
 
@@ -2888,7 +2875,6 @@ def list_reports():
             "id": r.id,
             "source": "custom",
             "group_id": r.group_id,
-            "group_name": r.group.name if hasattr(r, "group") and r.group else None,
             "reporter_user_id": str(r.reporter_user_id),
             "reported_user_id": str(r.reported_user_id),
             "reason": r.reason,
@@ -2900,7 +2886,6 @@ def list_reports():
             "id": r.id,
             "source": "official",
             "group_id": r.telegram_group_id,
-            "group_name": None,
             "reporter_user_id": str(r.reporter_user_id),
             "reported_user_id": str(r.reported_user_id),
             "reason": r.reason,
@@ -2913,6 +2898,11 @@ def list_reports():
     total = len(combined)
     start = (page - 1) * per_page
     page_items = combined[start: start + per_page]
+    from ..admin_groups import resolve_refs
+    known = resolve_refs(x["group_id"] for x in page_items)
+    for x in page_items:
+        hit = known.get(str(x["group_id"]), {})
+        x["group_name"], x["telegram_group_id"] = hit.get("title"), hit.get("telegram_group_id")
 
     return jsonify({
         "reports": page_items,
@@ -3225,6 +3215,7 @@ def proof_metrics_drilldown():
                 "full_name": (m.first_name if m and m.first_name else None),
                 "username": w.target_username or (m.username if m else None),
                 "group": gtitles.get(w.telegram_group_id, w.telegram_group_id),
+                "telegram_group_id": w.telegram_group_id,
                 "reason": w.reason,
                 "message_preview": (w.message_text or "")[:140] or None,
                 "issued_by": (f"@{w.moderator_username}" if w.moderator_username else w.moderator_user_id),
@@ -3259,11 +3250,12 @@ def proof_metrics_drilldown():
         total = q.count()
         rows = (q.order_by(FeatureUsageEvent.created_at.desc())
                 .offset((page - 1) * per_page).limit(per_page).all())
-        gtitles = {g.telegram_group_id: g.title for g in TelegramGroup.query.filter(
-            TelegramGroup.telegram_group_id.in_({r.group_ref for r in rows if r.group_ref})).all()} if rows else {}
+        from ..admin_groups import resolve_refs
+        gtitles = resolve_refs(r.group_ref for r in rows)
         items = [{
             "feature": r.feature,
-            "group": gtitles.get(r.group_ref, r.group_ref),
+            "group": gtitles.get(r.group_ref, {}).get("title", r.group_ref),
+            "telegram_group_id": gtitles.get(r.group_ref, {}).get("telegram_group_id"),
             "user": r.user_ref,
             "action": r.action,
             "detail": (r.meta if isinstance(r.meta, dict) else None),
@@ -3291,11 +3283,12 @@ def proof_metrics_drilldown():
         total = q.count()
         rows = (q.order_by(AIActivity.created_at.desc())
                 .offset((page - 1) * per_page).limit(per_page).all())
-        gtitles = {g.telegram_group_id: g.title for g in TelegramGroup.query.filter(
-            TelegramGroup.telegram_group_id.in_({r.group_ref for r in rows if r.group_ref})).all()} if rows else {}
+        from ..admin_groups import resolve_refs
+        gtitles = resolve_refs(r.group_ref for r in rows)
         items = [{
             "action": r.action,
-            "group": gtitles.get(r.group_ref, r.group_ref),
+            "group": gtitles.get(r.group_ref, {}).get("title", r.group_ref),
+            "telegram_group_id": gtitles.get(r.group_ref, {}).get("telegram_group_id"),
             "target": r.target,
             "detail": (r.detail or "")[:140] or None,
             "status": r.status,
@@ -4292,6 +4285,13 @@ def get_ai_usage():
         for u in by_user:
             u["email"] = emap.get(u["user_ref"])
 
+    # by_group — attach the group's name and the id its admin page uses.
+    from ..admin_groups import resolve_refs
+    by_group = _group(AITokenUsage.group_ref, limit=15, label="group_ref")
+    gmap = resolve_refs(x["group_ref"] for x in by_group)
+    for x in by_group:
+        x.update(gmap.get(x["group_ref"], {}))
+
     return jsonify({
         "range": rng,
         "totals": totals,
@@ -4300,7 +4300,7 @@ def get_ai_usage():
         "by_model": _group(AITokenUsage.model, limit=15, label="model"),
         "by_provider": _group(AITokenUsage.provider, label="provider"),
         "by_user": by_user,
-        "by_group": _group(AITokenUsage.group_ref, limit=15, label="group_ref"),
+        "by_group": by_group,
     })
 
 

@@ -149,9 +149,10 @@ async def deliver(client) -> int:
                 await asyncio.to_thread(finish, rid, "skipped", "unknown kind")
                 continue
             status = await asyncio.to_thread(dm_support.account_status, uid, False)
-            if not status.get("linked") or status.get("servers"):
+            has_server = status.get("servers") or status.get("custom_servers")
+            if not status.get("linked") or has_server:
                 await asyncio.to_thread(finish, rid, "skipped",
-                                        "has a server" if status.get("servers") else "not linked")
+                                        "has a server" if has_server else "not linked")
                 continue
             user = client.get_user(uid) or await client.fetch_user(uid)
             text, view = first_server_message(client.application_id)

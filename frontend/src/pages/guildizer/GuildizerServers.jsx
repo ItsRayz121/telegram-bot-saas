@@ -23,6 +23,7 @@ import AddGuildizerButton from './AddGuildizerButton';
 import NotificationBell from '../../components/NotificationBell';
 import AnnouncementBanner from '../../components/AnnouncementBanner';
 import PushNudge from '../../components/PushNudge';
+import { planLabel } from '../../utils/planLabel';
 
 // Mirrors the backend MAX_BOTS_PER_USER (custom_bots_api.py).
 const MAX_CUSTOM_BOTS = 5;
@@ -73,6 +74,7 @@ export default function GuildizerServers() {
   const [bots, setBots] = useState([]);
   const [botsLoading, setBotsLoading] = useState(true);
   const [botsEntitled, setBotsEntitled] = useState(false);
+  const [plan, setPlan] = useState(null);
   const [error, setError] = useState(OAUTH_ERRORS[params.get('error')] || null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [redeemOpen, setRedeemOpen] = useState(false);
@@ -86,6 +88,7 @@ export default function GuildizerServers() {
       const { data } = await guildizerApi.get('/api/custom-bots');
       setBots(data.bots || []);
       setBotsEntitled(!!data.entitled);
+      setPlan(data.plan || null);
     } catch { /* leave bots as-is; the official bot card still renders */ }
     finally { setBotsLoading(false); }
   };
@@ -156,12 +159,13 @@ export default function GuildizerServers() {
     return () => window.removeEventListener('focus', onFocus);
   }, []);
 
+  // The official bot's servers. Ones run by a custom bot are listed under that bot.
   const installedCount = useMemo(
-    () => state.guilds.filter((g) => g.bot_present).length,
+    () => state.guilds.filter((g) => g.bot_present && !g.custom_bot_id).length,
     [state.guilds],
   );
   const removedCount = useMemo(
-    () => state.guilds.filter((g) => !g.bot_present && g.bot_removed_at).length,
+    () => state.guilds.filter((g) => !g.bot_present && g.bot_removed_at && !g.custom_bot_id).length,
     [state.guilds],
   );
 
@@ -260,6 +264,7 @@ export default function GuildizerServers() {
         botsLoading={botsLoading}
         filteredBots={filteredBots}
         hasPro={hasPro}
+        plan={plan && plan !== 'free' ? plan : hasPro ? 'pro' : 'free'}
         search={botSearch}
         onSearch={setBotSearch}
         onAdd={() => setAddBotOpen(true)}
@@ -458,7 +463,7 @@ export function ManageServersView({
 
 // ── Community Bots section — the default Servers view. White-label custom bots,
 //    laid out to match the Telegizer dashboard's Community Bots section 1:1. ──
-function CommunityBotsSection({ connected, bots, botsLoading, filteredBots, hasPro, search, onSearch, onAdd, onConnect, onChanged, navigate }) {
+function CommunityBotsSection({ connected, bots, botsLoading, filteredBots, hasPro, plan, search, onSearch, onAdd, onConnect, onChanged, navigate }) {
   const count = bots.length;
   const atLimit = count >= MAX_CUSTOM_BOTS;
   const slotsFree = MAX_CUSTOM_BOTS - count;
@@ -480,7 +485,7 @@ function CommunityBotsSection({ connected, bots, botsLoading, filteredBots, hasP
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <Typography variant="subtitle1" fontWeight={600} lineHeight={1.2} letterSpacing="-0.01em">Custom bots</Typography>
           <Typography variant="caption" color="text.secondary">
-            {count} / {MAX_CUSTOM_BOTS} used · {hasPro ? 'Pro' : 'Free'} plan
+            {count} / {MAX_CUSTOM_BOTS} used · {planLabel(plan)} plan
           </Typography>
         </Box>
         <Chip
@@ -789,7 +794,7 @@ export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unli
           <Typography variant="caption" color="text.secondary" display="block" mb={1.5}>
             {guild.member_count?.toLocaleString?.() || guild.member_count || 0} members
             {guild.is_owner && ' · Owner'}
-            {guild.is_pro && ' · Pro'}
+            {guild.is_pro && ` · ${planLabel(guild.plan === 'free' ? 'pro' : guild.plan)}`}
           </Typography>
 
           {/* Actions — three equal-width buttons in a single row */}

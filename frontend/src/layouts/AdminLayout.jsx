@@ -67,15 +67,16 @@ export default function AdminLayout({ children, user: userProp }) {
   return (
     <AdminContext.Provider value={{ user }}>
     <Box
+      className="app-shell"
       sx={{
-        display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: PALETTE.bg0,
+        display: 'flex', height: 'var(--app-height, 100vh)', overflow: 'hidden', bgcolor: PALETTE.bg0,
       }}
     >
       {/* Desktop: persistent admin sidebar */}
       {!isMobile && (
         <Box sx={{
           width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH,
-          flexShrink: 0, position: 'sticky', top: 0, height: '100vh', transition: 'width 0.2s ease',
+          flexShrink: 0, position: 'sticky', top: 0, height: 'var(--app-height, 100vh)', transition: 'width 0.2s ease',
         }}>
           <AdminSidebar collapsed={collapsed} onToggle={toggle} user={user} />
         </Box>

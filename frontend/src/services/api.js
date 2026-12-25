@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { reportRequest } from './connectionMonitor';
 import { guildizerLogout } from './guildizerApi';
+import { refreshSession } from './authRefresh';
 
 export const API_CONFIG_ERROR =
   !process.env.REACT_APP_API_URL && process.env.NODE_ENV === 'production'
@@ -101,7 +102,7 @@ api.interceptors.response.use(
 
       try {
         // Refresh cookie is scoped to /api/auth/refresh — browser sends it automatically
-        await axios.post(`${BASE_URL}/api/auth/refresh`, {}, { withCredentials: true });
+        await refreshSession();
         _processQueue(null);
         return api(original);
       } catch (refreshErr) {

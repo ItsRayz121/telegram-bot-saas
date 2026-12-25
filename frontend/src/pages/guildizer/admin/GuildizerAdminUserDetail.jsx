@@ -14,7 +14,7 @@ import {
 } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import {
-  StatCard, Field, EmptyRow, SectionTitle, fmtDate, fmtDateTime,
+  StatCard, Field, EmptyRow, SectionTitle, fmtDate, fmtDateTime, ServerLink,
 } from '../../../components/guildizer/GuildizerAdminKit';
 import { guildizerAdminPath } from '../../../config/guildizerAdminNav';
 import { PALETTE } from '../../../theme';
@@ -125,7 +125,7 @@ export default function GuildizerAdminUserDetail() {
               {data.memberships.length === 0 && <EmptyRow colSpan={3} label="No memberships." />}
               {data.memberships.map((m) => (
                 <TableRow key={m.guild_id} hover>
-                  <TableCell>{m.name || m.guild_id}</TableCell>
+                  <TableCell><ServerLink id={m.guild_id}>{m.name}</ServerLink></TableCell>
                   <TableCell>{m.is_owner ? 'Owner' : m.can_manage ? 'Manager' : 'Member'}</TableCell>
                   <TableCell><Chip size="small" variant="outlined" label={m.plan}
                     color={m.plan === 'pro' ? 'success' : 'default'} /></TableCell>

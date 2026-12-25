@@ -19,6 +19,7 @@ import access
 import account_link
 import guild_pulse
 import guild_sync
+import plan_limits
 import sync_errors
 from auth import login_required
 from config import Config
@@ -35,6 +36,16 @@ def _build_invite_url(guild_id: int | None = None) -> str:
     base = Config.DISCORD_REDIRECT_URI.rsplit("/auth/", 1)[0]
     url = f"{base}/auth/discord/add"
     return f"{url}?{urlencode({'guild_id': str(guild_id)})}" if guild_id is not None else url
+
+
+def _guild_dict(guild: Guild) -> dict:
+    """The server with the plan that really applies to it (its own Pro, the owner's Pro,
+    or a paid Telegizer plan under its own name), so every page shows the same plan."""
+    data = guild.to_dict()
+    if guild.is_served:
+        data["plan"] = plan_limits.shown_plan(g.db, guild)
+        data["is_pro"] = data["plan"] != "free"
+    return data
 
 
 @guilds_bp.get("/api/guilds")
@@ -54,7 +65,7 @@ def list_guilds():
     out = []
     seen = set()
     for membership, guild in rows:
-        data = guild.to_dict()
+        data = _guild_dict(guild)
         data["is_owner"] = bool(membership.is_owner)
         if not guild.is_served:
             data["invite_url"] = _build_invite_url(guild.id)
@@ -67,7 +78,7 @@ def list_guilds():
         guild = g.db.get(Guild, gid)
         if guild is None:
             continue
-        data = guild.to_dict()
+        data = _guild_dict(guild)
         data["is_owner"] = False
         data["via_team"] = True
         out.append(data)
@@ -103,7 +114,7 @@ def guild_detail(guild_id: int):
         .all()
     )
 
-    data = guild.to_dict()
+    data = _guild_dict(guild)
     data["is_owner"] = bool(membership.is_owner) if membership is not None else False
     data["your_role"] = access.role_for_ui(g.db, g.user_id, guild_id)    # owner | manager | viewer
     data["channels"] = [c.to_dict() for c in channels]

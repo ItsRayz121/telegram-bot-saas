@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from flask import Blueprint, g, jsonify, request
-from sqlalchemy import func
+from sqlalchemy import func, not_, or_
 
 from admin import admin_required
 from models import (
@@ -45,12 +45,17 @@ def _as_int(value, default, lo, hi):
         return default
 
 
+def _served():
+    """SQL twin of Guild.is_served: the official bot is in it, or a custom bot runs it."""
+    return or_(Guild.bot_present.is_(True), Guild.custom_bot_id.isnot(None))
+
+
 @admin_bp.get("/api/admin/overview")
 @admin_required
 def overview():
     return jsonify(
         guilds_total=_count(Guild),
-        guilds_with_bot=_count(Guild, Guild.bot_present.is_(True)),
+        guilds_with_bot=_count(Guild, _served()),
         guilds_pro=_count(Guild, Guild.plan == "pro"),
         users_total=_count(User),
         members_total=_count(Member),
@@ -67,12 +72,54 @@ def overview():
 @admin_bp.get("/api/admin/guilds")
 @admin_required
 def guilds():
-    limit = _as_int(request.args.get("limit", 100), 100, 1, 500)
-    rows = g.db.query(Guild).order_by(Guild.member_count.desc()).limit(limit).all()
-    return jsonify(guilds=[
-        {**gd.to_dict(), "owner_id": str(gd.owner_id) if gd.owner_id else None}
+    """Servers for the admin lists. ?bot= official | custom | none (known from a sign-in,
+    no bot in it); default: every server a bot runs, official and custom alike.
+
+    The table also holds every server anyone who signed in belongs to, so without the
+    filter those crowd small servers with a bot out of the first page."""
+    limit = _as_int(request.args.get("limit", 500), 500, 1, 1000)
+    kinds = {
+        "official": [Guild.bot_present.is_(True), Guild.custom_bot_id.is_(None)],
+        "custom": [Guild.custom_bot_id.isnot(None)],
+        "none": [not_(_served())],
+    }
+    q = g.db.query(Guild).filter(*kinds.get(request.args.get("bot", ""), [_served()]))
+    needle = (request.args.get("q") or "").strip()[:100]
+    if needle:
+        match = Guild.name.ilike(f"%{needle}%")
+        if needle.isascii() and needle.isdigit() and len(needle) < 19:
+            match = or_(match, Guild.id == int(needle))
+        q = q.filter(match)
+    rows = q.order_by(func.coalesce(Guild.member_count, 0).desc(), Guild.id).limit(limit).all()
+    names = _bot_names(gd.custom_bot_id for gd in rows)
+    return jsonify(counts={k: _count(Guild, *conds) for k, conds in kinds.items()}, guilds=[
+        {**gd.to_dict(), "owner_id": str(gd.owner_id) if gd.owner_id else None,
+         "bot_name": names.get(gd.custom_bot_id)}
         for gd in rows
     ])
+
+
+def _bot_names(ids) -> dict:
+    """custom bot id -> username, for the ids that are set."""
+    from models import CustomBot
+    ids = {i for i in ids if i is not None}
+    if not ids:
+        return {}
+    return {i: n for i, n in g.db.query(CustomBot.id, CustomBot.bot_username).filter(CustomBot.id.in_(ids))}
+
+
+def _guild_activity(guild_id: int) -> dict:
+    """Is a bot really working there: 7-day counts and the newest thing it did."""
+    since = datetime.utcnow() - timedelta(days=7)
+
+    def recent(model):
+        n, last = g.db.query(func.count(model.id), func.max(model.created_at)).filter(
+            model.guild_id == guild_id, model.created_at >= since).one()
+        return n or 0, last.isoformat() + "Z" if last else None
+
+    events, last_event = recent(ProtectionEvent)
+    xp, last_xp = recent(XpEvent)
+    return {"events_7d": events, "xp_7d": xp, "last_event_at": last_event, "last_xp_at": last_xp}
 
 
 @admin_bp.get("/api/admin/guilds/<int:guild_id>")
@@ -107,7 +154,9 @@ def guild_detail(guild_id: int):
     ]
     owner = g.db.get(User, gd.owner_id) if gd.owner_id else None
     return jsonify(
-        guild={**gd.to_dict(), "owner_id": str(gd.owner_id) if gd.owner_id else None},
+        guild={**gd.to_dict(), "owner_id": str(gd.owner_id) if gd.owner_id else None,
+               "bot_name": _bot_names([gd.custom_bot_id]).get(gd.custom_bot_id)},
+        activity=_guild_activity(guild_id),
         owner=({"id": str(owner.id), "username": owner.username,
                 "avatar_url": owner.avatar_url()} if owner else None),
         members=_count(Member, Member.guild_id == guild_id),
@@ -796,8 +845,8 @@ def diagnostics():
     )
     return jsonify(
         guilds_total=_count(Guild),
-        guilds_with_bot=_count(Guild, Guild.bot_present.is_(True)),
-        guilds_without_bot=_count(Guild, Guild.bot_present.is_(False)),
+        guilds_with_bot=_count(Guild, _served()),
+        guilds_without_bot=_count(Guild, not_(_served())),
         custom_bots_total=len(bots),
         custom_bots_by_status=by_status,
         intents_issues=intents_issues,
@@ -865,9 +914,14 @@ def ai_usage():
         slot["input"] += int(inp or 0)
         slot["output"] += int(out or 0)
     series = [buckets[d] for d in sorted(buckets)]
+    names = {}
+    if top_guilds:
+        names = {i: n for i, n in g.db.query(Guild.id, Guild.name).filter(
+            Guild.id.in_([gid for gid, _ in top_guilds]))}
     return jsonify(days=days, input_tokens=int(totals[0]), output_tokens=int(totals[1]),
                    calls=int(totals[2]), series=series,
-                   top_guilds=[{"guild_id": str(gid), "tokens": int(t)} for gid, t in top_guilds])
+                   top_guilds=[{"guild_id": str(gid), "name": names.get(gid), "tokens": int(t)}
+                               for gid, t in top_guilds])
 
 
 @admin_bp.get("/api/admin/ai-health")

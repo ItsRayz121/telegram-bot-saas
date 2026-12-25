@@ -9,17 +9,37 @@ import {
   TextField, List, ListItem, ListItemText,
 } from '@mui/material';
 import {
-  ArrowBack, People, Campaign as CampaignIcon, Verified, Shield, SmartToy,
+  ArrowBack, People, Campaign as CampaignIcon, Verified, Shield,
 } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import {
-  StatCard, Field, EmptyRow, fmtDate, fmtDateTime,
+  StatCard, Field, EmptyRow, fmtDate, fmtDateTime, ServerBotChip, fmtRelative,
 } from '../../../components/guildizer/GuildizerAdminKit';
 import { guildizerAdminPath } from '../../../config/guildizerAdminNav';
 import { PALETTE } from '../../../theme';
 
 const PAGE_SX = { maxWidth: 1200, mx: 'auto', px: { xs: 2, md: 3 }, py: 2.5 };
 const TABS = ['Overview', 'Members', 'Protection', 'Campaigns', 'Settings'];
+
+// Is a bot really working in this server? From what it recorded in the last 7 days. A quiet
+// server with XP off can read as quiet although the bot is online.
+function ActivityLine({ guild, activity }) {
+  if (!activity) return null;
+  const served = guild.bot_present || guild.custom_bot_id;
+  const last = [activity.last_event_at, activity.last_xp_at].filter(Boolean).sort().pop();
+  const busy = !!last;
+  return (
+    <Alert severity={!served ? 'error' : busy ? 'success' : 'warning'} sx={{ mb: 2 }}>
+      <Typography variant="body2" fontWeight={600}>
+        {!served ? 'No bot in this server' : busy ? 'Bot is active here' : 'Bot is in the server, but recorded nothing in the last 7 days'}
+      </Typography>
+      <Typography variant="caption" color="text.secondary">
+        Last 7 days: {activity.events_7d.toLocaleString()} protection events · {activity.xp_7d.toLocaleString()} XP grants
+        {last ? ` · last ${fmtRelative(last)}` : ''}
+      </Typography>
+    </Alert>
+  );
+}
 
 export default function GuildizerAdminServerDetail() {
   const { guildId } = useParams();
@@ -77,11 +97,12 @@ export default function GuildizerAdminServerDetail() {
           <Box sx={{ flex: 1 }} />
           <Stack spacing={0.5} alignItems="flex-end">
             <Chip size="small" color={gd.plan === 'pro' ? 'success' : 'default'} variant="outlined" label={gd.plan} />
-            <Chip size="small" color={gd.bot_present ? 'success' : 'warning'} variant="outlined"
-              label={gd.bot_present ? 'Bot present' : 'No bot'} icon={<SmartToy sx={{ fontSize: 14 }} />} />
+            <ServerBotChip guild={gd} />
           </Stack>
         </Stack>
       </CardContent></Card>
+
+      <ActivityLine guild={gd} activity={data.activity} />
 
       <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto"
         allowScrollButtonsMobile sx={{ mb: 2, minHeight: 40 }}>
@@ -103,7 +124,7 @@ export default function GuildizerAdminServerDetail() {
               <Grid item xs={6} sm={4}><Field label="Plan" value={gd.plan} /></Grid>
               <Grid item xs={6} sm={4}><Field label="Plan expires" value={gd.plan_expires_at ? fmtDate(gd.plan_expires_at) : '—'} /></Grid>
               <Grid item xs={6} sm={4}><Field label="Owner" value={data.owner ? `@${data.owner.username}` : gd.owner_id || '—'} /></Grid>
-              <Grid item xs={6} sm={4}><Field label="Bot present" value={gd.bot_present ? 'Yes' : 'No'} /></Grid>
+              <Grid item xs={6} sm={4}><Field label="Bot" value={gd.custom_bot_id ? `Custom${gd.bot_name ? ` (@${gd.bot_name})` : ''}` : gd.bot_present ? 'Official Guildizer bot' : 'No bot'} /></Grid>
               <Grid item xs={6} sm={4}><Field label="Guild ID" value={gd.id} mono /></Grid>
             </Grid>
           </CardContent></Card>

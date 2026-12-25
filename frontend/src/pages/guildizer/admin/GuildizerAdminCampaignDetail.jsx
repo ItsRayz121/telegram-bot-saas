@@ -11,7 +11,7 @@ import {
 import { ArrowBack, Verified, Bolt } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
 import {
-  StatCard, Field, StatusChip, EmptyRow, fmtDateTime,
+  StatCard, Field, StatusChip, EmptyRow, fmtDateTime, ServerLink,
 } from '../../../components/guildizer/GuildizerAdminKit';
 import { guildizerAdminPath } from '../../../config/guildizerAdminNav';
 import { PALETTE } from '../../../theme';
@@ -61,7 +61,7 @@ export default function GuildizerAdminCampaignDetail() {
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <Typography variant="h6" fontWeight={600} noWrap>{c.title}</Typography>
             <Typography variant="body2" color="text.secondary" noWrap>
-              {c.type} · {data.guild?.name || c.guild_id}
+              {c.type} · <ServerLink id={data.guild?.id || c.guild_id}>{data.guild?.name}</ServerLink>
             </Typography>
           </Box>
           <StatusChip label={c.status} />

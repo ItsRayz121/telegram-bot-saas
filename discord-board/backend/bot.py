@@ -100,6 +100,8 @@ class GuildizerBot(bot_core.CoreMixin, discord.AutoShardedClient):
         self._booted = True
         await asyncio.to_thread(bot_core.record_health, None, "connect")
         await self.core_boot()
+        import dm_idle
+        await dm_idle.resume(self)
 
 
 client = GuildizerBot()

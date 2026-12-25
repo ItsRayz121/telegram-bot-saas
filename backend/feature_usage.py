@@ -291,7 +291,7 @@ def usage_overview(scopes) -> dict:
     """
     from datetime import datetime, timedelta
     from sqlalchemy import func, case, distinct
-    from .models import db, FeatureUsageEvent, TelegramGroup
+    from .models import db, FeatureUsageEvent
 
     if isinstance(scopes, str):
         scopes = [scopes]
@@ -393,10 +393,12 @@ def usage_overview(scopes) -> dict:
         .order_by(func.coalesce(func.sum(FeatureUsageEvent.count), 0).desc())
         .limit(5).all()
     )
-    top_groups = []
-    for gref, c in top_groups_raw:
-        tg = TelegramGroup.query.filter_by(telegram_group_id=gref).first()
-        top_groups.append({"group_ref": gref, "title": tg.title if tg else gref, "count": int(c)})
+    from .admin_groups import resolve_refs
+    known = resolve_refs(gref for gref, _ in top_groups_raw)
+    top_groups = [{"group_ref": gref, "count": int(c),
+                   "title": known.get(gref, {}).get("title", gref),
+                   "telegram_group_id": known.get(gref, {}).get("telegram_group_id")}
+                  for gref, c in top_groups_raw]
 
     # Most-active users (top 5 by all-time usage).
     top_users_raw = (

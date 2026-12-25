@@ -26,6 +26,7 @@ import HelpTip from '../components/HelpTip';
 import GrowthAnalytics from './admin/GrowthAnalytics';
 import { ManagedMembersPanel, PlatformCharts, Tile } from './admin/PlatformOverview';
 import { useAdmin } from '../contexts/AdminContext';
+import { GroupLink } from '../components/AdminDetailKit';
 import { toast } from 'react-toastify';
 import { admin } from '../services/api';
 import { LineChart, Line, XAxis, YAxis, Tooltip as ReTooltip, ResponsiveContainer, CartesianGrid, BarChart, Bar, PieChart, Pie, Cell, Legend } from '../utils/rechartsMotion';
@@ -186,7 +187,8 @@ function DashboardTab({ stats, botStats, revenue, health, featureAdoption, loadi
       <Grid container spacing={2} mb={3}>
         <Grid item xs={6} sm={4} md={2}><StatCard label="Custom bots" value={stats?.total_bots} color="#62b3cf" icon={SmartToy} onClick={go('bots', {})} /></Grid>
         <Grid item xs={6} sm={4} md={2}><StatCard label="Active bots" value={stats?.active_bots} color="#4cc38a" onClick={go('bots', {})} /></Grid>
-        <Grid item xs={6} sm={4} md={2}><StatCard label="Groups (Official)" value={botStats?.total_linked_groups} color="#4fb3a5" icon={Groups} onClick={go('groups', {})} /></Grid>
+        <Grid item xs={6} sm={4} md={2}><StatCard label="Groups" value={botStats?.total_linked_groups} color="#4fb3a5" icon={Groups} onClick={go('groups', {})}
+          sub={botStats?.custom_groups != null ? `${botStats.official_groups} official · ${botStats.custom_groups} custom` : undefined} /></Grid>
         <Grid item xs={6} sm={4} md={2}><StatCard label="Active groups" value={botStats?.active_groups} color="#4cc38a" onClick={go('groups', { status: 'active' })} /></Grid>
         <Grid item xs={6} sm={4} md={2}><StatCard label="Pending groups" value={botStats?.pending_groups} color="#e2a336" onClick={go('groups', { status: 'pending' })} /></Grid>
         <Grid item xs={6} sm={4} md={2}><StatCard label="Total members" value={stats?.total_members} color="#62b3cf" onClick={go('groups', { status: 'active' })} sub={stats?.total_members_synced_at ? `live · synced ${fmtRelative(stats.total_members_synced_at)}` : 'not synced yet'} /></Grid>
@@ -817,7 +819,7 @@ function UsersTab({ onAdminError, initialFilter, onNavigate }) {
                 <Box mt={1}>
                   {selectedUser.owned_groups.slice(0, 6).map((g) => (
                     <Stack key={g.telegram_group_id} direction="row" justifyContent="space-between" py={0.5} borderBottom="1px solid" borderColor="divider">
-                      <Typography variant="caption" noWrap sx={{ maxWidth: '50%' }}>{g.title}</Typography>
+                      <Typography variant="caption" noWrap sx={{ maxWidth: '50%' }}><GroupLink id={g.telegram_group_id}>{g.title}</GroupLink></Typography>
                       <Chip size="small" label={g.bot_status} color={g.bot_status === 'active' ? 'success' : g.bot_status === 'pending' ? 'warning' : 'default'} />
                       <Typography variant="caption" color="text.disabled">{(g.member_count || 0).toLocaleString()} members · {g.linked_via_bot_type}</Typography>
                     </Stack>
@@ -1127,23 +1129,25 @@ function TelegramGroupsTab({ onAdminError, initialFilter }) {
                 <TableRow>
                   <TableCell>Group</TableCell>
                   <TableCell>Owner</TableCell>
-                  <TableCell>Bot type</TableCell>
+                  <TableCell>Bot</TableCell>
                   <TableCell>Members</TableCell>
                   <TableCell>Status</TableCell>
+                  <TableCell>Last activity</TableCell>
                   <TableCell>Linked</TableCell>
                   <TableCell align="right">Actions</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
-                {groups.length === 0 ? <EmptyRow cols={7} /> : groups.map((g) => (
+                {groups.length === 0 ? <EmptyRow cols={8} /> : groups.map((g) => (
                   <TableRow key={g.telegram_group_id} hover sx={{ cursor: 'pointer' }} onClick={() => openDetail(g)}>
-                    <TableCell>
-                      <Typography variant="body2" fontWeight={500}>{g.title}</Typography>
+                    <TableCell sx={{ minWidth: 180 }}>
+                      <Typography variant="body2" fontWeight={500}><GroupLink id={g.telegram_group_id}>{g.title}</GroupLink></Typography>
                       <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>{g.telegram_group_id}</Typography>
                     </TableCell>
                     <TableCell><Typography variant="body2">{g.owner_email || '—'}</Typography></TableCell>
                     <TableCell>
-                      <Chip label={g.linked_via_bot_type} size="small" color={g.linked_via_bot_type === 'official' ? 'success' : 'primary'} variant="outlined" />
+                      <Chip size="small" variant="outlined" color={g.linked_via_bot_type === 'official' ? 'success' : 'primary'}
+                        label={g.linked_via_bot_type === 'official' ? 'Official' : g.bot_username ? `@${g.bot_username}` : 'Custom'} />
                     </TableCell>
                     <TableCell>
                       {(g.member_count || 0).toLocaleString()}
@@ -1154,14 +1158,18 @@ function TelegramGroupsTab({ onAdminError, initialFilter }) {
                       </Tooltip>
                     </TableCell>
                     <TableCell><StatusChip label={g.bot_status} /></TableCell>
+                    <TableCell><Typography variant="caption" color="text.secondary" whiteSpace="nowrap">{fmtRelative(g.last_activity)}</Typography></TableCell>
                     <TableCell><Typography variant="caption" color="text.secondary">{fmtDate(g.linked_at)}</Typography></TableCell>
                     <TableCell align="right">
+                      {/* Known only to its owner's custom bot: there is no official link to cut. */}
+                      {g.source !== 'custom_bot' && (<>
                       <Tooltip title="Unlink from owner">
                         <IconButton size="small" color="warning" onClick={(e) => { e.stopPropagation(); handleUnlink(g); }}><LinkOff fontSize="small" /></IconButton>
                       </Tooltip>
                       <Tooltip title="Disable group">
                         <IconButton size="small" color="error" onClick={(e) => { e.stopPropagation(); handleDisable(g); }}><Block fontSize="small" /></IconButton>
                       </Tooltip>
+                      </>)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -2366,7 +2374,7 @@ function ReportsTab({ onAdminError }) {
                   <TableRow key={`${r.source}-${r.id}`}>
                     <TableCell><Chip label={r.source} size="small" color={r.source === 'official' ? 'primary' : 'default'} /></TableCell>
                     <TableCell sx={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      <Tooltip describeChild title={String(r.group_id || '')}><span>{r.group_name || r.group_id || '—'}</span></Tooltip>
+                      <Tooltip describeChild title={String(r.group_id || '')}><span><GroupLink id={r.telegram_group_id}>{r.group_name || r.group_id}</GroupLink></span></Tooltip>
                     </TableCell>
                     <TableCell>{r.reporter_user_id}</TableCell>
                     <TableCell>{r.reported_user_id}</TableCell>
@@ -3099,7 +3107,7 @@ function DiagnosticsTab({ onAdminError }) {
                   <TableBody>
                     {groups.rows.map((g) => (
                       <TableRow key={g.telegram_group_id}>
-                        <TableCell>{g.title || g.telegram_group_id}</TableCell>
+                        <TableCell><GroupLink id={g.telegram_group_id}>{g.title}</GroupLink></TableCell>
                         <TableCell>{g.has_owner ? '✓' : '—'}</TableCell>
                         <TableCell>{g.has_recent_activity_7d
                           ? <Chip size="small" color="success" label="active" />
@@ -3784,7 +3792,7 @@ function AIUsageTab({ onAdminError }) {
               <Grid container spacing={2} mb={1}>
                 {[{ title: 'Cost by feature', rows: data.by_feature, key: 'feature' },
                   { title: 'Cost by user', rows: (data.by_user || []).map(r => ({ ...r, _name: r.email || r.user_ref })), key: '_name' },
-                  { title: 'Cost by group', rows: data.by_group, key: 'group_ref' }].map(p => (
+                  { title: 'Cost by group', rows: (data.by_group || []).map(r => ({ ...r, _name: r.title || r.group_ref })), key: '_name' }].map(p => (
                   <Grid item xs={12} md={4} key={p.title}>
                     <Card variant="outlined"><CardContent>
                       <Typography variant="subtitle2" fontWeight={600} mb={1}>{p.title}</Typography>
@@ -3810,7 +3818,7 @@ function AIUsageTab({ onAdminError }) {
 
               <Grid container spacing={2}>
                 {[{ title: 'Top expensive users', rows: data.by_user, label: r => r.email || r.user_ref },
-                  { title: 'Top expensive groups', rows: data.by_group, label: r => r.group_ref },
+                  { title: 'Top expensive groups', rows: data.by_group, label: r => <GroupLink id={r.telegram_group_id}>{r.title || r.group_ref}</GroupLink> },
                   { title: 'Top models', rows: data.by_model, label: r => r.model }].map(tbl => (
                   <Grid item xs={12} md={4} key={tbl.title}>
                     <Card variant="outlined"><CardContent>
@@ -4925,7 +4933,8 @@ function ProofDrilldownDialog({ metric, label, onClose }) {
                   <TableRow key={i} hover>
                     {cols.map((c) => (
                       <TableCell key={c} sx={{ fontSize: 12, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={String(it[c] ?? '')}>
-                        {fmtCell(c, it[c])}
+                        {(c === 'group' || c === 'title') && it.telegram_group_id
+                          ? <GroupLink id={it.telegram_group_id}>{fmtCell(c, it[c])}</GroupLink> : fmtCell(c, it[c])}
                       </TableCell>
                     ))}
                   </TableRow>
@@ -5391,7 +5400,7 @@ function FeatureUsageTab({ onAdminError }) {
                   {(!data.top_groups || data.top_groups.length === 0) ? <Typography variant="caption" color="text.disabled">No data yet.</Typography> :
                     data.top_groups.map((g) => (
                       <Stack key={g.group_ref} direction="row" justifyContent="space-between" py={0.5} borderBottom="1px solid" borderColor="divider">
-                        <Typography variant="caption" noWrap sx={{ maxWidth: '70%' }}>{g.title}</Typography>
+                        <Typography variant="caption" noWrap sx={{ maxWidth: '70%' }}><GroupLink id={g.telegram_group_id}>{g.title}</GroupLink></Typography>
                         <Typography variant="caption" fontWeight={600}>{g.count.toLocaleString()}</Typography>
                       </Stack>
                     ))}

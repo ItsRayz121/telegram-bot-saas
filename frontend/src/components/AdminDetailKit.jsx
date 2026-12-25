@@ -2,7 +2,8 @@
 // Kept separate from AdminPanel.js so the routed pages can reuse the exact same
 // look without bloating the already-large panel file.
 import React from 'react';
-import { Box, Typography, Chip } from '@mui/material';
+import { Box, Typography, Chip, Link as MuiLink } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
 
 export function fmtDate(iso) {
   if (!iso) return '—';
@@ -40,6 +41,18 @@ export function Field({ label, value, mono }) {
         {value === null || value === undefined || value === '' ? '—' : value}
       </Typography>
     </Box>
+  );
+}
+
+// A Telegram group's name, linked to its admin page. Plain text when the group is unknown.
+export function GroupLink({ id, children, sx, ...rest }) {
+  const label = children || id || '—';
+  if (!id) return <Typography component="span" variant="inherit" sx={sx} {...rest}>{label}</Typography>;
+  return (
+    <MuiLink component={RouterLink} to={`/admin/groups/${id}`} variant="inherit" underline="hover"
+      onClick={(e) => e.stopPropagation()} sx={sx} {...rest}>
+      {label}
+    </MuiLink>
   );
 }
 

@@ -21,7 +21,7 @@ def camp():
     init_db()
     db = SessionLocal()
     if db.get(Guild, G) is None:
-        db.add(Guild(id=G, name="G", owner_id=1, plan="pro"))
+        db.add(Guild(id=G, name="G", owner_id=G, plan="pro"))
         db.flush()
     c = Campaign(guild_id=G, title="C", type="content_submission", status="active", reward_xp=5,
                  verification_mode="x_api", platform="x", post_status="posted", one_per_user=False,

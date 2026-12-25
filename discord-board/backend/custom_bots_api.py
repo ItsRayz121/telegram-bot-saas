@@ -86,8 +86,12 @@ def list_bots():
     # `entitled` lets the page show the right plan label and enable Add Bot for owners whose
     # Pro comes from a paid Telegizer plan rather than a Pro server.
     entitled = custom_bot_lifecycle.owner_entitled(g.db, g.user_id)
-    from admin import bridge_status
-    return jsonify(bots=[_bot_payload(b) for b in bots], entitled=entitled, plan_bridge=bridge_status())
+    from admin import _PAID_TELEGIZER_TIERS, bridge_status
+    bridge = bridge_status()
+    # The plan's own name (Enterprise stays "enterprise"), and the bot limit the API enforces.
+    plan = bridge["tier"] if bridge["tier"] in _PAID_TELEGIZER_TIERS else "pro" if entitled else "free"
+    return jsonify(bots=[_bot_payload(b) for b in bots], entitled=entitled, plan=plan,
+                   max_bots=MAX_BOTS_PER_USER, plan_bridge=bridge)
 
 
 @custom_bots_bp.post("/api/custom-bots")

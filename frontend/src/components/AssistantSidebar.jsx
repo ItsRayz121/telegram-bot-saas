@@ -438,7 +438,7 @@ export function DesktopAssistantSidebar() {
             alignItems: 'center', pt: 2, gap: 1,
             borderLeft: '1px solid', borderColor: 'divider',
             bgcolor: 'background.paper', cursor: 'pointer',
-            height: '100vh', position: 'sticky', top: 0, overflowY: 'hidden',
+            height: 'var(--app-height, 100vh)', position: 'sticky', top: 0, overflowY: 'hidden',
           }}
           onClick={toggle}
         >
@@ -457,7 +457,7 @@ export function DesktopAssistantSidebar() {
           sx={{
             width: ASSISTANT_SIDEBAR_WIDTH,
             flexShrink: 0,
-            height: '100vh',
+            height: 'var(--app-height, 100vh)',
             position: 'sticky',
             top: 0,
             borderLeft: '1px solid',

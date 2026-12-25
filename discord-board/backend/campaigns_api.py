@@ -34,6 +34,7 @@ import campaign_limits
 import campaign_rewards
 import leveling
 import access
+import plan_limits
 import twitter_verify
 from auth import login_required
 from crypto import decrypt_token, encrypt_token
@@ -358,7 +359,7 @@ def _replace_tasks(campaign, tasks_in, *, plan_is_pro: bool):
 def _check_gating(guild, *, status, verification_mode, platform, field_count,
                   task_count, settings, exclude_id=None):
     """Raise ApiError(403) when a free guild exceeds the free-plan limits."""
-    if guild.is_pro:
+    if plan_limits.guild_pro(g.db, guild):
         return
     if task_count > FREE_MAX_TASKS:
         raise ApiError(f"The free plan allows up to {FREE_MAX_TASKS} tasks per campaign. "
@@ -425,8 +426,8 @@ def list_campaigns(guild_id: int):
         x_status = twitter_verify.autoverify_status(guild.owner_id)
     except Exception:
         pass
-    # `is_pro` is authoritative (it accounts for expiry); `plan` is the raw label.
-    return jsonify(campaigns=out, plan=guild.plan or "free", is_pro=bool(guild.is_pro),
+    # `is_pro` decides what is unlocked; `plan` is the name to show.
+    return jsonify(campaigns=out, plan=plan_limits.shown_plan(g.db, guild), is_pro=plan_limits.guild_pro(g.db, guild),
                    x_autoverify_status=x_status)
 
 
@@ -490,8 +491,8 @@ def create_campaign(guild_id: int):
     g.db.add(c)
     g.db.flush()  # need c.id for its fields / tasks
 
-    _replace_custom_fields(c, fields_in, plan_is_pro=guild.is_pro)
-    _replace_tasks(c, tasks_in, plan_is_pro=guild.is_pro)
+    _replace_custom_fields(c, fields_in, plan_is_pro=plan_limits.guild_pro(g.db, guild))
+    _replace_tasks(c, tasks_in, plan_is_pro=plan_limits.guild_pro(g.db, guild))
 
     if c.status == "active" and c.channel_id:
         c.needs_post = True
@@ -587,7 +588,7 @@ def update_campaign(guild_id: int, cid: int):
     if c is None:
         return jsonify(error="not_found"), 404
     body = request.get_json(silent=True) or {}
-    is_pro = guild.is_pro
+    is_pro = plan_limits.guild_pro(g.db, guild)
 
     # Free-plan gates that apply to edits as well as creation.
     if isinstance(body.get("tasks"), list) and len(body["tasks"]) > 1 and not is_pro:
@@ -737,10 +738,10 @@ def add_task(guild_id: int, cid: int):
     title = str(body.get("title", "")).strip()
     if not title:
         raise ApiError("Task title is required")
-    if len(c.tasks) >= 1 and not guild.is_pro:
+    if len(c.tasks) >= 1 and not plan_limits.guild_pro(g.db, guild):
         raise ApiError("Multi-task campaigns require a Pro subscription.",
                        403, code="FEATURE_REQUIRES_PRO")
-    if body.get("verification_mode") == "x_api" and not guild.is_pro:
+    if body.get("verification_mode") == "x_api" and not plan_limits.guild_pro(g.db, guild):
         raise ApiError("Automatic X verification requires a Pro subscription.",
                        403, code="FEATURE_REQUIRES_PRO")
     order = (max((t.order for t in c.tasks), default=-1)) + 1
@@ -758,7 +759,7 @@ def add_task(guild_id: int, cid: int):
     )
     g.db.add(t)
     g.db.flush()
-    for kw in _validate_fields(body.get("custom_fields") or [], plan_is_pro=guild.is_pro):
+    for kw in _validate_fields(body.get("custom_fields") or [], plan_is_pro=plan_limits.guild_pro(g.db, guild)):
         g.db.add(CampaignCustomField(campaign_id=cid, task_id=t.id, **kw))
     if c.status == "active" and c.channel_id:
         c.needs_post = True
@@ -788,7 +789,7 @@ def update_task(guild_id: int, cid: int, tid: int):
     if "platform" in body:
         t.platform = _norm_platform(body["platform"])
     if "verification_mode" in body and body["verification_mode"] in CAMPAIGN_VERIFICATION_MODES:
-        if body["verification_mode"] == "x_api" and not guild.is_pro:
+        if body["verification_mode"] == "x_api" and not plan_limits.guild_pro(g.db, guild):
             raise ApiError("Automatic X verification requires a Pro subscription.",
                            403, code="FEATURE_REQUIRES_PRO")
         t.verification_mode = body["verification_mode"]
@@ -949,7 +950,7 @@ def campaign_leaderboard(guild_id: int, cid: int):
     guild, err = _ctx(guild_id)
     if err:
         return err
-    if not guild.is_pro:
+    if not plan_limits.guild_pro(g.db, guild):
         return jsonify(error="pro_required",
                        message="Campaign leaderboards are a Pro feature."), 402
     c = _get_campaign(guild_id, cid)

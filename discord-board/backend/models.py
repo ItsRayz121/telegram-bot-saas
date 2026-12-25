@@ -2590,7 +2590,7 @@ class AIOptOut(Base):
 
 class SupportChat(Base):
     """A "Talk to support" session in the official bot's DMs (dm_support.py). AI answers
-    only while one is open; it closes on "End chat", after 30 idle minutes, or when a
+    only while one is open; it closes on "End chat", when it goes quiet (dm_idle.py), or when a
     limit is hit. Shown in the admin panel with its messages."""
 
     __tablename__ = "support_chats"

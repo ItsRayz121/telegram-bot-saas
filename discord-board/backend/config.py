@@ -4,15 +4,20 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Public address of the Guildizer web API. The bot worker builds links to it too ("Add to
+# a server", re-add links), and used to send people to localhost when the variable was only
+# set on the web service. On Railway the default is the live address; elsewhere localhost.
+_DEFAULT_API = ("https://guild-api.telegizer.com" if os.getenv("RAILWAY_ENVIRONMENT_ID")
+                or os.getenv("RAILWAY_ENVIRONMENT") else "http://localhost:5000")
+
 
 class Config:
     # Discord
     DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
     DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
     DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "")
-    DISCORD_REDIRECT_URI = os.getenv(
-        "DISCORD_REDIRECT_URI", "http://localhost:5000/auth/discord/callback"
-    )
+    DISCORD_REDIRECT_URI = (os.getenv("DISCORD_REDIRECT_URI")
+                            or f"{os.getenv('BACKEND_URL') or _DEFAULT_API}/auth/discord/callback")
     # Permission bitfield requested when inviting the bot to a server.
     # Empty -> a sensible default computed in discord_api.bot_invite_permissions().
     DISCORD_BOT_PERMISSIONS = os.getenv("DISCORD_BOT_PERMISSIONS", "")
@@ -81,7 +86,7 @@ class Config:
     # Path on the frontend the Discord OAuth flow returns to. Guildizer lives as a
     # section inside telegizer.com, so this is "/guildizer" in production.
     GUILDIZER_FRONTEND_PATH = os.getenv("GUILDIZER_FRONTEND_PATH", "/guildizer")
-    BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:5000")
+    BACKEND_URL = os.getenv("BACKEND_URL") or _DEFAULT_API
     PORT = int(os.getenv("PORT", "5000"))
 
     # Session cookie. In production (cross-site frontend/api domains) set

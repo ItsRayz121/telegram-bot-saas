@@ -33,7 +33,41 @@ html {
      padding, page-level pb, and the assistant FAB so nothing hides behind the nav. */
   --bottom-nav-h:          56px;
   --bottom-nav-clearance:  calc(64px + env(safe-area-inset-bottom, 0px));
+  /* Height of an app shell, and the space to keep free at the top. Changed only for the
+     iPhone home-screen app, below. */
+  --app-height:            100vh;
+  --safe-top:              0px;
 }
+
+/* ── iPhone home-screen app ───────────────────────────────────────────────────
+   Opened from the home screen, iOS draws the page under the clock and battery, which hid
+   the top bar. `ios-app` is set only there (utils/iosApp.js), so Android, desktop, Safari
+   and Telegram never match these rules. */
+html.ios-app {
+  --safe-top:    env(safe-area-inset-top, 0px);
+  --app-height:  calc(100vh - var(--safe-top));
+}
+html.ios-app body { padding-top: var(--safe-top); }
+/* The app shells fill the screen themselves; the bottom bar already keeps clear of the
+   home indicator, so the page must not scroll past it. */
+html.ios-app body:has(.app-shell) { padding-bottom: 0; }
+/* What scrolls on the public pages must not show through behind the clock. */
+html.ios-app body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--safe-top);
+  background: var(--bg1);
+  z-index: 1101;             /* just above the sticky headers, below drawers and dialogs */
+}
+html.ios-app .MuiAppBar-positionSticky { top: var(--safe-top); }
+html.ios-app .app-shell .MuiAppBar-positionSticky { top: 0; }
+html.ios-app .MuiDrawer-paperAnchorLeft,
+html.ios-app .MuiDrawer-paperAnchorRight,
+html.ios-app .MuiDialog-container { padding-top: var(--safe-top); }
+html.ios-app .Toastify__toast-container { top: var(--safe-top); }
 
 /* ── Base ────────────────────────────────────────────────────────────────────── */
 body {

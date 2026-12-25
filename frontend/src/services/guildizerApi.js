@@ -8,6 +8,7 @@
 //   REACT_APP_GUILDIZER_API_URL=https://guild-api.telegizer.com
 import axios from 'axios';
 import { reportRequest } from './connectionMonitor';
+import { freshToken } from './authRefresh';
 import { isDiscordActivity, getActivityBearer, ACTIVITY_API_PREFIX } from '../utils/discordActivity';
 
 // Inside Discord (Activity) the API is only reachable through Discord's proxy at
@@ -24,7 +25,7 @@ const guildizerApi = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-guildizerApi.interceptors.request.use((config) => {
+guildizerApi.interceptors.request.use(async (config) => {
   if (IN_ACTIVITY) {
     const bearer = getActivityBearer();
     if (bearer) config.headers.Authorization = `Bearer ${bearer}`;
@@ -32,7 +33,8 @@ guildizerApi.interceptors.request.use((config) => {
     // Super-admin bridge: attach the Telegizer website token so the Guildizer admin
     // panel can authorise off the existing email login (no separate Discord login).
     // Harmless for non-admin endpoints — only admin_required reads this header.
-    const token = localStorage.getItem('token');
+    // Signing out needs no renewal: it ends the Discord cookie, whoever is signed in.
+    const token = config.url === '/auth/signout' ? localStorage.getItem('token') : await freshToken();
     if (token) config.headers['X-Telegizer-Token'] = token;
     // Which of the account's linked Discord accounts to show (the newest when unset).
     const account = activeDiscordAccount.get();
@@ -60,6 +62,14 @@ guildizerApi.interceptors.response.use(
     // attempt may already have been applied.
     const cfg = error.config;
     const status = error.response?.status;
+    // The token was refused although it looked valid (wrong clock on the device, or it was
+    // revoked): renew it once and try again before showing "Connect Discord".
+    const sent = cfg?.headers?.['X-Telegizer-Token'];
+    if (cfg && status === 401 && sent && !cfg.__tokenRetried && cfg.url !== '/auth/signout') {
+      cfg.__tokenRetried = true;
+      const token = await freshToken({ force: true });
+      if (token && token !== sent) return guildizerApi(cfg);
+    }
     const retriable = !axios.isCancel(error) && (!error.response || RETRY_STATUSES.has(status));
     if (cfg && retriable && (cfg.method || 'get').toLowerCase() === 'get') {
       const n = cfg.__retryCount || 0;

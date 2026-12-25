@@ -2,7 +2,8 @@
 // Independent copy of the Telegizer AdminDetailKit look (same design language via
 // the shared theme), kept separate so Guildizer never imports Telegizer admin code.
 import React from 'react';
-import { Box, Typography, Chip, Card, CardContent, TableRow, TableCell } from '@mui/material';
+import { Box, Typography, Chip, Card, CardContent, TableRow, TableCell, Link as MuiLink } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
 import { PALETTE } from '../../theme';
 
 export function fmtDate(iso) {
@@ -31,6 +32,26 @@ export function fmtRelative(iso) {
 
 export function usd(val) {
   return `$${(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+// A server's name, linked to its admin page.
+export function ServerLink({ id, children }) {
+  return (
+    <MuiLink component={RouterLink} to={`/guildizer/admin/bots/servers/${id}`} variant="inherit" underline="hover"
+      onClick={(e) => e.stopPropagation()}>
+      {children || id}
+    </MuiLink>
+  );
+}
+
+// Which bot runs a server: the official one, one of the owner's own, or none.
+export function ServerBotChip({ guild }) {
+  if (guild.custom_bot_id) {
+    return <Chip size="small" variant="outlined" color="primary" label={guild.bot_name ? `@${guild.bot_name}` : 'Custom bot'} />;
+  }
+  return guild.bot_present
+    ? <Chip size="small" variant="outlined" color="success" label="Official" />
+    : <Chip size="small" variant="outlined" label="No bot" />;
 }
 
 // Primary KPI tile — big number, label, optional sub-text + icon, optional click.

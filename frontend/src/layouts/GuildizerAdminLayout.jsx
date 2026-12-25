@@ -86,13 +86,13 @@ export default function GuildizerAdminLayout({ children }) {
 
   return (
     <GuildizerAdminContext.Provider value={ctx}>
-      <Box sx={{
-        display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: PALETTE.bg0,
+      <Box className="app-shell" sx={{
+        display: 'flex', height: 'var(--app-height, 100vh)', overflow: 'hidden', bgcolor: PALETTE.bg0,
       }}>
         {!isMobile && (
           <Box sx={{
             width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH,
-            flexShrink: 0, position: 'sticky', top: 0, height: '100vh', transition: 'width 0.2s ease',
+            flexShrink: 0, position: 'sticky', top: 0, height: 'var(--app-height, 100vh)', transition: 'width 0.2s ease',
           }}>
             <GuildizerAdminSidebar collapsed={collapsed} onToggle={toggle} />
           </Box>

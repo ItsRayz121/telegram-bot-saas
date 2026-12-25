@@ -296,12 +296,14 @@ def test_a_bad_task_link_never_becomes_a_discord_link_button():
         assert asyncio.run(build(bad)) == ["_TaskVerifyButton", "_TaskChangeHandleButton"]
 
 
-def test_free_server_can_run_up_to_three_tasks():
+def test_free_server_can_run_up_to_three_tasks(monkeypatch):
     import campaigns_api as ca
+    monkeypatch.setattr(ca, "g", type("G", (), {"db": None}))
 
     class Free:
         is_pro = False
         id = 1
+        owner_id = None
     gate = lambda n: ca._check_gating(Free(), status="draft", verification_mode="manual", platform=None,
                                       field_count=0, task_count=n, settings={})
     gate(1); gate(3)

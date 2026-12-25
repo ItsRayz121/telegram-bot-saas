@@ -5,7 +5,7 @@ card that says which bot this is and where to go next:
 
 - Official bot: an account-aware card (dm_support.py). Not linked: Sign up with
   Discord, Add to a server, Talk to support. Linked: My dashboard, Add to a server,
-  Custom bot, Referrals, Talk to support.
+  My custom bot, Compare plans, My referral link, Talk to support.
 - Custom (white-label) bot: says it is a custom bot and lists what it can do.
   It never links to Telegizer: a customer's bot must not point at us.
 

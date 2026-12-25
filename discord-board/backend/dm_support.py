@@ -5,7 +5,9 @@ What someone gets when they DM the official Guildizer bot:
 - The card (first DM in 12 h, or hi / help / menu). It knows whether their Discord
   account is linked to a Telegizer account:
     not linked: Sign up with Discord · Add to a server · Talk to support
-    linked:     My dashboard · Add to a server · Custom bot / Referrals · Talk to support
+    linked:     My dashboard · Add to a server · My custom bot
+                Compare plans · My referral link · Talk to support
+- An open support chat that goes quiet is closed for them (dm_idle.py).
 - A fixed answer (no AI, no cost) when the message matches a common question.
 - Otherwise a short "here's what I can help with" plus the card's buttons.
 - AI only inside a support chat the person opened with "Talk to support". It is
@@ -138,25 +140,28 @@ def fetch_account(tg_id: int) -> dict | None:
 
 
 def account_status(discord_id: int, with_account: bool = True) -> dict:
-    """{linked, tg_id, servers, first_name, plan} for this Discord user. Sync (DB + HTTP)."""
+    """{linked, tg_id, servers, custom_servers, first_name, plan} for this Discord user.
+    `servers` run the official bot, `custom_servers` one of their own bots. Sync (DB + HTTP)."""
     import account_link
     from database import SessionLocal
     from models import Guild, UserGuild
     db = SessionLocal()
     try:
         tg_id = account_link.linked_for_discord(db, discord_id)
-        servers = 0
+        servers = custom = 0
         if tg_id is not None:
             rows = (db.query(Guild).join(UserGuild, UserGuild.guild_id == Guild.id)
                     .filter(UserGuild.user_id == int(discord_id), UserGuild.can_manage.is_(True)).all())
-            servers = sum(1 for g in rows if g.is_served)
+            custom = sum(1 for g in rows if g.custom_bot_id is not None)
+            servers = sum(1 for g in rows if g.is_served) - custom
     except Exception:  # noqa: BLE001 - the DM still works, just without the account bits
         log.warning("account_status failed for %s", discord_id, exc_info=True)
-        tg_id, servers = None, 0
+        tg_id, servers, custom = None, 0, 0
     finally:
         db.close()
         SessionLocal.remove()
-    status = {"linked": tg_id is not None, "tg_id": tg_id, "servers": servers, "first_name": "", "plan": ""}
+    status = {"linked": tg_id is not None, "tg_id": tg_id, "servers": servers,
+              "custom_servers": custom, "first_name": "", "plan": ""}
     if tg_id is not None and with_account:
         acct = fetch_account(tg_id) or {}
         status["first_name"] = (acct.get("first_name") or "")[:40]
@@ -175,7 +180,7 @@ def _unstored(view: discord.ui.View) -> discord.ui.View:
 
 
 def _support_button(row: int | None = None) -> discord.ui.Button:
-    return discord.ui.Button(label="Talk to support", style=discord.ButtonStyle.primary,
+    return discord.ui.Button(label="Talk to support", emoji="💬", style=discord.ButtonStyle.primary,
                              custom_id=SUPPORT_ID, row=row)
 
 
@@ -189,10 +194,15 @@ def card_view(status: dict, application_id=None) -> discord.ui.View:
             view.add_item(discord.ui.Button(label="Add to a server", url=url, row=0))
         view.add_item(_support_button(row=0))
         return _unstored(view)
+    # Two rows of three. Discord has no width setting: a button is as wide as its label,
+    # and a link button also carries an "opens a page" icon. These labels all measure about
+    # the same, and the emoji stands in for that icon on the two that aren't links. Keep
+    # both in mind when changing a label, or the columns stop lining up.
     view.add_item(discord.ui.Button(label="My dashboard", url=app(), row=0))
     view.add_item(discord.ui.Button(label="Add to a server", url=add_url(application_id, True), row=0))
-    view.add_item(discord.ui.Button(label="Custom bot", url=app("/bots"), row=0))
-    view.add_item(discord.ui.Button(label="Referrals", style=discord.ButtonStyle.secondary,
+    view.add_item(discord.ui.Button(label="My custom bot", url=app("/bots"), row=0))
+    view.add_item(discord.ui.Button(label="Compare plans", url=site("/pricing"), row=1))
+    view.add_item(discord.ui.Button(label="My referral link", emoji="🎁", style=discord.ButtonStyle.secondary,
                                     custom_id=REFERRALS_ID, row=1))
     view.add_item(_support_button(row=1))
     return _unstored(view)
@@ -202,9 +212,13 @@ def card(status: dict, application_id=None) -> tuple[discord.Embed, discord.ui.V
     if status.get("linked"):
         name = status.get("first_name")
         n = int(status.get("servers") or 0)
-        servers = (f"**{n} server{'s' if n != 1 else ''}** run Guildizer." if n
+        own = int(status.get("custom_servers") or 0)
+        runs = f"**{n} server{'s' if n != 1 else ''}** run{'s' if n == 1 else ''} Guildizer"
+        on_own = f"**{own} server{'s' if own != 1 else ''}** run{'s' if own == 1 else ''} on your own bot"
+        servers = (f"{runs}, and {on_own}." if n and own else f"{runs}." if n else f"{on_own}." if own
                    else "No servers yet. Press **Add to a server** to start.")
-        plan = " on the Pro plan" if status.get("plan") in ("pro", "enterprise") else ""
+        plan = (f" on the {status['plan'].capitalize()} plan"
+                if status.get("plan") in ("pro", "enterprise", "business") else "")
         desc = (
             f"{'Hi ' + name + '. ' if name else ''}You're signed in{plan}. {servers}\n\n"
             "Open your dashboard to change settings, or ask me a question here. "
@@ -261,7 +275,7 @@ FAQ = [
      "The setup screen tells you which switches to turn on.", ("Custom bot", lambda: app("/bots"))),
     ("referral", r"\b(refer+al|refer|invite friends?|affiliate|earn)\b",
      "Share your referral link: 3 friends who sign up get you 7 days of Pro, 10 get you a "
-     "month. Press **Referrals** on the menu to see your link here.", ("Referrals", lambda: app("/referrals"))),
+     "month. Press **My referral link** on the menu to see your link here.", ("Referrals", lambda: app("/referrals"))),
     ("add_bot", r"\b(add (the )?bot|invite (the )?bot|add (it|guildizer)( in(to)?| to| on)|join my server|"
                 r"how (do i|to|can i|can we|should i) (add|install|invite|get)|"
                 r"(add|invite|install) \w+ (in(to)?|to|on) (my|our|a) server)\b",
@@ -408,6 +422,50 @@ def end_chat(discord_id: int, status: str = "closed") -> bool:
         SessionLocal.remove()
 
 
+def chat_is_open(chat_id: int) -> bool:
+    from database import SessionLocal
+    from models import SupportChat
+    db = SessionLocal()
+    try:
+        return db.query(SupportChat.id).filter(SupportChat.id == chat_id, SupportChat.status == "open").first() is not None
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
+def close_idle(chat_id: int) -> bool:
+    """Close this chat as idle. False when it was no longer open."""
+    from database import SessionLocal
+    from models import SupportChat
+    db = SessionLocal()
+    try:
+        n = (db.query(SupportChat).filter(SupportChat.id == chat_id, SupportChat.status == "open")
+             .update({"status": "idle", "ended_at": datetime.utcnow()}, synchronize_session=False))
+        db.commit()
+        return bool(n)
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
+def open_chats(since: datetime, limit: int) -> list[tuple[int, int]]:
+    """(discord user id, chat id) of open chats active since `since`; older ones are
+    marked idle. Called once when the bot starts (dm_idle.resume)."""
+    from database import SessionLocal
+    from models import SupportChat
+    db = SessionLocal()
+    try:
+        (db.query(SupportChat).filter(SupportChat.status == "open", SupportChat.last_at < since)
+         .update({"status": "idle", "ended_at": datetime.utcnow()}, synchronize_session=False))
+        db.commit()
+        rows = (db.query(SupportChat.discord_user_id, SupportChat.id).filter(SupportChat.status == "open")
+                .order_by(SupportChat.id.desc()).limit(limit).all())
+        return [(int(u), int(c)) for u, c in rows]
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
 def _ai_counts(discord_id: int, chat_id: int) -> tuple[int, int, int]:
     """(this chat, this person today, whole bot today) AI replies. Counted from the
     chats, not the message log, so the caps hold even with GUILDIZER_DM_LOG_ENABLED=0.
@@ -508,7 +566,8 @@ def who_text(status: dict) -> str:
     parts = ["Signed up; Discord account linked."]
     if status.get("plan"):
         parts.append(f"Plan: {status['plan']}.")
-    parts.append(f"Servers running Guildizer that they manage: {int(status.get('servers') or 0)}.")
+    parts.append(f"Servers on the official Guildizer bot that they manage: {int(status.get('servers') or 0)}. "
+                 f"Servers on their own custom bot: {int(status.get('custom_servers') or 0)}.")
     return " ".join(parts)
 
 

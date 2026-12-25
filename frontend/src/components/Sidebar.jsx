@@ -217,7 +217,7 @@ export default function Sidebar({ onClose, collapsed, onToggle }) {
 
   // ── Sidebar shell styles ───────────────────────────────────────────────────
   const shellSx = {
-    width: '100%', height: '100vh', display: 'flex', flexDirection: 'column',
+    width: '100%', height: 'var(--app-height, 100vh)', display: 'flex', flexDirection: 'column',
     bgcolor: PALETTE.bg1,
     borderRight: `1px solid ${PALETTE.border1}`,
     overflowY: 'auto', overflowX: 'hidden', flexShrink: 0,

@@ -46,6 +46,7 @@ import campaign_views
 import command_cleanup
 import command_registrar
 import digest_runtime
+import dm_idle
 import dm_support
 import dm_welcome
 import flood_guard
@@ -999,12 +1000,23 @@ class CoreMixin:
         await governor.safe(message.channel.send(result.text[:1950]), what="dm reply")
 
     async def _handle_official_dm(self, message: discord.Message) -> None:
+        """The official bot's DMs, with the quiet-chat clock (dm_idle.py) paused while a
+        message is handled and restarted after it if a support chat is open."""
+        uid = message.author.id
+        dm_idle.stop(uid)
+        chat_id = await asyncio.to_thread(dm_support.open_chat, uid)
+        try:
+            await self._answer_official_dm(message, chat_id)
+        finally:
+            if chat_id is not None and await asyncio.to_thread(dm_support.chat_is_open, chat_id):
+                dm_idle.start(uid, message.channel, chat_id)
+
+    async def _answer_official_dm(self, message: discord.Message, chat_id: int | None) -> None:
         """The official bot's DMs (dm_support.py). Order: an open support chat gets an AI
         reply; otherwise the card (first DM / hi / menu), then a fixed answer if the
         message matches one, else a short pointer with the card's buttons."""
         uid = message.author.id
         text = (message.content or "").strip()
-        chat_id = await asyncio.to_thread(dm_support.open_chat, uid)
         # Saved before the flood guard: a quick second line is kept (and the AI sees it
         # in the chat history on the next reply), it just doesn't get its own reply.
         await asyncio.to_thread(dm_support.record, uid, "in", "user", text or "[attachment]", chat_id)
@@ -1021,14 +1033,21 @@ class CoreMixin:
                 reply = ("Live answers aren't available right now. Our team reads the contact page: "
                          f"{dm_support.contact_url()}")
                 await governor.safe(message.channel.send(reply), what="dm support off")
+                await dm_idle.hide_end(uid)
                 await asyncio.to_thread(dm_support.record, uid, "out", "ai_off", reply, chat_id)
                 return
             async with message.channel.typing():
                 reply, source, result = await asyncio.to_thread(dm_support.ai_reply, uid, chat_id, text, status)
             tokens = (result.input_tokens, result.output_tokens) if result else None
-            view = dm_support.end_view() if source == "ai" else None
-            await governor.safe(message.channel.send(reply[:1950], **({"view": view} if view else {})),
-                                what="dm support reply")
+            # Every reply in an open chat carries "End chat", on the newest message only.
+            still_open = source != "limit"
+            sent = await governor.safe(
+                message.channel.send(reply[:1950], **({"view": dm_support.end_view()} if still_open else {})),
+                what="dm support reply")
+            if still_open and sent:
+                await dm_idle.show_end(uid, message.channel, sent)
+            elif not still_open:
+                await dm_idle.hide_end(uid)
             await asyncio.to_thread(dm_support.record, uid, "out", source, reply, chat_id, tokens)
             if result is not None:
                 await asyncio.to_thread(self._log_ai, None, uid, result)
@@ -1078,13 +1097,20 @@ class CoreMixin:
                 chat_id = await asyncio.to_thread(dm_support.start_chat, uid, name, status.get("tg_id"))
                 reply = ("You're talking to Guildizer support. Tell me what you need in one message and "
                          "I'll answer here. Our team can read this chat.")
-                await interaction.followup.send(reply, view=dm_support.end_view())
+                sent = await interaction.followup.send(reply, view=dm_support.end_view())
+                channel = getattr(interaction, "channel", None)
+                await dm_idle.show_end(uid, channel, sent)
+                dm_idle.start(uid, channel, chat_id)
                 await asyncio.to_thread(dm_support.record, uid, "out", "support_start", reply, chat_id)
             elif cid == dm_support.END_ID:
+                dm_idle.stop(uid)
+                # Acknowledges the click and takes the button off this message.
+                await interaction.response.edit_message(view=None)
+                await dm_idle.hide_end(uid)
                 ended = await asyncio.to_thread(dm_support.end_chat, uid)
                 reply = ("Chat ended. Message me any time, or type menu for the buttons."
                          if ended else "There's no open chat. Type menu for the buttons.")
-                await interaction.response.send_message(reply)
+                await interaction.followup.send(reply)
                 await asyncio.to_thread(dm_support.record, uid, "out", "support_end", reply)
             elif cid == dm_support.REFERRALS_ID:
                 await interaction.response.defer()

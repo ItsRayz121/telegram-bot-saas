@@ -37,6 +37,8 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | Admin panel flag `group_team_access_enabled` (or env `GROUP_TEAM_ACCESS_ENABLED`) | off / `0` | Locks out everyone who was given access to someone else's group; owners unaffected. Flag applies in ~30s with no deploy; the env var is the fallback and wins. |
 | `GROUP_TEAM_DIRECT_INVITES_ENABLED` | `0` | Stops direct Telegram-DM team invitations: no new ones can be sent and pending Accept buttons answer "paused". Access codes and already-accepted access are unaffected. Env var only, needs the ~30s restart. |
 | Admin panel flag `bot_slow_mode_enabled` | on | **Re-enables** the old bot-enforced slow mode for groups that still have it saved. It ships OFF and hidden; turning it on does not bring the settings UI back. |
+| `GUILDIZER_SUPPORT_IDLE_ENABLED` | `0` | **Guildizer (Discord Bot worker).** The bot stops asking "Do you have any more questions?" and stops closing quiet support chats with a message. A chat still ends quietly after 30 idle minutes, as before. |
+| `GUILDIZER_ACCOUNT_PLAN_ENABLED` | `0` | **Guildizer (set on both Discord services).** Discord campaigns and continuous raids look only at the server's own Pro again, not at the owner's Telegizer plan. |
 | `BOT_TOKEN_AUTO_OFFLINE` | `0` | Stops a bot with a rejected Telegram token from being flagged offline in the database. It still stops polling after 6 rejections in a row (waits 10s, 1m, 5m, 30m, 12h), but the watchdog may restart it, as before. Env var only, needs the ~30s restart. |
 | `GUILDIZER_BYOK_ENABLED` | `0` | (Guildizer web **and** Discord Bot worker.) Every Discord server uses the platform AI key again; servers' own OpenAI keys are ignored (kept, not deleted). The platform key always uses its default model. |
 | `MODERATION_PROMO_CONTEXT_GUARD` | `0` | **Discord Bot (worker) only for Guildizer; also Telegizer's web service.** Smart Moderation Layer 2 goes back to removing on any matching promo phrase (no question/warning/link checks). |
@@ -5788,6 +5790,39 @@ git push origin main
 - `backend/tests/test_digest_dm_dedupe.py`: only groups with a digest on are loaded, and the kill switch restores the full scan.
 - Checked read-only against the live Supabase database: the light digest query runs on Postgres (`settings -> 'digest'`). Of 18 groups, 0 have a digest on right now.
 - Not verified yet: the real drop in traffic. Compare Railway's per-service `NETWORK_RX_GB` for a day after the deploy with ~0.50 GB/day (Discord worker) and ~0.61 GB/day (telegram-bot-saas).
+
+## "Discord support chat, plan names, admin groups, iPhone app" — find it with `git log --grep="iPhone app"`
+**Date:** 2026-12-25 · **Risk:** medium · **Touches:** hot path (Guildizer official-bot DMs), live plan limits (Discord campaigns and raids)
+
+### What changed
+- **Discord DMs:** the menu has six buttons in two rows. "End chat" shows on the newest message only. After 3 quiet minutes the bot asks "Do you have any more questions?"; 2 minutes later it closes the chat. Timers live in the bot process (`discord-board/backend/dm_idle.py`), so waiting costs no database traffic.
+- **Links:** the Discord worker has no `BACKEND_URL`, so "Add to a server" and re-add links pointed at `localhost:5000`. On Railway the default is now `https://guild-api.telegizer.com`.
+- **Plans:** pages show the real plan name (Enterprise, not "Pro"). A server whose **owner** has a paid Telegizer plan now counts as paid for Discord campaigns, X auto-verify and continuous raids. Before, only the server's own Pro counted there. This unlocks more; it locks nothing.
+- **Login:** the Discord pages renew the Telegizer login by themselves instead of asking to "Connect Discord" again after a day.
+- **Admin:** group lists include groups run by custom bots, on Telegram and Discord, and every group name opens its page. Read-only.
+- **iPhone home-screen app:** the top bar sits below the clock. The rules apply only when `navigator.standalone` is true, which only iOS sets.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old DM menu, plan checks, admin lists and iPhone layout come back. There is no migration.
+- ⚠️ DMs already sent and chats already closed stay that way. People can open a new chat at any time.
+- ⚠️ Campaigns, tasks and raids created while the owner's plan counted stay as they are; free-plan limits apply to the next change.
+- ⚠️ Reverting brings the `localhost` links back unless `BACKEND_URL=https://guild-api.telegizer.com` is set on the Discord worker first.
+
+### Kill switch
+- `GUILDIZER_SUPPORT_IDLE_ENABLED=0` on `Discord Bot (worker)`: no question, no automatic close message. Timing: `GUILDIZER_SUPPORT_IDLE_PROMPT_SECONDS` (180) and `GUILDIZER_SUPPORT_IDLE_CLOSE_SECONDS` (120).
+- `GUILDIZER_ACCOUNT_PLAN_ENABLED=0` on both Discord services: the old plan rule for campaigns and raids.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_dm_idle.py`: one "End chat" at a time, question then close, a reply restarts the clock, the kill switch, picking chats up after a restart.
+- `discord-board/backend/tests/test_plan_sync.py`: the owner's plan is asked for once an hour, the kill switch, no `localhost` on Railway, custom-bot servers in the admin list.
+- `backend/tests/test_admin_all_groups.py`: each chat once, every filter, paging, counts and the detail page for a group only a custom bot knows.
+- `frontend/src/services/authRefresh.test.js`: one renewal for several requests, no loop when it fails, never signs anyone out.
 
 ## Template — copy this for the next change
 
