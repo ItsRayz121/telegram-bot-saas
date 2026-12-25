@@ -192,7 +192,7 @@ function DashboardSection() {
                 <TableCell><ServerLink id={g.id}>{g.name}</ServerLink></TableCell>
                 <TableCell><ServerBotChip guild={g} /></TableCell>
                 <TableCell>{g.member_count}</TableCell>
-                <TableCell><Chip size="small" label={g.plan} color={g.is_pro ? 'success' : 'default'} variant="outlined" /></TableCell>
+                <TableCell><Chip size="small" label={g.shown_plan || g.plan} color={(g.shown_plan || g.plan) !== 'free' ? 'success' : 'default'} variant="outlined" /></TableCell>
                 <TableCell align="right">
                   <Button size="small" onClick={() => setPlan(g.id, 'pro')}>Grant Pro</Button>
                   <Button size="small" color="inherit" onClick={() => setPlan(g.id, 'free')}>Free</Button>
@@ -1030,7 +1030,7 @@ function ServersSection() {
               onClick={() => navigate(`/guildizer/admin/bots/servers/${g2.id}`)}>
               <TableCell><ServerLink id={g2.id}>{g2.name}</ServerLink></TableCell>
               <TableCell align="right">{g2.member_count}</TableCell>
-              <TableCell><Chip size="small" variant="outlined" label={g2.plan} color={g2.is_pro ? 'success' : 'default'} /></TableCell>
+              <TableCell><Chip size="small" variant="outlined" label={g2.shown_plan || g2.plan} color={(g2.shown_plan || g2.plan) !== 'free' ? 'success' : 'default'} /></TableCell>
               <TableCell><ServerBotChip guild={g2} /></TableCell>
             </TableRow>
           ))}

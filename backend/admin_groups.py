@@ -20,9 +20,23 @@ def _iso(dt):
     return dt.isoformat() if dt else None
 
 
+LEFT = ("removed", "pending")
+
+
+def taken_over():
+    """telegram_groups rows of the official bot where it is gone (or was never linked) and a
+    custom bot runs the chat now. The custom bot's record is the one to show."""
+    g, b = db.aliased(Group), db.aliased(Bot)
+    return and_(func.coalesce(TelegramGroup.linked_via_bot_type, "") == "official",
+                func.coalesce(TelegramGroup.bot_status, "").in_(LEFT),
+                exists().where(g.telegram_group_id == TelegramGroup.telegram_group_id,
+                               b.id == g.bot_id, b.is_active.is_(True)))
+
+
 def _legacy_only():
-    """One row per chat that has only the custom bot's own record. Several bots may know the
-    chat: a running one first, then the newest."""
+    """One row per chat to show from the custom bot's own record: no telegram_groups row, or
+    one that was taken over. Several bots may know the chat: a running one first, then the
+    newest."""
     rank = func.row_number().over(
         partition_by=Group.telegram_group_id,
         order_by=(case((Bot.is_active.is_(True), 0), else_=1), Group.id.desc()),
@@ -33,7 +47,7 @@ def _legacy_only():
                Bot.is_active.label("bot_active"), Bot.user_id.label("owner_id"), rank.label("rank"))
         .join(Bot, Bot.id == Group.bot_id)
         .where(func.coalesce(Group.chat_type, "group") != "private",
-               ~exists().where(TelegramGroup.telegram_group_id == Group.telegram_group_id))
+               ~exists().where(TelegramGroup.telegram_group_id == Group.telegram_group_id, ~taken_over()))
         .subquery()
     )
     return select(ranked).where(ranked.c.rank == 1).subquery()
@@ -51,7 +65,7 @@ def list_groups(*, page=1, per_page=50, search="", status="", bot_type="", visib
     """One page of all groups, newest first: ``(rows, total)``."""
     now = datetime.utcnow()
     tg, lg = TelegramGroup, _legacy_only()
-    a, b = [], []                     # conditions for telegram_groups / custom-bot-only groups
+    a, b = [~taken_over()], []        # conditions for telegram_groups / custom-bot-only groups
     if search:
         like = f"%{search}%"
         a.append(or_(tg.title.ilike(like), tg.telegram_group_id.ilike(like), tg.username.ilike(like)))
@@ -134,7 +148,7 @@ def counts() -> dict:
     n, running = db.session.execute(
         select(func.count(), func.coalesce(func.sum(case((lg.c.bot_active.is_(True), 1), else_=0)), 0))
         .select_from(lg)).one()
-    by_type = dict(db.session.query(TelegramGroup.linked_via_bot_type, func.count(TelegramGroup.id))
+    by_type = dict(db.session.query(TelegramGroup.linked_via_bot_type, func.count(TelegramGroup.id)).filter(~taken_over())
                    .group_by(TelegramGroup.linked_via_bot_type).all())
     custom = int(by_type.pop("custom", 0)) + int(n)
     owners = union_all(

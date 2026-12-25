@@ -128,7 +128,7 @@ export default function GuildizerAdminUserDetail() {
                   <TableCell><ServerLink id={m.guild_id}>{m.name}</ServerLink></TableCell>
                   <TableCell>{m.is_owner ? 'Owner' : m.can_manage ? 'Manager' : 'Member'}</TableCell>
                   <TableCell><Chip size="small" variant="outlined" label={m.plan}
-                    color={m.plan === 'pro' ? 'success' : 'default'} /></TableCell>
+                    color={m.plan !== 'free' ? 'success' : 'default'} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>

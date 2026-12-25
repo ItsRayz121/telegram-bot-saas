@@ -141,7 +141,7 @@ export default function GuildizerAdminCustomBotDetail() {
                   <TableCell><ServerLink id={gd.id}>{gd.name}</ServerLink></TableCell>
                   <TableCell align="right">{gd.member_count}</TableCell>
                   <TableCell><Chip size="small" variant="outlined" label={gd.plan}
-                    color={gd.plan === 'pro' ? 'success' : 'default'} /></TableCell>
+                    color={gd.plan !== 'free' ? 'success' : 'default'} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>

@@ -129,6 +129,28 @@ def test_detail_of_a_custom_only_group(env):
     assert env[1].get("/api/admin/telegram-groups/-99/detail", headers=env[2]).status_code == 404
 
 
+def test_official_bot_left_and_a_custom_bot_runs_it(env):
+    get, *_ = env
+    tg = TelegramGroup.query.filter_by(telegram_group_id="-1").first()
+    tg.bot_status = "removed"
+    db.session.commit()
+    row = lambda: [g for g in get("/telegram-groups")["groups"] if g["telegram_group_id"] == "-1"]
+    assert row()[0]["linked_via_bot_type"] == "official"          # nobody took it over: still listed
+    bot = Bot.query.filter_by(bot_username="AnnBot").first()
+    db.session.add(Group(bot_id=bot.id, telegram_group_id="-1", group_name="Taken over", chat_type="supergroup",
+                         telegram_member_count=9, created_at=NOW, settings={}))
+    db.session.commit()
+    rows = row()
+    assert len(rows) == 1 and rows[0]["linked_via_bot_type"] == "custom" and rows[0]["bot_status"] == "active"
+    s = get("/telegram-groups/stats")["stats"]
+    assert (s["total_linked_groups"], s["official_groups"], s["custom_groups"], s["removed_groups"]) == (4, 0, 4, 0)
+    g = get("/telegram-groups/-1/detail")["group"]
+    assert g["source"] == "custom_bot" and g["activity"]["state"] != "off"
+    tg.bot_status = "active"                                       # the official bot is back
+    db.session.commit()
+    assert row()[0]["linked_via_bot_type"] == "official"
+
+
 def test_detail_of_an_official_group_is_unchanged(env):
     g = env[0]("/telegram-groups/-1/detail")["group"]
     assert g["ownership"]["managed_by_bot"] == "Official Telegizer bot"

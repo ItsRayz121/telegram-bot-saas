@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, g, jsonify, request
 from sqlalchemy import func, not_, or_
 
+import plan_limits
 from admin import admin_required
 from models import (
     AdminAuditLog,
@@ -92,9 +93,10 @@ def guilds():
         q = q.filter(match)
     rows = q.order_by(func.coalesce(Guild.member_count, 0).desc(), Guild.id).limit(limit).all()
     names = _bot_names(gd.custom_bot_id for gd in rows)
+    plans = plan_limits.shown_plans(g.db, rows)
     return jsonify(counts={k: _count(Guild, *conds) for k, conds in kinds.items()}, guilds=[
         {**gd.to_dict(), "owner_id": str(gd.owner_id) if gd.owner_id else None,
-         "bot_name": names.get(gd.custom_bot_id)}
+         "bot_name": names.get(gd.custom_bot_id), "shown_plan": plans[gd.id]}
         for gd in rows
     ])
 
@@ -155,7 +157,8 @@ def guild_detail(guild_id: int):
     owner = g.db.get(User, gd.owner_id) if gd.owner_id else None
     return jsonify(
         guild={**gd.to_dict(), "owner_id": str(gd.owner_id) if gd.owner_id else None,
-               "bot_name": _bot_names([gd.custom_bot_id]).get(gd.custom_bot_id)},
+               "bot_name": _bot_names([gd.custom_bot_id]).get(gd.custom_bot_id),
+               "shown_plan": plan_limits.shown_plan(g.db, gd)},
         activity=_guild_activity(guild_id),
         owner=({"id": str(owner.id), "username": owner.username,
                 "avatar_url": owner.avatar_url()} if owner else None),
@@ -220,9 +223,10 @@ def user_detail(user_id: int):
         .filter(UserGuild.user_id == user_id)
         .all()
     )
+    plans = plan_limits.shown_plans(g.db, [gd for _, gd in rows])
     memberships = [
         {"guild_id": str(gd.id), "name": gd.name, "can_manage": bool(m.can_manage),
-         "is_owner": bool(m.is_owner), "plan": gd.plan}
+         "is_owner": bool(m.is_owner), "plan": plans[gd.id]}
         for m, gd in rows
     ]
 
@@ -788,12 +792,13 @@ def custom_bot_detail(bot_id: int):
         elif e.event == "connect":
             slot["connect"] += 1
     errors = [e for e in events if e.event in ("error", "auth_failed")]
+    plans = plan_limits.shown_plans(g.db, linked)
     return jsonify(
         bot=b.to_dict(),
         owner=({"id": str(owner.id), "username": owner.username,
                 "avatar_url": owner.avatar_url()} if owner else None),
         linked_guilds=[
-            {"id": str(gd.id), "name": gd.name, "member_count": gd.member_count, "plan": gd.plan}
+            {"id": str(gd.id), "name": gd.name, "member_count": gd.member_count, "plan": plans[gd.id]}
             for gd in linked
         ],
         events=[e.to_dict() for e in events],

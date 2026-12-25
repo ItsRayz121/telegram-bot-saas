@@ -113,3 +113,24 @@ def test_resume_after_a_restart(monkeypatch, quick):
         await asyncio.sleep(1.5)
     asyncio.run(after())
     assert "closed this chat" in ch.sent[-1].content and _open_chat() is None
+
+
+def test_chat_ended_while_the_answer_was_written(monkeypatch):
+    import dm_idle
+    import dm_support
+    FakeAI(monkeypatch)
+    ch = t.Channel()
+    real = dm_support.ai_reply
+
+    def slow(uid, *a, **k):
+        out = real(uid, *a, **k)
+        dm_support.end_chat(uid)                   # End chat pressed meanwhile
+        return out
+    monkeypatch.setattr(dm_support, "ai_reply", slow)
+
+    async def go():
+        await _open(ch)
+        await _say(ch, "hello?")
+        assert LINKED not in dm_idle._timers
+    asyncio.run(go())
+    assert ends(ch) == []

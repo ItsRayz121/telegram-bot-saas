@@ -1008,8 +1008,11 @@ class CoreMixin:
         try:
             await self._answer_official_dm(message, chat_id)
         finally:
-            if chat_id is not None and await asyncio.to_thread(dm_support.chat_is_open, chat_id):
-                dm_idle.start(uid, message.channel, chat_id)
+            if chat_id is not None:
+                if await asyncio.to_thread(dm_support.chat_is_open, chat_id):
+                    dm_idle.start(uid, message.channel, chat_id)
+                else:                     # ended while the answer was being written
+                    await dm_idle.hide_end(uid)
 
     async def _answer_official_dm(self, message: discord.Message, chat_id: int | None) -> None:
         """The official bot's DMs (dm_support.py). Order: an open support chat gets an AI

@@ -54,43 +54,35 @@ CUSTOM_BOTS_REQUIRE_PRO = True
 
 
 def account_plan_enabled() -> bool:
-    """Kill switch: GUILDIZER_ACCOUNT_PLAN_ENABLED=0 -> campaigns and continuous raids
-    look only at the server's own Pro again, not at the owner's Telegizer plan."""
+    """Kill switch: GUILDIZER_ACCOUNT_PLAN_ENABLED=0 -> campaigns, continuous raids and the
+    bot's own jobs look only at Pro bought here, not at the owner's Telegizer plan."""
     return os.environ.get("GUILDIZER_ACCOUNT_PLAN_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def plan_of(db, guild_id: int) -> str:
-    """"pro" or "free", for limits."""
-    return "free" if plan_name(db, db.get(Guild, guild_id)) == "free" else "pro"
-
-
-def plan_name(db, guild) -> str:
-    """The plan to show for this server: free | pro | business | enterprise. A paid
-    Telegizer plan covers Guildizer too, and keeps its own name."""
+    """"pro" or "free", for the limits below. On the dashboard a paid visitor's own plan
+    counts too (they may manage a server someone else owns)."""
+    from admin import telegizer_token_is_pro
+    guild = db.get(Guild, guild_id)
     if guild is None:
         return "free"
-    # Unified subscription, from the login on this request (no-op in the bot).
-    from admin import _PAID_TELEGIZER_TIERS, telegizer_token_tier
-    tier = telegizer_token_tier()
-    if tier in _PAID_TELEGIZER_TIERS:
-        return tier
-    if guild.is_pro:
-        return "pro"
-    # Account-level: Pro on any of the owner's servers unlocks them all.
     import billing
-    return "pro" if billing.account_is_pro(db, guild.owner_id) else "free"
+    if telegizer_token_is_pro() or guild.is_pro or billing.account_is_pro(db, guild.owner_id):
+        return "pro"
+    return "pro" if guild_pro(db, guild) else "free"
 
 
 _OWNER_TTL = 3600.0
-_owner_cache: dict[int, tuple[float, bool]] = {}
+_owner_cache: dict[int, tuple[float, str]] = {}
 
 
-def _owner_pays(db, owner_id) -> bool:
-    """Does this server's owner have a paid Telegizer plan? For the bot, which has no
-    login to read it from: asked server to server and kept for an hour. When Telegizer
-    can't be reached, the plan last seen on the dashboard counts (unified_pro_until)."""
+def _owner_tier(db, owner_id) -> str:
+    """The owner's Telegizer plan: free | pro | business | enterprise. Asked server to
+    server and kept for an hour, so it also works in the bot, where nobody is signed in.
+    When Telegizer can't be reached, a paid plan last seen on the dashboard counts as
+    "pro" (unified_pro_until)."""
     if not owner_id:
-        return False
+        return "free"
     now = time.monotonic()
     hit = _owner_cache.get(int(owner_id))
     if hit and hit[0] > now:
@@ -104,34 +96,80 @@ def _owner_pays(db, owner_id) -> bool:
     tg_id = account_link.linked_for_discord(db, owner_id)
     acct = dm_support.fetch_account(tg_id) if tg_id is not None else None
     if acct:
-        pays, ttl = (acct.get("plan") or "free").lower() in _PAID_TELEGIZER_TIERS, _OWNER_TTL
+        tier, ttl = (acct.get("plan") or "free").lower(), _OWNER_TTL
+        if tier not in _PAID_TELEGIZER_TIERS:
+            tier = "free"
     else:
         user = db.get(User, owner_id)
         until = getattr(user, "unified_pro_until", None)
-        pays, ttl = bool(until and until > datetime.utcnow()), 300.0
+        tier, ttl = "pro" if until and until > datetime.utcnow() else "free", 300.0
     if len(_owner_cache) > 20_000:
         _owner_cache.clear()
-    _owner_cache[int(owner_id)] = (now + ttl, pays)
-    return pays
+    _owner_cache[int(owner_id)] = (now + ttl, tier)
+    return tier
 
 
-def guild_pro(db, guild) -> bool:
-    """Is this server on a paid plan, by any route: its own Pro, the owner's Pro on
-    another server, or the owner's paid Telegizer plan. Works in the API and in the bot."""
-    if guild is None:
-        return False
-    if guild.is_pro:
-        return True
-    if not account_plan_enabled():
-        return False
-    return plan_name(db, guild) != "free" or _owner_pays(db, guild.owner_id)
+def _own_login_tier(guild) -> str | None:
+    """The plan from the login on this request, only when the owner is the one signed in.
+    Anyone else's plan says nothing about this server: the bot goes by the owner."""
+    from flask import g, has_request_context
+    if not has_request_context() or guild.owner_id is None:
+        return None
+    if str(getattr(g, "user_id", None)) != str(guild.owner_id):
+        return None
+    from admin import _PAID_TELEGIZER_TIERS, telegizer_token_tier
+    tier = telegizer_token_tier()
+    return tier if tier in _PAID_TELEGIZER_TIERS else None
 
 
 def shown_plan(db, guild) -> str:
-    """plan_name, but never "free" on a server guild_pro treats as paid (e.g. a team
-    manager looking at a server whose owner pays)."""
-    name = plan_name(db, guild)
-    return "pro" if name == "free" and guild_pro(db, guild) else name
+    """The plan this server is on, by name: free | pro | business | enterprise. The owner's
+    paid Telegizer plan keeps its own name; otherwise Pro bought here, on this server or on
+    another one of the same owner. The same answer in the API and in the bot."""
+    if guild is None:
+        return "free"
+    if account_plan_enabled():
+        tier = _own_login_tier(guild) or _owner_tier(db, guild.owner_id)
+        if tier != "free":
+            return tier
+        import billing
+        if billing.account_is_pro(db, guild.owner_id):
+            return "pro"
+    return "pro" if guild.is_pro else "free"
+
+
+def guild_pro(db, guild) -> bool:
+    """Is this server on a paid plan, by any of those routes."""
+    return guild is not None and (guild.is_pro or shown_plan(db, guild) != "free")
+
+
+ADMIN_LOOKUPS = 20
+
+
+def shown_plans(db, guilds) -> dict:
+    """guild id -> plan name, for the admin lists. At most ADMIN_LOOKUPS owners are asked
+    about by name; past that a paid plan reads "pro"."""
+    from datetime import datetime
+
+    from models import User
+    owners = {gd.owner_id for gd in guilds if gd.owner_id}
+    if not owners:
+        return {gd.id: "pro" if gd.is_pro else "free" for gd in guilds}
+    now = datetime.utcnow()
+    pro = {o for (o,) in db.query(Guild.owner_id).filter(
+        Guild.owner_id.in_(owners), Guild.plan == "pro",
+        Guild.plan_expires_at.is_(None) | (Guild.plan_expires_at > now)).distinct()}
+    tiers = {}
+    if account_plan_enabled():
+        paid = [u for (u,) in db.query(User.id).filter(
+            User.id.in_(owners), User.unified_pro_until > now).order_by(User.id)]
+        for n, uid in enumerate(paid):
+            tiers[uid] = _owner_tier(db, uid) if n < ADMIN_LOOKUPS else "pro"
+    out = {}
+    for gd in guilds:
+        tier = tiers.get(gd.owner_id, "free")
+        out[gd.id] = tier if tier != "free" else "pro" if gd.is_pro or gd.owner_id in pro else "free"
+    return out
 
 
 def limit(db, guild_id: int, key: str) -> int:

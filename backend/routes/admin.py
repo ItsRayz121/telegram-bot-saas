@@ -1387,10 +1387,12 @@ def admin_list_telegram_groups():
 @require_permission(rbac.P_GROUPS_VIEW)
 @rate_limit(requests_per_minute=30)
 def admin_telegram_group_stats():
-    total = TelegramGroup.query.count()
-    active = TelegramGroup.query.filter_by(bot_status="active").count()
-    pending = TelegramGroup.query.filter_by(bot_status="pending").count()
-    removed = TelegramGroup.query.filter_by(bot_status="removed").count()
+    from ..admin_groups import counts, taken_over
+    shown = TelegramGroup.query.filter(~taken_over())     # the same rows as the groups list
+    total = shown.count()
+    active = shown.filter_by(bot_status="active").count()
+    pending = shown.filter_by(bot_status="pending").count()
+    removed = shown.filter_by(bot_status="removed").count()
     disabled = TelegramGroup.query.filter_by(is_disabled=True).count()
     # Count bots across BOTH tables (legacy `bots` + new `custom_bots`),
     # deduped by username, so this matches the unified admin bot list.
@@ -1404,7 +1406,6 @@ def admin_telegram_group_stats():
     custom_bots_count = CustomBot.query.count()
     legacy_only = len(_legacy_usernames - _custom_usernames)
     total_custom_bots = custom_bots_count + legacy_only
-    from ..admin_groups import counts
     both = counts()       # custom bots' groups that have no telegram_groups row count too
 
     return jsonify({
@@ -1558,9 +1559,12 @@ def admin_group_detail(group_id):
     from ..models import (
         OfficialWarning, OfficialMember, AIActivity, FeatureUsageEvent, BotHealthEvent,
     )
-    from ..admin_groups import activity, custom_records, legacy_dict, recent_audit, refs_filter
+    from ..admin_groups import LEFT, activity, custom_records, legacy_dict, recent_audit, refs_filter
     tg = TelegramGroup.query.filter_by(telegram_group_id=group_id).first()
     records = custom_records(group_id)       # the custom bots' own rows for this chat
+    if tg and tg.linked_via_bot_type == "official" and tg.bot_status in LEFT \
+            and any(g.bot.is_active for g in records):
+        tg = None                            # the official bot left; a custom bot runs it now
     if not tg and not records:
         return jsonify({"error": "Group not found"}), 404
 

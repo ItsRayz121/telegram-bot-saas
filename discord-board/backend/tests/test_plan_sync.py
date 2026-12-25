@@ -65,11 +65,74 @@ def test_owner_with_a_telegizer_plan_is_pro_in_the_bot(monkeypatch):
 
 
 def test_server_list_shows_the_real_plan_name(client, monkeypatch):  # noqa: F811
+    import account_link
     import admin
+    import dm_support
+    import plan_limits
+    from models import Guild
+    rows = lambda: {x["id"]: x for x in client.get("/api/guilds").get_json()["guilds"]}
     monkeypatch.setattr(admin, "telegizer_token_tier", lambda: "enterprise")
-    rows = {x["id"]: x for x in client.get("/api/guilds").get_json()["guilds"]}
-    assert rows[str(OFF)]["plan"] == "enterprise" and rows[str(OFF)]["is_pro"] is True
+    # A paid manager's own plan does not make someone else's free server paid: the bot,
+    # which goes by the owner, would not honour it.
+    assert rows()[str(OFF)]["plan"] == "free" and rows()[str(OFF)]["is_pro"] is False
+    assert client.get(f"/api/guilds/{OFF}/billing").get_json()["is_pro"] is False
+    # The owner pays: everyone who manages the server sees the plan's own name.
+    plan_limits._owner_cache.clear()
+    monkeypatch.setattr(admin, "telegizer_token_tier", lambda: None)
+    monkeypatch.setattr(account_link, "linked_for_discord", lambda db, uid: 5 if uid == PAYER else None)
+    monkeypatch.setattr(dm_support, "fetch_account", lambda tg: {"plan": "enterprise"})
+    assert rows()[str(OFF)]["plan"] == "enterprise" and rows()[str(OFF)]["is_pro"] is True
+    b = client.get(f"/api/guilds/{OFF}/billing").get_json()
+    assert b["plan"] == "enterprise" and b["is_pro"] is True
+    # The bot's own jobs (nobody signed in) get the paid limits too.
+    db = _db()
+    try:
+        assert plan_limits.plan_of(db, OFF) == "pro" and plan_limits.plan_of(db, NONE_) == "free"
+    finally:
+        db.close()
+    # The owner is the one signed in: their login is enough.
+    plan_limits._owner_cache.clear()
+    monkeypatch.setattr(account_link, "linked_for_discord", lambda db, uid: None)
+    monkeypatch.setattr(admin, "telegizer_token_tier", lambda: "business")
+    db = _db()
+    try:
+        g_ = db.get(Guild, OFF)
+        g_.owner_id = OWNER
+        db.commit()
+        assert rows()[str(OFF)]["plan"] == "business"
+    finally:
+        db.get(Guild, OFF).owner_id = PAYER
+        db.commit()
+        db.close()
     assert client.get("/api/custom-bots").get_json()["plan"] in ("enterprise", "free", "pro")
+
+
+def test_admin_shows_the_owners_plan(client, monkeypatch):  # noqa: F811
+    from datetime import datetime, timedelta
+
+    import account_link
+    import admin
+    import dm_support
+    from models import User
+    monkeypatch.setattr(admin, "is_admin", lambda uid: True)
+    monkeypatch.setattr(admin, "telegizer_token_tier", lambda: None)
+    monkeypatch.setattr(account_link, "linked_for_discord", lambda db, uid: 5 if uid == PAYER else None)
+    monkeypatch.setattr(dm_support, "fetch_account", lambda tg: {"plan": "enterprise"})
+    db = _db()
+    try:
+        db.get(User, PAYER).unified_pro_until = datetime.utcnow() + timedelta(days=3)
+        db.commit()
+        row = {x["id"]: x for x in client.get("/api/admin/guilds").get_json()["guilds"]}[str(OFF)]
+        assert row["shown_plan"] == "enterprise" and row["plan"] == "free"
+        assert client.get(f"/api/admin/guilds/{OFF}").get_json()["guild"]["shown_plan"] == "enterprise"
+        m = client.get(f"/api/admin/users/{OWNER}").get_json()["memberships"]
+        assert {x["guild_id"]: x["plan"] for x in m}[str(OFF)] == "enterprise"
+        b = client.get(f"/api/admin/custom-bots/{BOT}").get_json()
+        assert b["linked_guilds"][0]["plan"] == "enterprise"
+    finally:
+        db.get(User, PAYER).unified_pro_until = None
+        db.commit()
+        db.close()
 
 
 def test_admin_servers_include_custom_bots(client, monkeypatch):  # noqa: F811

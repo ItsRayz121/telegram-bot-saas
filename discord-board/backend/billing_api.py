@@ -18,6 +18,7 @@ from flask import Blueprint, g, jsonify, request
 import billing
 import nowpayments
 import access
+import plan_limits
 from auth import login_required
 from config import Config
 from database import SessionLocal
@@ -47,21 +48,17 @@ def billing_status(guild_id: int):
         g.db.commit()
     # Account-level plan: Pro is an account entitlement — if the owner holds Pro
     # on any of their servers, this one is Pro too (no separate per-server plan).
-    # Unified subscription: a paid Telegizer plan (Pro/Enterprise) also grants
-    # Guildizer Pro, so an owner who pays on telegizer.com never pays again here.
-    from admin import telegizer_token_is_pro, telegizer_token_tier
+    # Unified subscription: the owner's paid Telegizer plan (Pro/Enterprise) also grants
+    # Guildizer Pro, so an owner who pays on telegizer.com never pays again here. Only the
+    # owner's plan counts: a paid manager must still see that this server is on Free.
+    from admin import telegizer_token_tier
     tg_tier = telegizer_token_tier()  # 'enterprise' | 'pro' | 'business' | 'free' | None
-    account_pro = billing.account_is_pro(g.db, guild.owner_id) or telegizer_token_is_pro()
+    shown = plan_limits.shown_plan(g.db, guild)      # the owner's plan, as on every other page
+    account_pro = shown != "free" or billing.account_is_pro(g.db, guild.owner_id)
     is_pro = guild.is_pro or account_pro
     via_other = account_pro and not guild.is_pro
-    # Surface the real Telegizer tier when Pro is inherited from a paid plan, so an
-    # Enterprise/Business account shows its true plan name instead of "Pro".
-    if not is_pro:
-        plan = "free"
-    elif tg_tier in ("enterprise", "business"):
-        plan = tg_tier
-    else:
-        plan = "pro"
+    # The plan's own name (Enterprise stays "enterprise").
+    plan = shown if shown != "free" else "pro" if is_pro else "free"
     return jsonify(
         plan=plan,
         tier=tg_tier,  # raw inherited Telegizer tier (None if not bridged)

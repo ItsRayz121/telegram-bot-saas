@@ -5824,6 +5824,33 @@ git push origin main
 - `backend/tests/test_admin_all_groups.py`: each chat once, every filter, paging, counts and the detail page for a group only a custom bot knows.
 - `frontend/src/services/authRefresh.test.js`: one renewal for several requests, no loop when it fails, never signs anyone out.
 
+## "one plan rule for Discord servers" — find it with `git log --grep="one plan rule"`
+**Date:** 2026-12-25 · **Risk:** medium · **Touches:** live plan limits (Discord), admin group lists
+
+### What changed
+- **Whose plan counts:** the server **owner's** plan, on the dashboard and in the bot. For a few hours after the "iPhone app" change, a paid *team manager* could also unlock campaigns and raids on a server whose owner is on Free, and the bot then refused to run them. That is closed. The billing page follows the same rule.
+- **Background jobs:** knowledge auto-sync and quiz AI in the bot now see the owner's Telegizer plan. Before, they treated a paying owner as Free because nobody is signed in there.
+- **Not changed:** the other limits (auto-responses, scheduled messages and so on) still also count a paid manager's own plan.
+- **Admin:** Discord lists show the owner's real plan. On Telegram, a group the official bot left and a custom bot now runs is shown under the custom bot, once.
+- **Support chat:** no "End chat" button is left behind when the chat ends while an answer is being written.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The previous plan checks and admin lists come back. There is no migration.
+- ⚠️ Knowledge already synced and AI calls already made for paying owners stay (and stay paid for).
+
+### Kill switch
+- `GUILDIZER_ACCOUNT_PLAN_ENABLED=0` on both Discord services: only Pro bought on Discord counts for campaigns, raids and the bot's jobs.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_plan_sync.py`: a paid manager does not upgrade a free server; a paying owner's server is paid for everyone, on billing and in the bot.
+- `backend/tests/test_admin_all_groups.py`: a taken-over group is listed once, and counts match.
+
 ## Template — copy this for the next change
 
 ```markdown

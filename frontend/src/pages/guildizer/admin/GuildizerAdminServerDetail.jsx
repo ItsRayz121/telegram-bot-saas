@@ -78,6 +78,7 @@ export default function GuildizerAdminServerDetail() {
   }
 
   const gd = data.guild;
+  const shownPlan = gd.shown_plan || gd.plan;   // includes the owner's Telegizer plan
   return (
     <Box sx={PAGE_SX}>
       <Button startIcon={<ArrowBack />} onClick={back} sx={{ mb: 2 }}>Back to Servers</Button>
@@ -96,7 +97,7 @@ export default function GuildizerAdminServerDetail() {
           </Box>
           <Box sx={{ flex: 1 }} />
           <Stack spacing={0.5} alignItems="flex-end">
-            <Chip size="small" color={gd.plan === 'pro' ? 'success' : 'default'} variant="outlined" label={gd.plan} />
+            <Chip size="small" color={shownPlan !== 'free' ? 'success' : 'default'} variant="outlined" label={shownPlan} />
             <ServerBotChip guild={gd} />
           </Stack>
         </Stack>
@@ -121,7 +122,7 @@ export default function GuildizerAdminServerDetail() {
           <Card variant="outlined"><CardContent>
             <Grid container spacing={2}>
               <Grid item xs={6} sm={4}><Field label="Member count" value={gd.member_count} /></Grid>
-              <Grid item xs={6} sm={4}><Field label="Plan" value={gd.plan} /></Grid>
+              <Grid item xs={6} sm={4}><Field label="Plan" value={shownPlan} /></Grid>
               <Grid item xs={6} sm={4}><Field label="Plan expires" value={gd.plan_expires_at ? fmtDate(gd.plan_expires_at) : '—'} /></Grid>
               <Grid item xs={6} sm={4}><Field label="Owner" value={data.owner ? `@${data.owner.username}` : gd.owner_id || '—'} /></Grid>
               <Grid item xs={6} sm={4}><Field label="Bot" value={gd.custom_bot_id ? `Custom${gd.bot_name ? ` (@${gd.bot_name})` : ''}` : gd.bot_present ? 'Official Guildizer bot' : 'No bot'} /></Grid>
@@ -211,7 +212,7 @@ export default function GuildizerAdminServerDetail() {
             <Button color="inherit" disabled={busy} onClick={() => setPlan('free')}>Set free</Button>
           </Stack>
           <Typography variant="caption" color="text.secondary">
-            Current plan: <b>{gd.plan}</b>{gd.plan_expires_at ? ` · expires ${fmtDate(gd.plan_expires_at)}` : ''}
+            Bought for this server: <b>{gd.plan}</b>{gd.plan_expires_at ? ` · expires ${fmtDate(gd.plan_expires_at)}` : ''}
           </Typography>
         </CardContent></Card>
       )}
