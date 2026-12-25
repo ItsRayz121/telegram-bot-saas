@@ -31,9 +31,13 @@ AI_DEFAULTS = {
     # Spend / token limits
     "ai_daily_spend_cap_usd": float(getattr(Config, "MAX_DAILY_AI_SPEND_USD", 50) or 50),
     "ai_max_tokens_per_request": 2048,
-    # Free = 0: platform AI (auto-reply, digests, Echo) is Pro/Enterprise only
+    # Free = 0: platform AI for groups (auto-reply, digests) is Pro/Enterprise only
     # (matches Config.AI_TOKEN_LIMITS and the pricing page).
     "ai_tokens_free": 0,
+    # Echo on the Free plan: a small daily allowance per person, and one budget per day for
+    # all Free users together. Either at 0 switches Echo's free AI off, without a deploy.
+    "ai_echo_free_tokens": 30000,
+    "ai_echo_free_pool_usd": 0.10,
     "ai_tokens_pro": 200000,
     "ai_tokens_enterprise": 500000,
     # Cost model (USD per 1M tokens) — drives the AI usage ledger cost computation.
@@ -129,6 +133,25 @@ def daily_token_limit(tier):
         return int(get(key))
     except (TypeError, ValueError):
         return AI_DEFAULTS[key]
+
+
+def echo_free_tokens():
+    try:
+        return int(get("ai_echo_free_tokens")) if echo_free_pool_usd() > 0 else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def echo_free_pool_usd():
+    try:
+        return float(get("ai_echo_free_pool_usd"))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def echo_token_limit(tier):
+    """Daily tokens for Echo: the plan's own limit, or the free allowance."""
+    return daily_token_limit(tier) or echo_free_tokens()
 
 
 def provider():

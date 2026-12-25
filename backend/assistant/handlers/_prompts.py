@@ -90,20 +90,18 @@ Rules:
 
 # ── DateTime resolution ─────────────────────────────────────────────────────────
 RESOLVE_DATETIME_SYSTEM = """\
-You are a date/time parser. Given a natural-language phrase and today's date/time in UTC,
+You are a date/time parser. Given a natural-language phrase and the user's local date and time,
 return ONLY a JSON object (no extra text):
 {
-  "iso": "YYYY-MM-DDTHH:MM:SS" (in UTC, null only if the phrase is completely unparseable),
-  "human": "human-readable string like Monday 12 May at 3:00 PM UTC"
+  "iso": "YYYY-MM-DDTHH:MM:SS" (the user's local time; null only if the phrase is completely unparseable)
 }
 
 Important rules:
-- If a day is given but no time, default to 12:00 PM (noon).
-- "tomorrow" = tomorrow at 12:00 PM UTC.
-- "today" = today at 12:00 PM UTC.
-- Day names like "Monday", "Friday" = the next occurrence of that day at 12:00 PM UTC.
-- "in 2 hours" = exactly 2 hours from now.
-- "in 30 minutes" = exactly 30 minutes from now.
+- Give local time without an offset. Only when the phrase names another timezone, use that
+  timezone's time and end "iso" with its UTC offset, for example +02:00.
+- If a day is given but no time, use 12:00 (noon).
+- Day names like "Monday", "Friday" = the next occurrence of that day.
+- "in 2 hours" = exactly 2 hours from now. "in 30 minutes" = exactly 30 minutes from now.
 - Only return null iso if the phrase contains no date/time information at all.
 """
 

@@ -180,7 +180,8 @@ class EchoBotRunner:
                 url=webhook_url,
                 secret_token=secret_token,
                 allowed_updates=allowed_updates,
-                drop_pending_updates=True,
+                # Group messages sent during a restart must still be read.
+                drop_pending_updates=False,
             )
             _log.info("[EchoBot] Webhook registered at %s", webhook_url)
         except Exception as exc:
@@ -195,10 +196,8 @@ class EchoBotRunner:
             pass
         finally:
             _log.info("[EchoBot] Shutting down…")
-            try:
-                await self.application.bot.delete_webhook()
-            except Exception:
-                pass
+            # The webhook stays registered: on a deploy the new process has already set it, and
+            # deleting it here would leave Echo deaf. Telegram keeps the messages meanwhile.
             for _coro in (self.application.stop(), self.application.shutdown()):
                 try:
                     await _coro

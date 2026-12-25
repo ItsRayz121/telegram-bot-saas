@@ -5964,6 +5964,40 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_custom_bot_limits.py`: a choice above the plan, or with someone else's bot, changes nothing; a paused bot is never deleted; the unrecorded lapse gets day 0, day 1, then the pause; a paying owner's bot is untouched.
 
+## `<sha: see git log "fix(echo): groups">` — Echo in groups, and free for everyone within a daily budget
+**Date:** 2026-12-26 · **Risk:** medium · **Touches:** AI costs, a live plan limit, bot hot path (every group message Echo sees), messages to owners
+
+### What changed
+- **Free plan now includes AI for Echo only** (chat, and finding meetings and tasks in 2 groups): 30,000 tokens per person per day, and $0.10 per day for all Free users together, about $3 a month at most. When either is used up, messages wait for the next day; reminders, tasks and notes keep working without AI. Free groups are read every 20 minutes when something looks urgent, otherwise every 3 hours. AI for groups (auto-reply, digests) stays Pro.
+- **AI used in Echo chat now counts** against the daily limit on every plan. Before, it was not counted at all.
+- Times: messages reach the AI with their local date and time, and reminders, meetings, quiet hours and the digest time use the owner's own timezone. **Quiet hours and digest times set before today were run as UTC and now run as local time.**
+- Long conversations are read in parts of 150 messages. Before, a cut-off AI answer lost everything in it.
+- Messages are no longer thrown away when the AI can't run (daily allowance used up) or fails. They wait, 72 hours at most, and are dropped after 4 failed AI calls in a row.
+- Everyone who connected the same group through Echo gets their own meetings and tasks. Before, only one person did. Each person's AI allowance pays for their own copy.
+- A group that gets a new Telegram id (private group made public) stays connected.
+- Messages sent while the server restarts are read afterwards. Before, Echo told Telegram to discard them, and a shutdown could remove its webhook.
+- Setup no longer fails silently: a person without an account is told how to connect, and `/start` continues a setup that was blocked. The confirmation says when Echo must be made admin or the plan has no AI.
+- The same meeting mentioned again is saved once. Times use the timezone from Settings when the Echo one is not set.
+- Follow-up reminders, meeting reminders and decision notes are stored encrypted like the rest. The old code can read them too.
+- Reminders that could not be sent are tried again (about 5 times). Names with `_` or `*` no longer break reminders and digests.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old behavior, including the message loss above.
+- ⚠️ Groups already moved to their new Telegram id stay moved (correct either way). Messages sent and meetings saved stay.
+
+### Kill switch
+- Admin panel → AI settings: "Echo on Free: daily tokens per person" or "daily budget for all free users" to `0`. Echo's free AI is off within 30 seconds, no deploy. The pricing page still mentions it.
+- To stop one group, the owner pauses it in the Echo dashboard.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_echo_groups.py` and `test_echo_free.py` cover each point above. If Redis can't count the budget, Free gets no AI. A group its owner paused stays paused after an id change. Not tested against live Telegram.
+
 ## Template — copy this for the next change
 
 ```markdown

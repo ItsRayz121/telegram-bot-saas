@@ -77,21 +77,23 @@ def process_message(user_id: int, message: str, user_tz: str | None = None) -> d
     from .handlers._ai import call_ai, parse_json
     from .handlers._prompts import ORCHESTRATION_SYSTEM, INTENT_SYSTEM
 
-    _log.info("process_message user_id=%s message=%r", user_id, message[:120])
+    _log.info("process_message user_id=%s length=%d", user_id, len(message))
 
     normalized = normalize_typos(message)
     if normalized != message:
-        _log.info("Typo normalization: %r → %r", message, normalized)
+        _log.debug("Typo normalization applied")
     message = normalized
 
     user = User.query.get(user_id)
     if not user:
         return {"reply": "User not found.", "intent": "error", "data": None, "suggestions": []}
 
+    no_ai_reason = None
     try:
-        key_info = get_workspace_ai_key(user)
+        key_info = get_workspace_ai_key(user, echo=True)
     except QuotaExceededError as exc:
-        return {"reply": str(exc), "intent": "error", "data": None, "suggestions": []}
+        # Reminders, tasks, notes and lists work without AI; only free conversation needs it.
+        key_info, no_ai_reason = {}, str(exc)
     except Exception as exc:
         _log.warning("get_workspace_ai_key failed: %s", exc)
         key_info = {}
@@ -106,6 +108,10 @@ def process_message(user_id: int, message: str, user_tz: str | None = None) -> d
     except Exception as exc:
         _log.warning("AssistantContextService.build failed: %s", exc)
         ctx = None
+
+    if not user_tz:
+        from .hub_extraction import _user_timezone
+        user_tz = _user_timezone(user_id)
 
     # ── Conversation state resume ─────────────────────────────────────────────
     state = get_state(user_id)
@@ -245,6 +251,10 @@ def process_message(user_id: int, message: str, user_tz: str | None = None) -> d
     # ── Handle CONVERSATIONAL layer directly ──────────────────────────────────
     # For pure conversation, skip all workflow routing entirely
     if orch_layer == "conversational" and intent == "general":
+        if no_ai_reason:
+            return {"reply": f"{no_ai_reason}\n\nI can still save things for you. Try \"remind me to call Ali tomorrow 3pm\", "
+                             "\"create task send the invoice\" or \"show my reminders\".",
+                    "intent": "general", "data": None, "suggestions": []}
         if not _check_intent_rate_limit(user_id, "general"):
             return {"reply": "You're sending messages too quickly — give me a moment.", "intent": "general", "data": None, "suggestions": []}
         result = handle_general(user_id, message, key_info, conv_reply or None, ctx)
@@ -281,13 +291,13 @@ def process_message(user_id: int, message: str, user_tz: str | None = None) -> d
         if intent == "schedule_meeting":
             result = handle_schedule_meeting(user_id, p, key_info, user_tz)
         elif intent == "list_meetings":
-            result = handle_list_meetings(user_id)
+            result = handle_list_meetings(user_id, user_tz)
         elif intent == "create_reminder":
             result = handle_create_reminder(user_id, p, key_info, user_tz)
         elif intent == "list_reminders":
-            result = handle_list_reminders(user_id)
+            result = handle_list_reminders(user_id, user_tz)
         elif intent == "upcoming_schedule":
-            result = handle_upcoming_schedule(user_id)
+            result = handle_upcoming_schedule(user_id, user_tz)
         elif intent == "save_note":
             content = p.get("resource_note") or p.get("notes") or ""
             if not content.strip():
@@ -317,7 +327,7 @@ def process_message(user_id: int, message: str, user_tz: str | None = None) -> d
             else:
                 result = handle_save_link(user_id, url)
         elif intent == "create_task":
-            result = handle_create_task(user_id, p, key_info)
+            result = handle_create_task(user_id, {**p, "timezone": p.get("timezone") or user_tz}, key_info)
         elif intent == "list_tasks":
             result = handle_list_tasks(user_id)
         elif intent == "analyze_day":

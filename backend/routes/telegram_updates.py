@@ -275,6 +275,8 @@ def receive_echo_bot_update():
 
     echo_bot = getattr(flask_app, "echo_bot_instance", None)
     if echo_bot is None:
+        if Config.ECHO_BOT_TOKEN:
+            return jsonify({"ok": False}), 503  # still starting: Telegram sends it again
         _log.warning("echo-bot-update: Echo bot not running")
         return jsonify({"ok": True}), 200
 
@@ -282,9 +284,9 @@ def receive_echo_bot_update():
         runner_loop = getattr(echo_bot, "loop", None)
         app = getattr(echo_bot, "application", None)
 
-        if runner_loop is None or not runner_loop.is_running() or app is None:
-            _log.warning("echo-bot-update: runner loop not ready")
-            return jsonify({"ok": True}), 200
+        if runner_loop is None or not runner_loop.is_running() or app is None or not app.running:
+            _log.info("echo-bot-update: Echo is still starting, asking Telegram to resend")
+            return jsonify({"ok": False}), 503
 
         from telegram import Update as TGUpdate
         bot = app.bot

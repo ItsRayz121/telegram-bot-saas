@@ -300,7 +300,7 @@ def ask_groups():
     context = "\n".join(context_lines)[:14000]
 
     from ..assistant.ai_key_resolver import get_workspace_ai_key, record_token_usage
-    key_info = get_workspace_ai_key(user)
+    key_info = get_workspace_ai_key(user, echo=True)
     if not key_info.get("api_key"):
         return jsonify({"error": "No AI key configured — set one in AI Settings"}), 400
 

@@ -39,8 +39,55 @@ def _resolve_tz(tz_name):
 def _user_timezone(user_id) -> str:
     """The user's configured Hub timezone (IANA name), defaulting to UTC."""
     from .hub_models import HubMemoryGlobal
+    from ..models import User
     mg = HubMemoryGlobal.query.filter_by(user_id=user_id).first()
-    return (mg.timezone if mg and mg.timezone else "UTC") or "UTC"
+    if mg and mg.timezone and mg.timezone != "UTC":
+        return mg.timezone
+    user = User.query.get(user_id)  # the timezone from Settings
+    return (getattr(user, "timezone", None) if user else None) or "UTC"
+
+# A failed AI call puts the messages back; after this many failures in a row they are dropped.
+MAX_AI_FAILURES = 4
+# Messages per AI call. More than this and the answer gets cut off; the rest goes next time.
+MAX_PER_RUN = 150
+MAX_CHARS_PER_RUN = 40_000  # about 10,000 tokens
+# On the free allowance every call counts, so messages are read in bigger portions:
+# minutes between reads when a message mentions a time, meeting or deadline, and otherwise.
+FREE_GAP_URGENT = 20
+FREE_GAP_NORMAL = 180
+
+
+def _drop_expired(r, buffer_key: str) -> None:
+    """Raw messages are kept 72 hours at most, also while they wait for the AI."""
+    from .hub_message_router import BUFFER_TTL
+    oldest_ok = (datetime.utcnow() - timedelta(seconds=BUFFER_TTL)).isoformat()
+    expired = 0
+    for raw in r.lrange(buffer_key, 0, -1):
+        try:
+            if json.loads(raw).get("ts", "") >= oldest_ok:
+                break
+        except (ValueError, AttributeError):
+            pass
+        expired += 1
+    if expired:
+        r.ltrim(buffer_key, expired, -1)
+
+
+def _same_meeting(group, title: str, scheduled_at):
+    """The meeting already saved for this group at this time, if the title fits (people repeat
+    "call at 3" several times; each repeat used to become another meeting with its own reminders)."""
+    if not scheduled_at:
+        return None
+    from .hub_models import HubMeeting
+    from .hub_crypto import _dec
+    generic = {"meeting", "call", "the", "a", "with", "team", "our", "on", "at", "for"}
+    words = lambda s: set(re.findall(r"\w+", (s or "").lower())) - generic
+    new = words(title)
+    for m in HubMeeting.query.filter_by(user_id=group.user_id, source_group_id=group.id, scheduled_at=scheduled_at):
+        old = words(_dec(m.title))
+        if not new or not old or new & old:
+            return m
+    return None
 
 # ── Daily limits per plan ──────────────────────────────────────────────────────
 _DAILY_LIMITS = {"free": 50, "pro": 500, "enterprise": 999_999}
@@ -110,7 +157,7 @@ def rebuild_meeting_reminders(meeting, tz_name: str | None = None) -> int:
     meeting_reminder automation toggle and only schedules still-future offsets.
     The caller commits."""
     from .hub_models import HubReminder
-    from .hub_crypto import _dec
+    from .hub_crypto import _dec, _enc
     from ..models import db
 
     # Wipe any prior ladder for this meeting first (idempotent rebuild).
@@ -140,7 +187,7 @@ def rebuild_meeting_reminders(meeting, tz_name: str | None = None) -> int:
             user_id=meeting.user_id,
             bot_id=meeting.bot_id,
             source_group_id=meeting.source_group_id,
-            content=f"{label} {lead_label} (starts {when})",
+            content=_enc(f"{label} {lead_label} (starts {when})"),
             remind_at=remind_at,
             source="meeting",
             meeting_id=meeting.id,
@@ -214,7 +261,7 @@ def _do_extract(bot_id: str, group_id: str, r) -> dict:
         HubMemoryGlobal, HubMemoryPerson, HubMemoryProject, HubMemoryGroupContext,
         HubBotSettings,
     )
-    from ..models import db, User
+    from ..models import db, User, UserApiKey
     from ..config import Config
 
     # ── Load group record ─────────────────────────────────────────────────────
@@ -257,18 +304,42 @@ def _do_extract(bot_id: str, group_id: str, r) -> dict:
 
     # ── Pull messages from buffer ──────────────────────────────────────────────
     buffer_key = f"assistant:buffer:{bot_id}:{group_id}"
-    raw_messages = r.lrange(buffer_key, 0, -1)
-    # TEMP DIAGNOSTIC: how many buffered messages this extraction run found. If
-    # this logs >0 but no items appear, the AI call/key is the problem (the next
-    # log line will be "OpenAI call failed").
-    _log.info("[hub] hub_extraction run: bot=%s group=%s buffered=%d plan=%s",
-              bot_id, group_id, len(raw_messages), plan)
-    if not raw_messages:
+    _drop_expired(r, buffer_key)
+    if not r.llen(buffer_key):
         return {"status": "empty"}
 
-    # Atomically clear the buffer (messages we're about to process)
-    r.delete(buffer_key)
-    r.delete(f"assistant:priority:{bot_id}:{group_id}")
+    # Find the AI key BEFORE taking the messages: on a plan without platform AI, or with
+    # today's allowance used up, they wait here (72 h at most) instead of being thrown away.
+    from .ai_key_resolver import resolve_ai_provider_for_group, PlatformCostLimitError, QuotaExceededError
+    from .. import ai_config
+    if ai_config.daily_token_limit(plan) <= 0 and group.last_batch_at and not UserApiKey.query.filter_by(
+            user_id=user.id, is_active=True).first():
+        urgent = r.get(f"assistant:priority:{bot_id}:{group_id}")
+        gap = timedelta(minutes=FREE_GAP_URGENT if urgent else FREE_GAP_NORMAL)
+        if datetime.utcnow() - group.last_batch_at < gap:
+            return {"status": "waiting"}
+    try:
+        # Match on the Telegram chat id. group.id is a UUID, not the integer
+        # telegram_groups.id that UserApiKey.group_id expects.
+        key_config = resolve_ai_provider_for_group(user.id, telegram_group_id=group.telegram_group_id, echo=True)
+    except (QuotaExceededError, PlatformCostLimitError) as exc:
+        r.delete(f"assistant:priority:{bot_id}:{group_id}")  # the 30-minute pass tries again
+        _log.info("[hub] extraction waiting: group=%s plan=%s: %s", group_id, plan, exc)
+        return {"status": "no_ai_allowance"}
+
+    raw_messages, chars = [], 0
+    for raw in r.lrange(buffer_key, 0, MAX_PER_RUN - 1):
+        chars += len(raw)
+        if raw_messages and chars > MAX_CHARS_PER_RUN:
+            break
+        raw_messages.append(raw)
+    _log.info("[hub] hub_extraction run: bot=%s group=%s buffered=%d plan=%s",
+              bot_id, group_id, len(raw_messages), plan)
+
+    # Take out exactly the messages we read; one that arrived meanwhile stays for the next run.
+    r.ltrim(buffer_key, len(raw_messages), -1)
+    if not r.llen(buffer_key):
+        r.delete(f"assistant:priority:{bot_id}:{group_id}")
 
     messages = []
     for raw in raw_messages:
@@ -297,16 +368,28 @@ def _do_extract(bot_id: str, group_id: str, r) -> dict:
             group=group,
             messages=messages,
             bot_id=bot_id,
-            r=r,
+            key_config=key_config,
             tz_name=tz_name,
         )
     except Exception as exc:
+        fail_key = f"assistant:fail:{bot_id}:{group_id}"
+        failures = r.incr(fail_key)
+        r.expire(fail_key, 86400)
+        if failures < MAX_AI_FAILURES:
+            from .hub_message_router import BUFFER_TTL, MAX_BUFFER
+            r.lpush(buffer_key, *reversed(raw_messages))
+            r.ltrim(buffer_key, -MAX_BUFFER, -1)
+            r.expire(buffer_key, BUFFER_TTL)
+        else:
+            r.delete(fail_key)
         batch.status = "failed"
         batch.error_message = str(exc)[:500]
         batch.completed_at = datetime.utcnow()
         db.session.commit()
         _log.error("hub_extraction: OpenAI call failed batch=%s: %s", batch.id, exc)
         return {"status": "error", "error": str(exc)}
+
+    r.delete(f"assistant:fail:{bot_id}:{group_id}")
 
     # ── Validate output ───────────────────────────────────────────────────────
     validated, tokens_used, model_used = result
@@ -352,22 +435,10 @@ def _do_extract(bot_id: str, group_id: str, r) -> dict:
     return {"status": "complete", "counts": counts, "tokens": tokens_used}
 
 
-def _call_openai(user, group, messages: list, bot_id: str, r, tz_name: str = "UTC") -> tuple:
+def _call_openai(user, group, messages: list, bot_id: str, key_config: dict, tz_name: str = "UTC") -> tuple:
     """Returns (validated_dict, tokens_used, model_used)."""
     from openai import OpenAI
-    from .ai_key_resolver import resolve_ai_provider_for_group, QuotaExceededError, record_token_usage
-
-    try:
-        # group.id is the Hub connected-group UUID — NOT the integer telegram_groups.id
-        # that UserApiKey.group_id expects. Passing the UUID as group_id makes Postgres
-        # reject the query ("invalid input syntax for type integer"), which aborts the
-        # whole transaction and silently kills every extraction. Match on the Telegram
-        # chat id instead (string column), then fall through to workspace/platform key.
-        key_config = resolve_ai_provider_for_group(
-            user.id, telegram_group_id=group.telegram_group_id
-        )
-    except QuotaExceededError:
-        raise RuntimeError("Daily AI quota exceeded")
+    from .ai_key_resolver import record_token_usage
 
     if not key_config.get("api_key"):
         raise RuntimeError("No AI API key configured")
@@ -375,12 +446,13 @@ def _call_openai(user, group, messages: list, bot_id: str, r, tz_name: str = "UT
     client_kwargs = {"api_key": key_config["api_key"]}
     if key_config.get("base_url"):
         client_kwargs["base_url"] = key_config["base_url"]
-    client = OpenAI(**client_kwargs)
+    # Two tries of 40 s stay inside the 90 s lock on this group.
+    client = OpenAI(**client_kwargs, timeout=40, max_retries=1)
     model = key_config.get("model") or "gpt-4o-mini"
     _key_source = key_config.get("source", "unknown")
 
     memory_context = _build_memory_context(user.id, group.id)
-    formatted = _format_messages(messages)
+    formatted = _format_messages(messages, _resolve_tz(tz_name))
     group_name = group.group_name or f"Group {group.telegram_group_id}"
     tz = _resolve_tz(tz_name)
     now_local = datetime.now(tz) if tz else datetime.utcnow()
@@ -411,8 +483,8 @@ def _call_openai(user, group, messages: list, bot_id: str, r, tz_name: str = "UT
         f"Conversation from {group_name}.\n"
         f"The user's current local date and time is "
         f"{now_local.strftime('%Y-%m-%d %H:%M')} (timezone {tz_name}).\n"
-        f"Resolve all relative times (\"in 1 hour\", \"tomorrow 3pm\", \"Friday\") "
-        f"against that, and output every date/time as ISO 8601 in the user's local "
+        f"Each message starts with the local date and time it was sent. Resolve relative times "
+        f"(\"in 1 hour\", \"tomorrow 3pm\", \"Friday\") against the time of that message, and output every date/time as ISO 8601 in the user's local "
         f"timezone ({tz_name}).\n\n{formatted}"
     )
 
@@ -423,7 +495,7 @@ def _call_openai(user, group, messages: list, bot_id: str, r, tz_name: str = "UT
             {"role": "user", "content": user_prompt},
         ],
         temperature=0.1,
-        max_tokens=1000,
+        max_tokens=3000,
         response_format={"type": "json_object"},
     )
 
@@ -431,20 +503,24 @@ def _call_openai(user, group, messages: list, bot_id: str, r, tz_name: str = "UT
     model_used = resp.model or model
     if _key_source == "platform":
         record_token_usage(user, tokens_used)
+    if resp.choices[0].finish_reason == "length":
+        raise RuntimeError("AI answer was cut off")  # the messages go back and are tried again
     raw_json = resp.choices[0].message.content or "{}"
 
     validated = _validate_output(raw_json)
     return validated, tokens_used, model_used
 
 
-def _format_messages(messages: list) -> str:
+def _format_messages(messages: list, tz=None) -> str:
     lines = []
     for m in messages:
         ts = m.get("ts", "")
-        # Format: [HH:MM] Sender: text
+        # Format: [Fri 2026-12-25 15:04] Sender: text, on the user's clock like "now" in the prompt
         try:
             dt = datetime.fromisoformat(ts)
-            time_str = dt.strftime("%H:%M")
+            if tz:
+                dt = dt.replace(tzinfo=timezone.utc).astimezone(tz)
+            time_str = dt.strftime("%a %Y-%m-%d %H:%M")
         except (ValueError, TypeError):
             time_str = "?"
         lines.append(f"[{time_str}] {m.get('sender', '?')}: {m.get('text', '')}")
@@ -632,6 +708,11 @@ def _write_items(validated: dict, group, bot_id: str, batch_id: str, db, tz_name
         participants = [str(p) for p in participants[:20]]
         raw_url = mtg.get("meeting_url") or ""
         meeting_url = str(raw_url)[:500] if raw_url and raw_url.startswith("http") else None
+        known = _same_meeting(group, title, scheduled_at)
+        if known:
+            if meeting_url and not known.meeting_url:
+                known.meeting_url = meeting_url
+            continue
         meeting = HubMeeting(
             user_id=user_id,
             bot_id=bot_id,
@@ -698,6 +779,7 @@ def _run_automation_triggers(validated: dict, group, bot_id: str, batch_id: str,
     """
     try:
         from ..assistant.hub_models import HubReminder, HubBotAutomationSetting, HubSystemAutomation
+        from .hub_crypto import _enc
         user_id = group.user_id
         tz = _resolve_tz(tz_name)
 
@@ -755,7 +837,7 @@ def _run_automation_triggers(validated: dict, group, bot_id: str, batch_id: str,
                     user_id=user_id,
                     bot_id=bot_id,
                     source_group_id=group.id,
-                    content=label[:500],
+                    content=_enc(label[:500]),
                     remind_at=remind_at,
                     source="extracted",
                     source_batch_id=batch_id,
@@ -777,7 +859,7 @@ def _run_automation_triggers(validated: dict, group, bot_id: str, batch_id: str,
                     user_id=user_id,
                     bot_id=bot_id,
                     source_group_id=group.id,
-                    content=note_text,
+                    content=_enc(note_text),
                     source="extracted",
                     source_batch_id=batch_id,
                 )
@@ -794,6 +876,7 @@ def _send_deadline_alert_dm(user_id: int, tasks: list, subject: str = "⚠️ *N
     try:
         from ..models import User, UserTelegramAccount
         from .hub_token import resolve_hub_send_token
+        from .hub_digest import _md
 
         user = User.query.get(user_id)
         if not user:
@@ -813,7 +896,8 @@ def _send_deadline_alert_dm(user_id: int, tasks: list, subject: str = "⚠️ *N
 
         lines = [subject]
         for t in tasks[:5]:
-            lines.append(f"• {t['title']} — due {t['due_date']}")
+            due = f" — due {_md(t['due_date'])}" if t.get("due_date") else ""
+            lines.append(f"• {_md(t['title'])}{due}")
         text = "\n".join(lines)
 
         from ..telegram_safe import safe_send_message

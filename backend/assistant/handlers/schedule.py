@@ -1,14 +1,17 @@
 """Upcoming schedule — unified timeline view."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 
-def handle_upcoming_schedule(user_id: int) -> dict:
+def handle_upcoming_schedule(user_id: int, user_tz: str | None = None) -> dict:
+    from ._ai import _zone
     from ...models import Meeting, WorkspaceReminder, Task
 
     now = datetime.utcnow()
-    today_end = now.replace(hour=23, minute=59, second=59)
+    zone = _zone(user_tz) or timezone.utc
+    to_local = lambda dt: dt.replace(tzinfo=timezone.utc).astimezone(zone).replace(tzinfo=None)
+    today_end = to_local(now).replace(hour=23, minute=59, second=59)
     tomorrow_end = today_end + timedelta(days=1)
 
     meetings = (
@@ -41,6 +44,8 @@ def handle_upcoming_schedule(user_id: int) -> dict:
                 "intent": "upcoming_schedule",
                 "data": {"meetings": [], "reminders": [], "tasks": []}}
 
+    for e in events:
+        e["dt"] = to_local(e["dt"])  # shown on the user's own clock
     events.sort(key=lambda e: e["dt"])
     today_items    = [e for e in events if e["dt"] <= today_end]
     tomorrow_items = [e for e in events if today_end < e["dt"] <= tomorrow_end]

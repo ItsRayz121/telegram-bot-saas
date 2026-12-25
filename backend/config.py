@@ -243,8 +243,8 @@ class Config:
     }
 
     # AI token daily budgets (platform Gemini key)
-    # Free = 0: platform AI (auto-reply, digests, Echo) is Pro/Enterprise only,
-    # so free users are not granted any platform AI credits.
+    # Free = 0: platform AI for groups (auto-reply, digests) is Pro/Enterprise only.
+    # Echo has its own small free allowance: ai_config.ai_echo_free_tokens.
     # Must stay in step with ai_config.AI_DEFAULTS (ai_tokens_pro / ai_tokens_enterprise),
     # which is what actually gates a request, and with PLANS[*]["ai_tokens_day"] below,
     # which is what the pricing page advertises. All three disagreeing is what shipped
@@ -272,6 +272,8 @@ class Config:
                 "XP & levels",
                 "Scheduled messages & polls",
                 "Custom commands",
+                "Echo assistant: reminders, tasks, notes, daily AI allowance",
+                "Echo finds meetings and tasks in 2 of your groups",
                 "AI features with your own API key",
             ],
         },
@@ -288,7 +290,7 @@ class Config:
                 "Everything in Free",
                 "AI Auto-Reply (knowledge base Q&A)",
                 "AI Group Digests (daily/weekly)",
-                "Echo — AI Assistant (notes, tasks, queries)",
+                "Echo with full AI credits, in up to 10 groups",
                 "200k AI credits / day included",
                 "Advanced analytics (90 days)",
                 "Message forwarding & automations",
@@ -309,7 +311,6 @@ class Config:
                 "Unlimited groups",
                 "Everything in Pro",
                 "White-label custom bots",
-                "Bulk group operations",
                 "Advanced member CRM",
                 "Raid coordinator",
                 "Marketplace access",

@@ -56,12 +56,12 @@ async def handle_bot_added_to_group(
 
         # Look up Telegizer user by Telegram ID
         user = _user_by_tg_id(added_by_tg_id)
-        if not user:
-            _log.debug("Hub consent: no Telegizer account for tg_id=%s", added_by_tg_id)
-            return
-
         telegram_group_id = chat.id
         group_name = chat.title or f"Group {telegram_group_id}"
+        if not user:
+            _remember_pending(added_by_tg_id, telegram_group_id, hub_bot_id)
+            await _send_connect_dm(bot, int(added_by_tg_id), group_name)
+            return
 
         # Resolve the bot identity to check for an existing consent record
         if hub_bot_id:
@@ -104,7 +104,7 @@ async def handle_bot_added_to_group(
         is_large = member_count > _PUBLIC_GROUP_MEMBER_THRESHOLD
 
         # Send consent DM to the user
-        await _send_consent_dm(
+        delivered = await _send_consent_dm(
             bot=bot,
             telegram_user_id=int(added_by_tg_id),
             telegram_group_id=telegram_group_id,
@@ -114,6 +114,95 @@ async def handle_bot_added_to_group(
             member_count=member_count,
             hub_bot_id=hub_bot_id,
         )
+        if not delivered:
+            _remember_pending(added_by_tg_id, telegram_group_id, hub_bot_id)
+
+
+# ── Setups that could not be finished yet ─────────────────────────────────────
+# Telegram lets a bot write first only to people who opened it. When the DM can't be sent, or
+# the person has no Telegizer account yet, the group is kept for a week and /start picks it up.
+
+_PENDING_TTL = 7 * 86400
+
+
+def _redis():
+    import os
+    import redis
+    return redis.from_url(os.environ.get("REDIS_URL", "redis://localhost:6379/0"), decode_responses=True)
+
+
+def _remember_pending(tg_id, group_id: int, hub_bot_id: str | None) -> None:
+    if hub_bot_id:
+        return  # only Echo has the /start that resumes these
+    try:
+        r = _redis()
+        key = f"assistant:pending_groups:{tg_id}"
+        r.sadd(key, str(group_id))
+        r.expire(key, _PENDING_TTL)
+    except Exception as exc:
+        _log.warning("Hub: could not keep pending group %s: %s", group_id, exc)
+
+
+async def resume_pending_groups(bot, flask_app, tg_id) -> int:
+    """From Echo's /start: send the permission question for groups that are still waiting."""
+    try:
+        r = _redis()
+        key = f"assistant:pending_groups:{tg_id}"
+        group_ids = list(r.smembers(key))[:10]
+        if group_ids:
+            r.delete(key)
+    except Exception as exc:
+        _log.warning("Hub: could not read pending groups: %s", exc)
+        return 0
+    done = 0
+    for gid in group_ids:
+        try:
+            chat = await bot.get_chat(int(gid))
+        except Exception:
+            continue  # Echo is no longer in that group
+        await handle_bot_added_to_group(bot, flask_app, chat, str(tg_id))
+        done += 1
+    return done
+
+
+async def _send_connect_dm(bot, telegram_user_id: int, group_name: str) -> None:
+    from telegram import WebAppInfo
+    from ..config import Config
+    url = f"{getattr(Config, 'FRONTEND_URL', '') or 'https://telegizer.com'}/mini-app?start=echo"
+    try:
+        await bot.send_message(
+            chat_id=telegram_user_id,
+            text=(f"You've added me to {group_name}. I'm not reading anything yet.\n\n"
+                  "First open the app once, which connects your free Telegizer account. "
+                  "Then send me /start and I'll finish the setup."),
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🚀 Open the app", web_app=WebAppInfo(url=url))]]),
+        )
+    except (Forbidden, BadRequest) as e:
+        _log.info("Hub connect DM not delivered to tg_user=%s: %s", telegram_user_id, e)
+
+
+async def _setup_warnings(bot, user, telegram_group_id: int) -> str:
+    """What would stop Echo from working in this group, in plain words ('' when nothing)."""
+    notes = []
+    try:
+        me = await bot.get_me()
+        if not me.can_read_all_group_messages:
+            member = await bot.get_chat_member(telegram_group_id, me.id)
+            if member.status != "administrator":
+                notes.append("Telegram only shows me all messages when I'm an admin. "
+                             "Please make me an admin of the group (no special rights needed).")
+    except Exception as exc:
+        _log.debug("Hub: read check failed for %s: %s", telegram_group_id, exc)
+    try:
+        from .. import ai_config
+        from ..models import UserApiKey
+        if (ai_config.echo_token_limit(user.subscription_tier or "free") <= 0
+                and not UserApiKey.query.filter_by(user_id=user.id, is_active=True).first()):
+            notes.append("Your plan doesn't include AI, and I need it to find meetings and tasks. "
+                         "Upgrade to Pro or add your own AI key in AI Settings.")
+    except Exception as exc:
+        _log.debug("Hub: AI check failed for user %s: %s", getattr(user, "id", None), exc)
+    return "".join(f"\n\n⚠️ {n}" for n in notes)
 
 
 async def _send_consent_dm(
@@ -127,9 +216,9 @@ async def _send_consent_dm(
     warning_text = ""
     if is_public or is_large:
         warning_text = (
-            "⚠️ *Note: This looks like a public or large group.*\n"
-            "Echo works best in private team groups. "
-            "For public community management, use Group Management instead.\n\n"
+            "ℹ️ *This is a public or large group.*\n"
+            "I never write in the group unless you ask me to. "
+            "What I find goes only to you.\n\n"
         )
 
     text = (
@@ -161,8 +250,10 @@ async def _send_consent_dm(
             parse_mode=ParseMode.MARKDOWN,
             reply_markup=keyboard,
         )
+        return True
     except (Forbidden, BadRequest) as e:
         _log.warning("Hub consent DM failed for tg_user=%s: %s", telegram_user_id, e)
+        return False
 
 
 # ── Consent callback handlers ──────────────────────────────────────────────────
@@ -337,15 +428,18 @@ async def _confirm_consent(
             db.session.add(existing)
 
         db.session.commit()
+        warnings = await _setup_warnings(bot, user, telegram_group_id)
 
     # Edit the consent message
     await query.edit_message_text(
         f"✅ *{_esc(group_name)} connected.*\n\n"
-        f"I'll silently observe this group and surface tasks, decisions, and meetings in your Hub.",
+        f"I'll silently observe this group and surface tasks, decisions, and meetings in your Hub.{warnings}",
         parse_mode=ParseMode.MARKDOWN,
     )
 
-    # Send intro prompt as a follow-up message
+    # Private groups never get an introduction, so don't offer one there.
+    if not is_public:
+        return
     keyboard = InlineKeyboardMarkup([
         [
             InlineKeyboardButton("✓ Send Brief Introduction", callback_data=f"hub_intro:send:{telegram_group_id}"),
@@ -654,5 +748,5 @@ def _user_by_tg_id(tg_id: str):
 
 def _esc(text: str) -> str:
     """Minimal Markdown escaping for group names in PTB MarkdownV1."""
-    return text.replace("*", "\\*").replace("_", "\\_").replace("`", "\\`")
+    return text.replace("*", "\\*").replace("_", "\\_").replace("`", "\\`").replace("[", "\\[")
 

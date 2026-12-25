@@ -61,7 +61,7 @@ async def _on_my_chat_member(
                 hub_bot_id=hub_bot_id,
             )
         except Exception as exc:
-            _log.debug("hub_bot_handler: consent flow error: %s", exc)
+            _log.warning("hub_bot_handler: consent flow error: %s", exc)
 
     # Bot removed from the group → deactivate the connection so it stops being
     # counted/shown. Without this, kicked/left groups linger as "active" forever.
@@ -125,7 +125,7 @@ async def _on_callback_query(
         from .hub_consent import handle_consent_callback
         await handle_consent_callback(update, context, flask_app)
     except Exception as exc:
-        _log.debug("hub_bot_handler: consent callback error: %s", exc)
+        _log.warning("hub_bot_handler: consent callback error: %s", exc)
 
 
 # ── on_message ────────────────────────────────────────────────────────────────
@@ -143,11 +143,8 @@ async def _on_message(
     if not flask_app or not chat or chat.type == ChatType.PRIVATE or not message:
         return
 
-    # TEMP DIAGNOSTIC: confirms the group-message handler is actually firing for
-    # Echo. If this line never appears in the logs when you send a group message,
-    # the webhook update isn't reaching this handler at all.
-    _log.info(
-        "[hub] on_message FIRED: chat=%s type=%s len=%d hub_bot=%s",
+    _log.debug(
+        "[hub] on_message: chat=%s type=%s len=%d hub_bot=%s",
         chat.id, getattr(chat, "type", "?"),
         len((message.text or message.caption or "")), hub_bot_id or "official",
     )
@@ -259,11 +256,8 @@ async def _on_start(
                 TelegramBotStarted.record(user.id)
                 db.session.commit()
                 # Check if this Telegram user has a linked website account.
-                from ..models import User
-                linked = User.query.filter_by(
-                    telegram_user_id=str(user.id)
-                ).first()
-                is_linked = linked is not None
+                from .hub_consent import _user_by_tg_id
+                is_linked = _user_by_tg_id(str(user.id)) is not None
         except Exception as exc:
             _log.debug("_on_start: db lookup failed: %s", exc)
 
@@ -298,7 +292,7 @@ async def _on_start(
 
     # Opening the Mini App auto-authenticates and links the account, so there's no
     # manual "connect" step anymore. Use the same label as the official bot for a
-    # consistent feel across both boards. is_linked is left unused intentionally.
+    # consistent feel across both boards.
     keyboard.append([
         InlineKeyboardButton("🚀 Open Telegizer App", web_app=app_webapp),
     ])
@@ -314,6 +308,11 @@ async def _on_start(
         parse_mode=ParseMode.MARKDOWN,
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
+
+    # Groups Echo was added to before this person could be asked.
+    if flask_app and is_linked and not hub_bot_id:
+        from .hub_consent import resume_pending_groups
+        await resume_pending_groups(context.bot, flask_app, user.id)
 
 
 # ── Public registration entry point ──────────────────────────────────────────
@@ -364,7 +363,7 @@ def register_hub_handlers(
     # MessageHandler: all group text/caption messages → buffer for extraction.
     application.add_handler(
         MessageHandler(
-            (filters.TEXT | filters.CAPTION) & filters.ChatType.GROUPS,
+            (filters.TEXT | filters.CAPTION | filters.StatusUpdate.MIGRATE) & filters.ChatType.GROUPS,
             _message_handler,
         ),
         group=10,

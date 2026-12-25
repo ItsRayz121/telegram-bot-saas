@@ -688,6 +688,16 @@ def create_app():
     def too_many_requests(e):
         return _err("Too many requests — please slow down", "RATE_LIMITED", 429)
 
+    from .assistant.ai_key_resolver import PlatformCostLimitError, QuotaExceededError
+
+    @app.errorhandler(QuotaExceededError)
+    def ai_allowance_used(e):
+        return _err(str(e), "QUOTA", 429)
+
+    @app.errorhandler(PlatformCostLimitError)
+    def ai_budget_used(e):
+        return _err(str(e), "PLATFORM_BUDGET", 503)
+
     @app.errorhandler(OperationalError)
     def database_unavailable(e):
         # DB unreachable / quota-suspended / connection dropped. This is a service

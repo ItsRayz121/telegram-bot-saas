@@ -18,7 +18,7 @@ Each buffer entry is a JSON string:
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 
 _log = logging.getLogger(__name__)
 
@@ -44,17 +44,41 @@ def buffer_hub_message(flask_app, telegram_group_id: int, message, hub_bot_id: s
     hub_bot_id — when provided, only buffers if the connected group belongs to
     that specific HubBotIdentity (prevents cross-bot double-buffering during
     the transition period where both the main bot and Echo are in the same group).
-    When None the old behaviour is preserved (first active group matches).
+    When None the message came through the shared Echo bot, so it is buffered for
+    every person who connected this group through Echo.
     """
     try:
         with flask_app.app_context():
+            new_id = getattr(message, "migrate_to_chat_id", None)
+            if isinstance(new_id, int):
+                move_group_id(telegram_group_id, new_id)
+                return
             _do_buffer(flask_app, telegram_group_id, message, hub_bot_id=hub_bot_id)
     except Exception as exc:
         _log.debug("hub_message_router: unhandled error for group %s: %s", telegram_group_id, exc)
 
 
-def _do_buffer(flask_app, telegram_group_id: int, message, hub_bot_id: str | None = None) -> None:
+def move_group_id(old_id: int, new_id: int) -> int:
+    """Telegram gives a group a new chat id when it becomes a supergroup (for example when a
+    private group is made public). Point the connections at the new id, or Echo goes deaf."""
     from ..assistant.hub_models import HubConnectedGroup
+    from ..models import db
+    moved = 0
+    for g in HubConnectedGroup.query.filter_by(telegram_group_id=old_id).all():
+        if HubConnectedGroup.query.filter_by(bot_id=g.bot_id, telegram_group_id=new_id).first():
+            continue  # already connected under the new id
+        g.telegram_group_id = new_id
+        if g.pause_reason == "bot_removed":  # Telegram reports the old chat as "left"
+            g.is_active, g.pause_reason = True, None
+        moved += 1
+    if moved:
+        db.session.commit()
+        _log.info("[hub] group %s became %s: moved %d connection(s)", old_id, new_id, moved)
+    return moved
+
+
+def _do_buffer(flask_app, telegram_group_id: int, message, hub_bot_id: str | None = None) -> None:
+    from ..assistant.hub_models import HubBotIdentity, HubConnectedGroup
     import redis as _redis_module
     import os
 
@@ -67,23 +91,24 @@ def _do_buffer(flask_app, telegram_group_id: int, message, hub_bot_id: str | Non
     )
     if hub_bot_id:
         q = q.filter_by(bot_id=hub_bot_id)
-    group = q.first()
+    else:
+        q = q.join(HubBotIdentity, HubBotIdentity.id == HubConnectedGroup.bot_id).filter(
+            HubBotIdentity.bot_type == "official")
+    groups = q.all()
 
-    if not group:
-        # TEMP DIAGNOSTIC: the message arrived but no active+consented Hub group
-        # matches this chat id — so it's silently dropped. If you see THIS, the
-        # connection row is missing/paused or the chat id doesn't match.
-        _log.info(
+    if not groups:
+        _log.debug(
             "[hub] buffer: NO connected group for chat=%s (hub_bot=%s) — message dropped",
             telegram_group_id, hub_bot_id or "official",
         )
         return  # group not connected to Hub or paused
 
-    # Check silence window
-    if group.silence_start and group.silence_end:
-        now_time = datetime.utcnow().time()
-        if _in_silence_window(now_time, group.silence_start, group.silence_end):
-            return
+    # Leave out connections whose owner set quiet hours for now
+    groups = [g for g in groups if not (
+        g.silence_start and g.silence_end
+        and _in_silence_window(_local_now(g.user_id).time(), g.silence_start, g.silence_end))]
+    if not groups:
+        return
 
     # Build the buffer entry
     sender_name = "Unknown"
@@ -104,28 +129,23 @@ def _do_buffer(flask_app, telegram_group_id: int, message, hub_bot_id: str | Non
     redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
     r = _redis_module.from_url(redis_url, decode_responses=True)
 
-    buffer_key = f"assistant:buffer:{group.bot_id}:{group.id}"
-    priority_key = f"assistant:priority:{group.bot_id}:{group.id}"
-
-    pipe = r.pipeline()
-    pipe.rpush(buffer_key, entry)
-    pipe.ltrim(buffer_key, -MAX_BUFFER, -1)   # keep only the latest 500
-    pipe.expire(buffer_key, BUFFER_TTL)
-
-    # Set priority flag if message contains trigger keywords
     trigger = _has_trigger(text)
-    if trigger:
-        pipe.set(priority_key, "1", ex=7200)   # 2-hour TTL
-
+    pipe = r.pipeline()
+    for group in groups:
+        buffer_key = f"assistant:buffer:{group.bot_id}:{group.id}"
+        pipe.rpush(buffer_key, entry)
+        pipe.ltrim(buffer_key, -MAX_BUFFER, -1)   # keep only the latest 500
+        pipe.expire(buffer_key, BUFFER_TTL)
+        # Set priority flag if message contains trigger keywords
+        if trigger:
+            pipe.set(f"assistant:priority:{group.bot_id}:{group.id}", "1", ex=7200)   # 2-hour TTL
     pipe.execute()
+    _log.debug("[hub] buffer: stored msg chat=%s owners=%d trigger=%s", telegram_group_id, len(groups), trigger)
 
-    # TEMP DIAGNOSTIC: message was successfully buffered for extraction. If you
-    # see THIS but "Last activity" stays "never", the break is downstream in
-    # extraction (e.g. no AI key) — search the logs for "hub_extraction".
-    _log.info(
-        "[hub] buffer: stored msg for group=%s chat=%s trigger=%s key=%s",
-        group.id, telegram_group_id, trigger, buffer_key,
-    )
+
+def _local_now(user_id) -> datetime:
+    from .hub_extraction import _resolve_tz, _user_timezone
+    return datetime.now(_resolve_tz(_user_timezone(user_id)) or timezone.utc)
 
 
 def _in_silence_window(now_time, start_time, end_time) -> bool:

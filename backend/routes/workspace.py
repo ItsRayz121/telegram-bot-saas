@@ -293,13 +293,8 @@ def delete_reminder(reminder_id):
 # ── Workspace AI Settings ──────────────────────────────────────────────────────
 
 def _token_limit(user: User) -> int:
-    tier = user.subscription_tier
-    if tier == "enterprise":
-        return 500000
-    if tier == "pro":
-        return 200000
-    # Free = 0: platform AI is Pro/Enterprise only (matches pricing + ai_config).
-    return 0
+    from .. import ai_config
+    return ai_config.echo_token_limit(user.subscription_tier)
 
 
 def _maybe_reset_tokens(user: User) -> None:
@@ -453,10 +448,11 @@ def get_ai_settings():
         },
         "free": {
             "label": "Free",
-            "platform_ai_included": False,
-            "description": "Platform AI is available on Pro & Enterprise plans",
-            "models": [],
-            "token_limit": 0,
+            "platform_ai_included": token_limit > 0,
+            "description": ("A daily AI allowance for Echo is included. AI for your groups is part of Pro and Enterprise."
+                            if token_limit > 0 else "Platform AI is available on Pro & Enterprise plans"),
+            "models": ["GPT-4o Mini"] if token_limit > 0 else [],
+            "token_limit": token_limit,
             "priority": None,
         },
     }

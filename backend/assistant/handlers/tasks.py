@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from ._ai import resolve_datetime
+from ._ai import local_time, resolve_datetime
 from ._state import save_state
 
 
@@ -32,7 +32,7 @@ def handle_create_task(user_id: int, parsed: dict | str, key_info: dict = None) 
         return {"reply": "What task should I add?", "intent": "create_task", "data": None}
 
     # Resolve due date if provided
-    if datetime_hint and key_info:
+    if datetime_hint:
         try:
             dt = resolve_datetime(key_info, datetime_hint, user_tz)
             if dt.get("iso"):
@@ -58,7 +58,7 @@ def handle_create_task(user_id: int, parsed: dict | str, key_info: dict = None) 
     elif priority == "low":
         reply += " 🔵 Low priority"
     if due_at:
-        reply += f"\n📅 Due: {due_at.strftime('%b %d, %I:%M %p UTC')}"
+        reply += f"\n📅 Due: {local_time(due_at, user_tz)}"
     if description:
         reply += f"\n📝 {description[:100]}"
 
@@ -113,7 +113,7 @@ def handle_list_tasks(user_id: int) -> dict:
     return {"reply": reply, "intent": "list_tasks", "data": {"tasks": [t.to_dict() for t in tasks]}}
 
 
-def handle_list_meetings(user_id: int) -> dict:
+def handle_list_meetings(user_id: int, user_tz: str | None = None) -> dict:
     from ...models import Meeting
     now = datetime.utcnow()
     meetings = (
@@ -131,7 +131,7 @@ def handle_list_meetings(user_id: int) -> dict:
 
     lines = []
     for m in meetings:
-        line = f"• **{m.title}** — {m.scheduled_at.strftime('%b %d, %I:%M %p UTC')}"
+        line = f"• **{m.title}** — {local_time(m.scheduled_at, user_tz)}"
         if m.participants:
             line += f" (with {', '.join(m.participants[:2])})"
         lines.append(line)
@@ -143,7 +143,7 @@ def handle_list_meetings(user_id: int) -> dict:
     }
 
 
-def handle_list_reminders(user_id: int) -> dict:
+def handle_list_reminders(user_id: int, user_tz: str | None = None) -> dict:
     from ...models import WorkspaceReminder
     now = datetime.utcnow()
     reminders = (
@@ -160,7 +160,7 @@ def handle_list_reminders(user_id: int) -> dict:
             "data": {"reminders": []},
             "suggestions": [{"label": "⏰ Set Reminder", "value": "Remind me"}],
         }
-    lines = [f"• {r.reminder_text} — {r.remind_at.strftime('%b %d, %I:%M %p UTC')}" for r in reminders]
+    lines = [f"• {r.reminder_text} — {local_time(r.remind_at, user_tz)}" for r in reminders]
     return {
         "reply": "Your upcoming reminders:\n\n" + "\n".join(lines),
         "intent": "list_reminders",

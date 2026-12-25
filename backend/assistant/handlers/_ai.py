@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
@@ -116,7 +116,11 @@ def _openai_compat_post(key_info: dict, api_key: str, preferred_model: str,
                 _log.error("OpenAI-compat error %d (%s): %s", resp.status_code, model_id, resp.text[:400])
             resp.raise_for_status()
             _log.info("OpenAI-compat OK: %s", model_id)
-            return resp.json()["choices"][0]["message"]["content"].strip()
+            data = resp.json()
+            answer = data["choices"][0]["message"]["content"].strip()
+            _record_usage(key_info, (data.get("usage") or {}).get("total_tokens")
+                          or (len(system) + len(user_msg) + len(answer)) // 4)
+            return answer
         except httpx.HTTPStatusError as exc:
             last_exc = exc
             if exc.response.status_code not in (404, 400, 422):
@@ -126,6 +130,20 @@ def _openai_compat_post(key_info: dict, api_key: str, preferred_model: str,
             raise
 
     raise last_exc or RuntimeError("All OpenAI-compat model candidates failed")
+
+
+def _record_usage(key_info: dict, tokens: int) -> None:
+    """Count platform AI against the user's daily allowance. Never raises."""
+    if key_info.get("source") != "platform" or not key_info.get("user_id"):
+        return
+    try:
+        from ...models import User
+        from ..ai_key_resolver import record_token_usage
+        user = User.query.get(key_info["user_id"])
+        if user:
+            record_token_usage(user, int(tokens))
+    except Exception as exc:
+        _log.warning("could not count AI use: %s", exc)
 
 
 def _record_ai_error(provider: str, model: str, exc: Exception) -> None:
@@ -222,58 +240,88 @@ def parse_json(text: str) -> dict:
     raise ValueError(f"No valid JSON in AI response: {text[:200]!r}")
 
 
+def _zone(name: Optional[str]):
+    from zoneinfo import ZoneInfo
+    try:
+        return ZoneInfo(name or "UTC")
+    except Exception:
+        return None
+
+
+def local_time(dt: datetime, user_tz: Optional[str], fmt: str = "%b %d, %I:%M %p") -> str:
+    """A stored (naive UTC) time as the user reads it on their own clock."""
+    zone = _zone(user_tz) or timezone.utc
+    label = "UTC" if (user_tz or "UTC") == "UTC" else user_tz.split("/")[-1].replace("_", " ") + " time"
+    return dt.replace(tzinfo=timezone.utc).astimezone(zone).strftime(fmt) + f" {label}"
+
+
+def _resolved(local: datetime, user_tz: Optional[str]) -> dict:
+    """{"iso": naive UTC for storage, "human": the user's own clock}"""
+    if local.tzinfo is None:
+        local = local.replace(tzinfo=_zone(user_tz) or timezone.utc)
+    utc = local.astimezone(timezone.utc).replace(tzinfo=None)
+    return {"iso": utc.strftime("%Y-%m-%dT%H:%M:%S"), "human": local_time(utc, user_tz, "%A %d %B at %I:%M %p")}
+
+
 def resolve_datetime(key_info: dict, hint: str, user_tz: Optional[str]) -> dict:
-    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
-    tz_note = f" User timezone: {user_tz}." if user_tz else ""
-    prompt = f'Today is {now_str}.{tz_note}\nParse this date/time phrase: "{hint}"'
+    if not (key_info or {}).get("api_key"):
+        return fallback_datetime(hint, user_tz)
+    zone = _zone(user_tz)
+    now_str = datetime.now(zone or timezone.utc).strftime("%A %Y-%m-%d %H:%M")
+    note = "" if zone else (f" The user named the timezone '{user_tz}': the current time given is UTC, "
+                            "and iso must end with the UTC offset of that timezone.")
+    prompt = f'The user\'s local date and time is {now_str}.{note}\nParse this date/time phrase: "{hint}"'
     try:
         raw = call_ai(key_info, RESOLVE_DATETIME_SYSTEM, prompt)
-        result = parse_json(raw)
-        _log.debug("datetime resolve hint=%r → %s", hint, result)
-        if not result.get("iso"):
-            result = fallback_datetime(hint)
-        return result
+        iso = parse_json(raw).get("iso")
+        if not iso:
+            return fallback_datetime(hint, user_tz)
+        return _resolved(datetime.fromisoformat(str(iso).replace("Z", "+00:00")), user_tz if zone else None)
     except Exception as exc:
         _log.warning("datetime resolve failed: %s — using fallback", exc)
-        return fallback_datetime(hint)
+        return fallback_datetime(hint, user_tz)
 
 
-def fallback_datetime(hint: str) -> dict:
-    now = datetime.utcnow().replace(hour=12, minute=0, second=0, microsecond=0)
+def fallback_datetime(hint: str, user_tz: Optional[str] = None) -> dict:
+    """Common phrases without AI: "tomorrow 3pm", "friday at 10", "in 2 hours", "at 15:00"."""
+    if not _zone(user_tz):
+        user_tz = None
+    now = datetime.now(_zone(user_tz)).replace(tzinfo=None)
     h = hint.lower()
-    weekday_map = {
-        "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
-        "friday": 4, "saturday": 5, "sunday": 6,
-    }
-    target = None
-    if "today" in h:
-        target = now
-    elif "tomorrow" in h:
-        target = now + timedelta(days=1)
-    else:
-        for word, wd in weekday_map.items():
-            if word in h:
-                days_ahead = (wd - now.weekday()) % 7 or 7
-                target = now + timedelta(days=days_ahead)
-                break
-    if target:
-        time_m = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)", h, re.IGNORECASE)
-        if time_m:
-            hour = int(time_m.group(1))
-            minute = int(time_m.group(2) or 0)
-            meridiem = time_m.group(3).lower()
-            if meridiem == "pm" and hour != 12:
-                hour += 12
-            elif meridiem == "am" and hour == 12:
-                hour = 0
-            target = target.replace(hour=hour, minute=minute)
-        return {"iso": target.strftime("%Y-%m-%dT%H:%M:%S"), "human": target.strftime("%A %d %B at %I:%M %p UTC")}
-    in_m = re.search(r"in\s+(\d+)\s*(minute|hour|day)s?", h, re.IGNORECASE)
+
+    in_m = re.search(r"in\s+(\d+)\s*(minute|hour|day|week)s?", h)
     if in_m:
-        n, unit = int(in_m.group(1)), in_m.group(2).lower()
-        delta = (timedelta(minutes=n) if unit == "minute"
-                 else timedelta(hours=n) if unit == "hour"
-                 else timedelta(days=n))
-        target = datetime.utcnow() + delta
-        return {"iso": target.strftime("%Y-%m-%dT%H:%M:%S"), "human": target.strftime("%A %d %B at %I:%M %p UTC")}
-    return {"iso": None, "human": hint}
+        n, unit = min(int(in_m.group(1)), 5000), in_m.group(2)
+        utc = datetime.now(timezone.utc) + timedelta(**{unit + "s": n})
+        return _resolved(utc, user_tz)
+
+    clock = None
+    time_m = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", h) or re.search(r"\b(\d{1,2}):(\d{2})\b()", h) \
+        or re.search(r"\bat\s+(\d{1,2})()()\b", h)
+    if time_m:
+        hour, minute, half = int(time_m.group(1)), int(time_m.group(2) or 0), time_m.group(3)
+        if half:
+            hour = hour % 12 + (12 if half == "pm" else 0)
+        if hour > 23 or minute > 59:
+            return {"iso": None, "human": hint}
+        clock = (hour, minute)
+    elif "noon" in h:
+        clock = (12, 0)
+    elif "midnight" in h:
+        clock = (0, 0)
+
+    weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    day = next((d for d in weekdays if d in h), None)
+    if "tomorrow" in h:
+        target = now + timedelta(days=1)
+    elif day:
+        target = now + timedelta(days=(weekdays.index(day) - now.weekday()) % 7 or 7)
+    elif "today" in h or clock:
+        target = now
+    else:
+        return {"iso": None, "human": hint}
+    hour, minute = clock or (12, 0)
+    target = target.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if clock and target <= now and "today" not in h:  # "at 3pm" said at 5pm means tomorrow
+        target += timedelta(days=1)
+    return _resolved(target, user_tz)

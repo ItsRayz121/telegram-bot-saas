@@ -3332,7 +3332,7 @@ def cross_group_summary():
         from openai import OpenAI
         from ..assistant.ai_key_resolver import get_workspace_ai_key, QuotaExceededError, record_token_usage
         try:
-            key_config = get_workspace_ai_key(user)
+            key_config = get_workspace_ai_key(user, echo=True)
         except QuotaExceededError:
             return jsonify({"error": "Daily AI quota exceeded. Add your own API key in AI Settings."}), 429
         if not key_config.get("api_key"):

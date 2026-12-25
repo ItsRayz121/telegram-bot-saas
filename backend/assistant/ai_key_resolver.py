@@ -109,9 +109,45 @@ def record_platform_cost(tokens_used: int) -> None:
         _log.debug("record_platform_cost: Redis error: %s", exc)
 
 
+def _free_pool_key() -> str:
+    return f"echo_free_ai_spend:{date.today().isoformat()}"
+
+
+def _check_free_pool() -> None:
+    """Stop when all Free users together used today's budget. Without Redis nothing can be
+    counted, so the answer is no: a free allowance must never become an open bill."""
+    from .. import ai_config
+    r = _get_redis()
+    try:
+        spent = float(r.get(_free_pool_key()) or 0) if r is not None else None
+    except Exception:
+        spent = None
+    if spent is None or spent >= ai_config.echo_free_pool_usd():
+        raise QuotaExceededError(
+            "Echo's free AI is used up for today. It starts again tomorrow. "
+            "Upgrade to Pro, or add your own AI key in AI Settings, to continue now."
+        )
+
+
+def _record_free_pool(tokens_used: int) -> None:
+    from .. import ai_config
+    r = _get_redis()
+    if r is None:
+        return
+    try:
+        cost_in, cost_out = ai_config.cost_per_1m()
+        pipe = r.pipeline()
+        # About a quarter of the tokens are the (dearer) answer.
+        pipe.incrbyfloat(_free_pool_key(), tokens_used * (0.75 * cost_in + 0.25 * cost_out) / 1_000_000)
+        pipe.expire(_free_pool_key(), 2 * 86400)
+        pipe.execute()
+    except Exception as exc:
+        _log.warning("could not count Echo free AI use: %s", exc)
+
+
 # ─── Main resolvers ───────────────────────────────────────────────────────────
 
-def resolve_ai_provider_for_group(user_id: int, group_id=None, telegram_group_id=None) -> dict:
+def resolve_ai_provider_for_group(user_id: int, group_id=None, telegram_group_id=None, echo: bool = False) -> dict:
     """Single resolver for ALL group-scoped AI calls (KB, embeddings, hub reply, extraction).
 
     Priority:
@@ -175,14 +211,15 @@ def resolve_ai_provider_for_group(user_id: int, group_id=None, telegram_group_id
     if not user:
         return {"api_key": "", "provider": "openai", "model": "gpt-4o-mini", "source": "none"}
 
-    return get_workspace_ai_key(user)
+    return get_workspace_ai_key(user, echo=echo)
 
 
-def get_workspace_ai_key(user) -> dict:
+def get_workspace_ai_key(user, echo: bool = False) -> dict:
     """Return { provider, api_key, model } for the given user's workspace.
 
     Checks for a workspace-scoped UserApiKey first; falls back to the
     platform-wide OpenRouter key from environment config.
+    echo=True: the call is for Echo, which has a small daily allowance on the Free plan.
 
     Raises QuotaExceededError if the user has no personal key and the platform
     key daily quota is exhausted.
@@ -224,6 +261,10 @@ def get_workspace_ai_key(user) -> dict:
     from .. import ai_config
     tier = user.subscription_tier
     daily_limit = ai_config.daily_token_limit(tier)
+    if echo and daily_limit <= 0:
+        daily_limit = ai_config.echo_free_tokens()
+        if daily_limit > 0:
+            _check_free_pool()
 
     # Tiers with no platform AI allowance (free) get a clear upsell message
     # instead of a confusing "limit (0) reached" quota error.
@@ -267,6 +308,7 @@ def get_workspace_ai_key(user) -> dict:
             "model": ai_config.default_model(),
             "base_url": ai_config.default_base_url(),
             "source": "platform",
+            "user_id": user.id,
             "daily_limit": daily_limit,
         }
 
@@ -289,6 +331,9 @@ def record_token_usage(user, tokens_used: int):
         db.session.rollback()
     # Platform cost tracker in Redis
     record_platform_cost(tokens_used)
+    from .. import ai_config
+    if ai_config.daily_token_limit(user.subscription_tier or "free") <= 0:
+        _record_free_pool(tokens_used)
 
 
 def _check_and_reset_quota(user):

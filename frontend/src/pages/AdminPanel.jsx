@@ -3496,6 +3496,8 @@ const AI_FIELD_LABELS = {
   ai_daily_spend_cap_usd: 'Daily platform spend cap (USD)',
   ai_max_tokens_per_request: 'Max tokens per request',
   ai_tokens_free: 'Daily token limit — Free',
+  ai_echo_free_tokens: 'Echo on Free: daily tokens per person',
+  ai_echo_free_pool_usd: 'Echo on Free: daily budget for all free users (USD)',
   ai_tokens_pro: 'Daily token limit — Pro',
   ai_tokens_enterprise: 'Daily token limit — Enterprise',
   ai_cost_in_per_1m: 'Cost / 1M input tokens (USD)',
@@ -3507,7 +3509,7 @@ const AI_FIELD_LABELS = {
 
 const AI_GROUPS = [
   { title: 'Provider & Models', keys: ['ai_provider', 'ai_default_model', 'ai_fallback_model', 'ai_default_base_url'] },
-  { title: 'Limits', keys: ['ai_daily_spend_cap_usd', 'ai_max_tokens_per_request', 'ai_tokens_free', 'ai_tokens_pro', 'ai_tokens_enterprise'] },
+  { title: 'Limits', keys: ['ai_daily_spend_cap_usd', 'ai_max_tokens_per_request', 'ai_tokens_free', 'ai_echo_free_tokens', 'ai_echo_free_pool_usd', 'ai_tokens_pro', 'ai_tokens_enterprise'] },
   { title: 'Cost model & Budget', keys: ['ai_cost_in_per_1m', 'ai_cost_out_per_1m', 'ai_purchased_balance_usd', 'ai_monthly_budget_usd', 'ai_alert_threshold_pct'] },
 ];
 

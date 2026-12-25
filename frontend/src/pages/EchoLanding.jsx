@@ -143,7 +143,7 @@ const FAQS = [
   },
   {
     q: 'Does Echo read my group chats?',
-    a: 'No. Echo works only in your private DMs with the bot. It never reads or touches your group conversations.',
+    a: 'Only groups you add it to, and only after you tap “Start Observing”. It then looks for meetings, tasks, reminders and decisions and shows them only to you. Raw messages are deleted within 72 hours. Remove Echo from the group and it stops. Free covers 2 groups with a daily AI allowance; Pro covers 10.',
   },
   {
     q: 'How do I talk to Echo?',
@@ -151,7 +151,7 @@ const FAQS = [
   },
   {
     q: 'What\'s free vs Pro?',
-    a: 'Reminders, tasks, notes, smart links, and the daily digest are free forever. AI knowledge & memory, workflows, and meeting links are part of Pro.',
+    a: 'Reminders, tasks, notes, smart links, the daily digest, and finding meetings and tasks in 2 groups are free forever, with a daily AI allowance. AI knowledge & memory, workflows, and meeting links are part of Pro.',
   },
   {
     q: 'Does one plan cover Telegram groups and Discord too?',

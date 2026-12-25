@@ -21,6 +21,14 @@ except ImportError:  # pragma: no cover
 _log = logging.getLogger(__name__)
 
 
+def _md(text) -> str:
+    """Escape text for Telegram's Markdown; one stray _ makes Telegram refuse the message."""
+    out = str(text or "")
+    for ch in "_*`[":
+        out = out.replace(ch, "\\" + ch)
+    return out
+
+
 def _fmt_local(dt, tz_name, fmt_str, fallback=""):
     """Format a naive-UTC datetime in the user's timezone for DM display."""
     if not dt:
@@ -34,9 +42,8 @@ def _fmt_local(dt, tz_name, fmt_str, fallback=""):
 
 
 def _user_tz(user_id) -> str:
-    from ..assistant.hub_models import HubMemoryGlobal
-    mg = HubMemoryGlobal.query.filter_by(user_id=user_id).first()
-    return (mg.timezone if mg and mg.timezone else "UTC") or "UTC"
+    from .hub_extraction import _user_timezone
+    return _user_timezone(user_id)
 
 
 def deliver_all_due_digests(flask_app=None) -> int:
@@ -60,8 +67,7 @@ def _deliver_all() -> int:
     from ..models import db
     from ..assistant.hub_settings_resolver import get_effective_settings
 
-    now = datetime.utcnow()
-    today = now.date()
+    from .hub_message_router import _local_now
     sent = 0
 
     bots = HubBotIdentity.query.filter_by(bot_type="official", is_active=True).all()
@@ -75,7 +81,9 @@ def _deliver_all() -> int:
             parts = str(digest_time_str).split(":")
             digest_hour, digest_min = int(parts[0]), int(parts[1])
 
-            # Only fire if current UTC time >= digest_time today
+            # Only fire once the owner's own clock has passed digest_time today
+            now = _local_now(bot.user_id)
+            day_start = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).replace(tzinfo=None)
             if now.hour < digest_hour or (now.hour == digest_hour and now.minute < digest_min):
                 continue
 
@@ -83,8 +91,7 @@ def _deliver_all() -> int:
             already_sent = HubDigest.query.filter(
                 HubDigest.bot_id == bot.id,
                 HubDigest.user_id == bot.user_id,
-                db.func.date(HubDigest.delivered_at) == today,
-                HubDigest.delivered_at.isnot(None),
+                HubDigest.delivered_at >= day_start,
             ).first()
             if already_sent:
                 continue
@@ -201,13 +208,17 @@ def _format_digest(tasks, reminders, decisions, meetings, fmt: str, tz_name: str
     today_str = now.strftime("%B %d")
     lines = [f"*📋 Daily Digest — {today_str}*\n"]
 
-    from .hub_crypto import _dec
+    from .hub_crypto import _dec as _plain
+
+    def _dec(value, cut=None):
+        return _md((_plain(value) or "")[:cut])
+
     if fmt == "compact":
         if tasks:
             lines.append(f"*Tasks ({len(tasks)})*")
             for t in tasks[:5]:
                 due = f" · due {t.due_date}" if t.due_date else ""
-                assignee = f" ({t.assignee_name})" if t.assignee_name else ""
+                assignee = f" ({_md(t.assignee_name)})" if t.assignee_name else ""
                 lines.append(f"• {_dec(t.title)}{assignee}{due}")
             if len(tasks) > 5:
                 lines.append(f"  _+{len(tasks)-5} more_")
@@ -223,15 +234,15 @@ def _format_digest(tasks, reminders, decisions, meetings, fmt: str, tz_name: str
         if decisions:
             lines.append(f"*Decisions ({len(decisions)})*")
             for d in decisions[:5]:
-                made = f" — {d.made_by}" if d.made_by else ""
-                lines.append(f"• {_dec(d.content)[:100]}{made}")
+                made = f" — {_md(d.made_by)}" if d.made_by else ""
+                lines.append(f"• {_dec(d.content, 100)}{made}")
             lines.append("")
 
         if reminders:
             lines.append(f"*Upcoming Reminders ({len(reminders)})*")
             for r in reminders[:5]:
                 when = _fmt_local(r.remind_at, tz_name, "%b %d %H:%M")
-                lines.append(f"• {_dec(r.content)[:80]} · {when}")
+                lines.append(f"• {_dec(r.content, 80)} · {when}")
     else:
         # detailed
         if tasks:
@@ -239,7 +250,7 @@ def _format_digest(tasks, reminders, decisions, meetings, fmt: str, tz_name: str
             for t in tasks:
                 priority_emoji = {"high": "🔴", "normal": "🟡", "low": "🟢"}.get(t.priority, "·")
                 due = f"\n  Due: {t.due_date}" if t.due_date else ""
-                assignee = f"\n  Assignee: {t.assignee_name}" if t.assignee_name else ""
+                assignee = f"\n  Assignee: {_md(t.assignee_name)}" if t.assignee_name else ""
                 lines.append(f"{priority_emoji} {_dec(t.title)}{assignee}{due}")
             lines.append("")
 
@@ -247,14 +258,14 @@ def _format_digest(tasks, reminders, decisions, meetings, fmt: str, tz_name: str
             lines.append(f"*📅 Upcoming Meetings — {len(meetings)}*")
             for m in meetings:
                 when = _fmt_local(m.scheduled_at, tz_name, "%A %b %d at %H:%M", "TBD")
-                participants = f"\n  With: {', '.join(m.participants[:5])}" if m.participants else ""
+                participants = f"\n  With: {_md(', '.join(m.participants[:5]))}" if m.participants else ""
                 lines.append(f"• *{_dec(m.title) or 'Meeting'}* — {when}{participants}")
             lines.append("")
 
         if decisions:
             lines.append(f"*✅ Decisions — {len(decisions)}*")
             for d in decisions:
-                made = f"\n  By: {d.made_by}" if d.made_by else ""
+                made = f"\n  By: {_md(d.made_by)}" if d.made_by else ""
                 lines.append(f"• {_dec(d.content)}{made}")
             lines.append("")
 
@@ -292,7 +303,7 @@ def _deliver_due_reminders() -> int:
 
     due = HubReminder.query.filter(
         HubReminder.remind_at <= window_end,
-        HubReminder.remind_at > now - timedelta(minutes=10),
+        HubReminder.remind_at > now - timedelta(minutes=20),  # about 5 tries at one every 5 minutes
         HubReminder.delivered_at.is_(None),
         HubReminder.dismissed_at.is_(None),
     ).all()
@@ -314,8 +325,10 @@ def _deliver_due_reminders() -> int:
 
             from .hub_crypto import _dec
             from ..telegram_safe import safe_send_message
-            text = f"🔔 *Reminder*\n{_dec(reminder.content)}"
-            safe_send_message(bot_token, tg_id, text, parse_mode="Markdown")
+            text = f"🔔 *Reminder*\n{_md(_dec(reminder.content))}"
+            if not safe_send_message(bot_token, tg_id, text, parse_mode="Markdown"):
+                _log.warning("hub_digest: reminder %s not delivered", reminder.id)
+                continue  # tried again on the next pass while it is still due
             reminder.delivered_at = datetime.utcnow()
             sent += 1
         except Exception as exc:
