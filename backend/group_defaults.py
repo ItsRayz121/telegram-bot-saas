@@ -451,6 +451,8 @@ _DEFAULTS: dict = {
         "enabled": True,
         "notify_admins": "all",
         "selected_admin_ids": [],
+        "reward_xp": 20,    # to the reporter when an admin marks the report good
+        "penalty_xp": 50,   # from the reported member, same moment
     },
 
     # ── Knowledge base ────────────────────────────────────────────────────────

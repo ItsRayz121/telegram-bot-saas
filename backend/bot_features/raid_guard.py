@@ -25,6 +25,7 @@ Telegizer bot and custom bots import it so they raid-protect identically
 
 import hashlib
 import logging
+import os
 from collections import deque
 from datetime import datetime, timedelta
 
@@ -56,9 +57,16 @@ _DEFAULTS = {
 # Per-process sliding windows + active-lockdown registry, keyed by chat_id (str).
 # Per-process only (each runtime imports its own copy). Losing this on restart is
 # safe: in-flight windows reset and any active lockdown simply lifts.
-_violations: dict = {}   # chat_id -> deque[(user_id, ts)]
-_dupes: dict = {}        # chat_id -> deque[(user_id, text_hash, ts)]
+_violations: dict = {}   # chat_id -> deque[(user_id, details, ts)]
+_dupes: dict = {}        # chat_id -> deque[(user_id, text_hash, name, ts)]
 _active: dict = {}       # chat_id -> lockdown-expiry datetime
+_started: dict = {}      # chat_id -> when that lockdown began
+_why: dict = {}          # chat_id -> what set off the last alarm (shown to the admins)
+
+# What the admins taught the bot (raid_review.py): settings[LEARN_KEY] =
+# {"extra": accounts needed on top of the setting, "lifted_at": last "false alarm"}.
+LEARN_KEY = "raid_learning"
+LEARN_MAX = 5
 
 
 def get_config(settings: dict) -> dict:
@@ -69,6 +77,61 @@ def get_config(settings: dict) -> dict:
     except Exception:
         pass
     return merged
+
+
+def learned_extra(settings: dict) -> int:
+    """Accounts to add to both triggers after false alarms, 0..LEARN_MAX."""
+    if os.environ.get("RAID_LEARNING", "1").strip().lower() in ("0", "off", "false", "no"):
+        return 0
+    try:
+        return max(0, min(LEARN_MAX, int(((settings or {}).get(LEARN_KEY) or {}).get("extra") or 0)))
+    except (TypeError, ValueError, AttributeError):
+        return 0
+
+
+def _lift_if_told(cid: str, settings: dict) -> None:
+    """End a running lockdown an admin called a false alarm. The dashboard runs in another
+    process, so it leaves a timestamp in the settings."""
+    start = _started.get(cid)
+    if cid not in _active or not start:
+        return
+    try:
+        raw = ((settings or {}).get(LEARN_KEY) or {}).get("lifted_at")
+        if raw and datetime.fromisoformat(str(raw)) >= start:
+            deactivate(cid)
+    except (TypeError, ValueError, AttributeError):
+        pass
+
+
+def name_of(message) -> str:
+    u = getattr(message, "from_user", None)
+    return "" if u is None else (f"@{u.username}" if u.username else (u.first_name or ""))[:64]
+
+
+def why(chat_id) -> dict:
+    """What set off the last alarm: kind, accounts, count, needed, window, sample, rules."""
+    return dict(_why.get(str(chat_id)) or {})
+
+
+def explain(info: dict) -> str:
+    """One plain sentence for the activity log."""
+    if not info:
+        return "Coordinated spam detected"
+    did = ("posted the same message" if info.get("kind") == "same_text" else "broke the spam rules")
+    return f"{info['count']} accounts {did} within {info['window']} seconds"
+
+
+def _alarm(cid: str, cfg: dict, kind: str, rows: list, needed: int) -> None:
+    people = {}
+    for row in rows:
+        people.setdefault(row["id"], {"id": str(row["id"]), "name": row.get("name") or ""})
+    _why[cid] = {
+        "kind": kind, "count": len(people), "needed": needed, "window": int(cfg.get("window_seconds", 60)),
+        "minutes": int(cfg.get("lockdown_minutes", 10)), "accounts": list(people.values())[:20],
+        "sample": next((r["text"][:200] for r in rows if r.get("text")), ""),
+        "rules": sorted({r["rule"] for r in rows if r.get("rule")})[:6],
+    }
+    activate(cid, cfg.get("lockdown_minutes", 10))
 
 
 # ── Lockdown state ────────────────────────────────────────────────────────────
@@ -124,10 +187,12 @@ def manual_active(settings: dict) -> bool:
 def is_locked_down(chat_id, settings: dict) -> bool:
     """True if the group is under EITHER an auto-detected raid lockdown (in-memory)
     OR an admin's persisted emergency lockdown. Use this at join time."""
+    _lift_if_told(str(chat_id), settings)
     return is_active(chat_id) or manual_active(settings)
 
 
 def activate(chat_id, minutes) -> None:
+    _started[str(chat_id)] = datetime.utcnow()
     _active[str(chat_id)] = datetime.utcnow() + timedelta(minutes=max(1, int(minutes)))
 
 
@@ -142,28 +207,30 @@ def _prune(dq: deque, cutoff: datetime) -> None:
         dq.popleft()
 
 
-def note_violation(chat_id, user_id, settings: dict) -> bool:
+def note_violation(chat_id, user_id, settings: dict, name="", rule="", text="") -> bool:
     """Record an automod violation. Returns True only on the call that newly
     activates raid mode (so the caller alerts exactly once)."""
     cfg = get_config(settings)
     if not cfg.get("enabled") or user_id is None:
         return False
     cid = str(chat_id)
+    _lift_if_told(cid, settings)
     if is_active(cid):
         return False  # already locked down — don't re-alert on every violation
     now = datetime.utcnow()
     dq = _violations.setdefault(cid, deque())
-    dq.append((user_id, now))
+    dq.append((user_id, {"id": user_id, "name": name, "rule": rule, "text": text or ""}, now))
     _prune(dq, now - timedelta(seconds=cfg.get("window_seconds", 60)))
     distinct = {item[0] for item in dq}
-    if len(distinct) >= max(2, int(cfg.get("trigger_violators", 5))):
-        activate(cid, cfg.get("lockdown_minutes", 10))
+    needed = max(2, int(cfg.get("trigger_violators", 5))) + learned_extra(settings)
+    if len(distinct) >= needed:
+        _alarm(cid, cfg, "violations", [item[1] for item in dq], needed)
         dq.clear()
         return True
     return False
 
 
-def note_message(chat_id, user_id, text, settings: dict) -> bool:
+def note_message(chat_id, user_id, text, settings: dict, name="") -> bool:
     """Record a message for duplicate-flood detection (many distinct accounts
     posting the same text). Returns True only on the call that newly activates
     raid mode."""
@@ -174,16 +241,19 @@ def note_message(chat_id, user_id, text, settings: dict) -> bool:
     if len(t) < int(cfg.get("min_text_len", 8)):
         return False
     cid = str(chat_id)
+    _lift_if_told(cid, settings)
     if is_active(cid):
         return False
     now = datetime.utcnow()
     h = hashlib.sha1(t.lower().encode("utf-8", "ignore")).hexdigest()
     dq = _dupes.setdefault(cid, deque())
-    dq.append((user_id, h, now))
+    dq.append((user_id, h, name, now))
     _prune(dq, now - timedelta(seconds=cfg.get("window_seconds", 60)))
-    distinct_for_text = {u for (u, hh, _ts) in dq if hh == h}
-    if len(distinct_for_text) >= max(2, int(cfg.get("duplicate_threshold", 5))):
-        activate(cid, cfg.get("lockdown_minutes", 10))
+    distinct_for_text = {item[0] for item in dq if item[1] == h}
+    needed = max(2, int(cfg.get("duplicate_threshold", 5))) + learned_extra(settings)
+    if len(distinct_for_text) >= needed:
+        _alarm(cid, cfg, "same_text",
+               [{"id": i[0], "name": i[2], "text": t} for i in dq if i[1] == h], needed)
         dq.clear()
         return True
     return False
@@ -276,5 +346,5 @@ def activation_notice(seconds_left: int = 0, scope: str = "recent_joiners") -> s
     return (
         "🛡️ *Raid mode activated* — I detected coordinated spam from multiple "
         f"accounts. {who}{tail} until things settle. Admins can lift this anytime "
-        "by disabling Raid Mode."
+        "by disabling Raid Mode or marking it a false alarm in the dashboard."
     )

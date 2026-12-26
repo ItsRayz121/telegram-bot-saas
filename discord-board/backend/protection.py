@@ -165,7 +165,11 @@ EXTRA_DEFAULTS = {
         "confidence_threshold": 0.65,
         "max_image_size_mb": 5,
     },
-    "reports": {"enabled": True, "alert_channel_id": None},
+    "reports": {"enabled": True, "alert_channel_id": None,
+                # XP when an admin marks a report good (report_review.py); 0 = off.
+                "reward_xp": 20, "penalty_xp": 50},
+    # Written by raid_review.py only: what false alarms taught the raid guard.
+    "raid_learning": {"extra": 0, "lifted_at": None},
     # Phase 1 parity — mod-action log channel. When enabled + a channel is set,
     # every moderation action (automod removals + manual mod commands) is
     # mirrored there as an embed (mod_log.py).
@@ -269,7 +273,7 @@ def load_snapshot(db, guild_id: int) -> dict | None:
 
 
 def log_event(db, guild_id: int, category: str, action: str, *,
-              user_id=None, username=None, channel_id=None, detail=None) -> None:
+              user_id=None, username=None, channel_id=None, detail=None, meta=None) -> None:
     db.add(ProtectionEvent(
         guild_id=guild_id,
         category=category,
@@ -278,5 +282,6 @@ def log_event(db, guild_id: int, category: str, action: str, *,
         username=(username or "")[:120] or None,
         channel_id=channel_id,
         detail=(detail or "")[:255] or None,
+        meta=meta,
         created_at=datetime.utcnow(),
     ))

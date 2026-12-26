@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import requests as _http
 from flask import Blueprint, request, jsonify, Response
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from ..models import db, User, Bot, Group, Member, AuditLog, ScheduledMessage, Raid, AutoResponse, ReportedMessage, TelegramBotStarted, UserTelegramAccount, EscalationEvent
+from ..models import db, User, Bot, Group, Member, AuditLog, ScheduledMessage, Raid, AutoResponse, TelegramBotStarted, UserTelegramAccount, EscalationEvent
 from ..middleware.rate_limit import rate_limit
 from .. import engagement as eng
 from .. import settings_transfer as st
@@ -46,7 +46,8 @@ _ALLOWED_SETTING_KEYS = {
 # the whole settings object and sends it all back on Save, so these come along
 # as a stale copy. Drop them: a stale copy must never undo the dedicated save,
 # and on the official board it used to fail the whole save as an unknown key.
-_SERVER_MANAGED_KEYS = {"command_table", "suggestions", "birthdays", "streaks", "tickets", "starboard", "boosts", "leave", "games"}
+_SERVER_MANAGED_KEYS = {"command_table", "suggestions", "birthdays", "streaks", "tickets", "starboard", "boosts", "leave", "games",
+                        "raid_learning"}
 
 LEADERBOARD_EXPORT_MAX = 20000
 
@@ -676,6 +677,10 @@ def get_audit_logs(bot_id, group_id):
         query = AuditLog.query.filter_by(group_id=group.id)
         if action_type:
             query = query.filter_by(action_type=action_type)
+        # Several kinds at once (the protection log): filtered here, so the page holds only those.
+        kinds = [t for t in request.args.get("action_types", "").split(",") if t][:40]
+        if kinds:
+            query = query.filter(AuditLog.action_type.in_(kinds))
         # Same period filter the grouped Audit Log view uses ("all"/omitted = everything).
         _days_raw = (request.args.get("days") or "").lower().rstrip("d")
         if _days_raw.isdigit() and int(_days_raw) > 0:
@@ -1823,56 +1828,6 @@ def delete_auto_response(bot_id, group_id, ar_id):
         return jsonify({"message": "Deleted"})
     except Exception as e:
         logger.error(f"delete_auto_response error: {e}", exc_info=True)
-        try:
-            db.session.rollback()
-        except Exception:
-            pass
-        return jsonify({"error": str(e)}), 500
-
-
-# ── Reports ─────────────────────────────────────────────────────────────────
-
-@settings_bp.route("/bots/<int:bot_id>/groups/<int:group_id>/reports", methods=["GET"])
-@jwt_required()
-@rate_limit(requests_per_minute=60)
-def get_reports(bot_id, group_id):
-    try:
-        user = _get_current_user()
-        if not user:
-            return jsonify({"error": "User not found"}), 404
-        bot, group, err = _get_bot_and_group(user, bot_id, group_id)
-        if err:
-            return err
-        status_filter = request.args.get("status", "")
-        query = ReportedMessage.query.filter_by(group_id=group.id)
-        if status_filter:
-            query = query.filter_by(status=status_filter)
-        reports = query.order_by(ReportedMessage.created_at.desc()).all()
-        return jsonify({"reports": [r.to_dict() for r in reports]})
-    except Exception as e:
-        logger.error(f"get_reports error: {e}", exc_info=True)
-        return jsonify({"error": str(e)}), 500
-
-
-@settings_bp.route("/bots/<int:bot_id>/groups/<int:group_id>/reports/<int:report_id>/resolve", methods=["POST"])
-@jwt_required()
-@rate_limit(requests_per_minute=20)
-def resolve_report(bot_id, group_id, report_id):
-    try:
-        user = _get_current_user()
-        if not user:
-            return jsonify({"error": "User not found"}), 404
-        bot, group, err = _get_bot_and_group(user, bot_id, group_id)
-        if err:
-            return err
-        report = ReportedMessage.query.filter_by(id=report_id, group_id=group.id).first()
-        if not report:
-            return jsonify({"error": "Report not found"}), 404
-        report.status = "resolved"
-        db.session.commit()
-        return jsonify({"report": report.to_dict(), "message": "Report resolved"})
-    except Exception as e:
-        logger.error(f"resolve_report error: {e}", exc_info=True)
         try:
             db.session.rollback()
         except Exception:

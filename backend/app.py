@@ -376,6 +376,8 @@ def create_app():
     app.register_blueprint(team_bp)
     app.register_blueprint(blog_bp)
     app.register_blueprint(support_bp)
+    from .routes.reports import reports_bp
+    app.register_blueprint(reports_bp, url_prefix="/api")
 
     app.bot_manager = bot_manager
 
@@ -2529,6 +2531,12 @@ def _run_retention_sweep(app):
 
 def _run_bot_event_cleanup(retention_days=90):
     """Delete BotEvent rows older than retention_days to prevent unbounded table growth."""
+    try:
+        from .report_review import forget_old
+        forget_old()
+    except Exception as exc:
+        db.session.rollback()
+        logging.getLogger("scheduler").error("Report message cleanup failed: %s", exc)
     try:
         from .models import BotEvent
         cutoff = datetime.utcnow() - timedelta(days=retention_days)

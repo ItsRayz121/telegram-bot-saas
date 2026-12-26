@@ -44,3 +44,33 @@ def grant(ref, user_id, name, amount, reason):
         db.session.rollback()
         log.exception("XP for %s in %s not saved", user_id, ref.chat_id)
         return False
+
+
+def take(ref, user_id, amount, reason):
+    """Remove up to `amount` XP (never below 0). Returns the XP removed. Never raises."""
+    from .models import db, Member, OfficialMember, XpEvent
+    from .bot_features.levels import level_from_xp, role_for_level
+    from .database import DatabaseManager
+    official = ref.bot_key == "official"
+    try:
+        if official:
+            m = OfficialMember.query.filter_by(telegram_group_id=ref.chat_id, telegram_user_id=str(user_id)).first()
+        else:
+            m = Member.query.filter_by(group_id=ref.row.id, telegram_user_id=str(user_id)).first()
+        amount = min(int(amount or 0), (m.xp or 0) if m else 0)
+        if amount <= 0:
+            return 0
+        m.xp -= amount
+        for col in ("xp_1d", "xp_7d", "xp_30d"):
+            setattr(m, col, max(0, (getattr(m, col) or 0) - amount))
+        # The two bots count levels differently (see grant()).
+        m.level = level_from_xp(m.xp) if official else DatabaseManager._calculate_level(m.xp)
+        m.role = role_for_level(ref.section("levels").get("roles", []), m.level)
+        db.session.add(XpEvent(scope="official" if official else "custom", member_id=m.id,
+                               amount=-amount, reason=reason[:60]))
+        db.session.commit()
+        return amount
+    except Exception:  # noqa: BLE001
+        db.session.rollback()
+        log.exception("XP of %s in %s not taken", user_id, ref.chat_id)
+        return 0

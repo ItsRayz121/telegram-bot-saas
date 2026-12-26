@@ -468,6 +468,7 @@ class ProtectionEvent(Base):
     username = Column(String(120), nullable=True)
     channel_id = Column(BigInteger, nullable=True)
     detail = Column(String(255), nullable=True)
+    meta = Column(JSON(none_as_null=True), nullable=True)   # raid alarms: {"raid": why, "verdict", "raised"}
     created_at = Column(DateTime, default=datetime.utcnow)
 
     guild = relationship("Guild", back_populates="protection_events")
@@ -481,6 +482,7 @@ class ProtectionEvent(Base):
             "username": self.username,
             "channel_id": str(self.channel_id) if self.channel_id else None,
             "detail": self.detail,
+            "metadata": self.meta,
             "created_at": self.created_at.isoformat() + "Z" if self.created_at else None,
         }
 
@@ -1030,6 +1032,10 @@ class ModReport(Base):
     message_excerpt = Column(String(500))
     reason = Column(String(300))
     status = Column(String(16), default="open", nullable=False)  # open|actioned|dismissed
+    # {"messages": [...], "link"} (report_review.py); emptied after 30 days.
+    details = Column(JSON(none_as_null=True), nullable=True)
+    reward_xp = Column(Integer, nullable=True)      # XP given to the reporter
+    penalty_xp = Column(Integer, nullable=True)     # XP taken from the reported member
     reviewed_by = Column(BigInteger, nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
@@ -1046,6 +1052,8 @@ class ModReport(Base):
             "message_excerpt": self.message_excerpt,
             "reason": self.reason,
             "status": self.status,
+            "reward_xp": self.reward_xp,
+            "penalty_xp": self.penalty_xp,
             "created_at": self.created_at.isoformat() + "Z" if self.created_at else None,
         }
 

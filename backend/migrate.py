@@ -1408,6 +1408,13 @@ def init_hub_db():
         db.create_all()
         print("Assistant Hub tables created (new tables only).")
 
+        # Report review (report_review.py)
+        for table in ("reported_messages", "official_reported_messages"):
+            for col, ddl in (("details", "JSON"), ("outcome", "VARCHAR(10)"), ("reward_xp", "INTEGER"),
+                             ("penalty_xp", "INTEGER"), ("reviewed_by", "INTEGER"), ("reviewed_at", "TIMESTAMP"),
+                             ("reported_message_id", "BIGINT")):
+                _run_alter(db.engine, f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {ddl}", f"{table}.{col}")
+
         # Column additions (P2-7 meeting URL capture)
         _run_alter(
             db.engine,

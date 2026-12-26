@@ -1402,6 +1402,13 @@ class ReportedMessage(db.Model):
     reason = db.Column(db.String(500), nullable=True)
     status = db.Column(db.String(20), default="open")  # open|resolved
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    # What the review needs (report_review.py). details = {"messages": [...], "link"}; emptied after 30 days.
+    details = db.Column(db.JSON(none_as_null=True), nullable=True)
+    outcome = db.Column(db.String(10), nullable=True)      # good | false | NULL (closed without a verdict)
+    reward_xp = db.Column(db.Integer, nullable=True)       # XP given to the reporter
+    penalty_xp = db.Column(db.Integer, nullable=True)      # XP taken from the reported member
+    reviewed_by = db.Column(db.Integer, nullable=True)     # users.id
+    reviewed_at = db.Column(db.DateTime, nullable=True)
 
     def to_dict(self):
         return {
@@ -1414,6 +1421,10 @@ class ReportedMessage(db.Model):
             "reported_username": self.reported_username,
             "reason": self.reason,
             "status": self.status,
+            "outcome": self.outcome,
+            "reward_xp": self.reward_xp,
+            "penalty_xp": self.penalty_xp,
+            "reviewed_at": self.reviewed_at.isoformat() if self.reviewed_at else None,
             "created_at": self.created_at.isoformat(),
         }
 
@@ -2797,9 +2808,17 @@ class OfficialReportedMessage(db.Model):
     reporter_username = db.Column(db.String(100), nullable=True)
     reported_user_id = db.Column(db.String(255), nullable=True)
     reported_username = db.Column(db.String(100), nullable=True)
+    reported_message_id = db.Column(db.BigInteger, nullable=True)
     reason = db.Column(db.String(500), nullable=True)
     status = db.Column(db.String(20), default="open", nullable=False)  # open | resolved
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+    # What the review needs (report_review.py). details = {"messages": [...], "link"}; emptied after 30 days.
+    details = db.Column(db.JSON(none_as_null=True), nullable=True)
+    outcome = db.Column(db.String(10), nullable=True)      # good | false | NULL (closed without a verdict)
+    reward_xp = db.Column(db.Integer, nullable=True)       # XP given to the reporter
+    penalty_xp = db.Column(db.Integer, nullable=True)      # XP taken from the reported member
+    reviewed_by = db.Column(db.Integer, nullable=True)     # users.id
+    reviewed_at = db.Column(db.DateTime, nullable=True)
 
     def to_dict(self):
         return {
@@ -2807,10 +2826,15 @@ class OfficialReportedMessage(db.Model):
             "telegram_group_id": self.telegram_group_id,
             "reporter_user_id": self.reporter_user_id,
             "reporter_username": self.reporter_username,
+            "reported_message_id": self.reported_message_id,
             "reported_user_id": self.reported_user_id,
             "reported_username": self.reported_username,
             "reason": self.reason,
             "status": self.status,
+            "outcome": self.outcome,
+            "reward_xp": self.reward_xp,
+            "penalty_xp": self.penalty_xp,
+            "reviewed_at": self.reviewed_at.isoformat() if self.reviewed_at else None,
             "created_at": self.created_at.isoformat(),
         }
 

@@ -376,7 +376,9 @@ export const settings = {
   getProtectionLog: (botId, groupId, params) =>
     botId === 'official'
       ? api.get(`/api/telegram-groups/${groupId}/protection-log`, { params })
-      : api.get(`/api/bots/${botId}/groups/${groupId}/audit-logs`, { params }).then(r => ({
+      : api.get(`/api/bots/${botId}/groups/${groupId}/audit-logs`, {
+          params: { ...params, action_types: _PROTECTION_TYPES.join(',') },
+        }).then(r => ({
           data: {
             events: (r.data.logs || [])
               .filter(l => _PROTECTION_TYPES.includes(l.action_type))
@@ -385,6 +387,7 @@ export const settings = {
                 event_type: l.action_type,
                 message: l.reason || '',
                 metadata: {
+                  ...(l.extra_data || {}),
                   target_username: l.target_username || '',
                   target_user_id: l.target_user_id || '',
                   moderator_username: l.moderator_username || '',
@@ -565,10 +568,13 @@ export const settings = {
     botId === 'official'
       ? api.get(`/api/telegram-groups/${groupId}/reports`, { params })
       : api.get(`/api/bots/${botId}/groups/${groupId}/reports`, { params }),
-  resolveReport: (botId, groupId, reportId) =>
-    botId === 'official'
-      ? api.post(`/api/telegram-groups/${groupId}/reports/${reportId}/resolve`)
-      : api.post(`/api/bots/${botId}/groups/${groupId}/reports/${reportId}/resolve`),
+  getReport: (botId, groupId, reportId) => api.get(`${groupBase(botId, groupId)}/reports/${reportId}`),
+  // outcome: "good" (moves XP) | "false"
+  reviewReport: (botId, groupId, reportId, outcome) =>
+    api.post(`${groupBase(botId, groupId)}/reports/${reportId}/review`, { outcome }),
+  // verdict: "real" | "false" | null (undo)
+  reviewRaid: (botId, groupId, eventId, verdict) =>
+    api.post(`${groupBase(botId, groupId)}/raid-events/${eventId}/review`, { verdict }),
 
   getGroupAdmins: (botId, groupId) =>
     botId === 'official'
@@ -1146,9 +1152,6 @@ export const telegramGroups = {
   getLinkAnalytics: (groupId, linkId) => api.get(`/api/telegram-groups/${groupId}/invite-links/${linkId}/analytics`),
   // API key test
   testApiKey: (groupId, data) => api.post(`/api/telegram-groups/${groupId}/api-key/test`, data),
-  // Reports
-  listReports: (groupId, params) => api.get(`/api/telegram-groups/${groupId}/reports`, { params }),
-  resolveReport: (groupId, reportId) => api.post(`/api/telegram-groups/${groupId}/reports/${reportId}/resolve`),
 };
 
 export const customBots = {

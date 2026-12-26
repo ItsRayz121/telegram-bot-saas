@@ -638,7 +638,7 @@ class ModerationSystem:
             from . import raid_guard
             if edited:
                 pass
-            elif raid_guard.note_message(chat_id, user_id, text, group.settings):
+            elif raid_guard.note_message(chat_id, user_id, text, group.settings, name=raid_guard.name_of(message)):
                 await self._announce_raid(bot, chat_id, group)
             # scope='all' → mute every non-admin who posts during an active raid
             # (admins/trusted already returned above), making the group read-only.
@@ -1480,7 +1480,8 @@ class ModerationSystem:
         # signature. Feed the detector; on activation lock down + alert once.
         try:
             from . import raid_guard
-            if raid_guard.note_violation(chat_id, user_id, group.settings):
+            if raid_guard.note_violation(chat_id, user_id, group.settings, name=raid_guard.name_of(message),
+                                         rule=reason, text=message.text or message.caption or ""):
                 await self._announce_raid(bot, chat_id, group)
         except Exception as e:
             logger.debug(f"raid_guard violation note failed: {e}")
@@ -1526,7 +1527,8 @@ class ModerationSystem:
                     group_id=group.id, action_type="raid_mode_activated",
                     target_user_id="", target_username=None,
                     moderator_id="raid_guard", moderator_username="RaidGuard",
-                    reason="Coordinated spam detected — group messaging restricted",
+                    reason=raid_guard.explain(raid_guard.why(chat_id)),
+                    extra_data={"raid": raid_guard.why(chat_id)},
                 )
         except Exception:
             pass

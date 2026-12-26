@@ -1898,6 +1898,7 @@ class BotInstance:
         reason = " ".join(context.args) if context.args else "No reason provided"
 
         with self.app_context.app_context():
+            from . import report_review
             from .models import db, ReportedMessage
             report = ReportedMessage(
                 group_id=group.id,
@@ -1906,8 +1907,10 @@ class BotInstance:
                 reported_message_id=reported_msg.message_id,
                 reported_user_id=reported_user.id if reported_user else None,
                 reported_username=reported_user.username if reported_user else None,
-                reason=reason,
+                reason=reason[:500],
                 status="open",
+                details=report_review.snapshot(update.effective_chat, reported_user.id if reported_user else 0,
+                                               reported_msg),
             )
             db.session.add(report)
             db.session.commit()
@@ -2725,6 +2728,8 @@ class BotInstance:
             return  # private chat or limit reached — skip all processing
         from . import edit_log
         edit_log.remember(group.settings, update.message)
+        from . import report_review
+        report_review.remember(group.settings, update.message, default_on=False)
 
         with self.app_context.app_context():
             from .database import DatabaseManager

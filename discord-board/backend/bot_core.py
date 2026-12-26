@@ -81,6 +81,7 @@ import privacy
 import privacy_command
 import protection
 import raid_guard
+import report_review
 import rank_card
 import self_roles
 import settings as settings_mod
@@ -716,6 +717,7 @@ class CoreMixin:
                                    or perms.manage_messages))
 
         cfg = await asyncio.to_thread(self._load_moderation, message.guild.id)
+        report_review.remember(cfg, message)
         # First-message verification: challenge a non-staff member the first time
         # they speak (verify_on="first_message"). Deletes the message + gates them.
         vcfg = (cfg or {}).get("verification") or {}
@@ -773,7 +775,7 @@ class CoreMixin:
         if decision:
             await self._apply_decision(message, decision, cfg)
         else:
-            if raid_guard.note_message(message.guild.id, message.author.id, text, cfg):
+            if raid_guard.note_message(message.guild.id, message.author.id, text, cfg, name=str(message.author)):
                 await self._raid_activated(message.guild, cfg)
             else:
                 if await self._command_permissions_check(message, cfg):
@@ -843,7 +845,8 @@ class CoreMixin:
              "user_id": str(message.author.id), "username": str(message.author),
              "detail": decision["detail"]},
         )
-        if raid_guard.note_violation(message.guild.id, message.author.id, cfg):
+        if raid_guard.note_violation(message.guild.id, message.author.id, cfg, name=str(message.author),
+                                     rule=decision["category"], text=message.content):
             await self._raid_activated(message.guild, cfg)
 
     # --- edited messages: the same content rules, nothing else -------------------
@@ -1736,7 +1739,8 @@ class CoreMixin:
         secs = raid_guard.seconds_remaining(guild.id)
         log.warning("Raid mode activated for guild %s (%ds)", guild.id, secs)
         await asyncio.to_thread(
-            self._log, guild.id, "raid", "restricted", None, None, None, "Raid mode activated"
+            self._log, guild.id, "raid", "restricted", None, None, None,
+            raid_guard.explain(raid_guard.why(guild.id)), {"raid": raid_guard.why(guild.id)},
         )
         await asyncio.to_thread(
             automation_runtime.dispatch_event, guild.id, "raid_activated",
@@ -1932,7 +1936,7 @@ class CoreMixin:
                     return
 
             # raid lockdown (auto or manual) — restrict newcomers
-            if raid_guard.is_locked_down(member.guild.id, mod.get("manual_lockdown_until")):
+            if raid_guard.is_locked_down(member.guild.id, mod.get("manual_lockdown_until"), mod):
                 taken = await self._lockdown_joiner(member, mod)
                 await asyncio.to_thread(
                     self._log, member.guild.id, "lockdown_join", taken, member.id,
@@ -2566,6 +2570,7 @@ class CoreMixin:
         """
         try:
             import retention
+            await asyncio.to_thread(mod_commands._db_call, report_review.forget_old)
             await asyncio.to_thread(retention.run_retention_sweep)
         except Exception as exc:
             log.error("retention sweep failed: %s", exc)
@@ -3586,12 +3591,12 @@ class CoreMixin:
             SessionLocal.remove()
 
     @staticmethod
-    def _log(guild_id, category, action, user_id=None, username=None, channel_id=None, detail=None):
+    def _log(guild_id, category, action, user_id=None, username=None, channel_id=None, detail=None, meta=None):
         db = SessionLocal()
         try:
             protection.log_event(
                 db, guild_id, category, action,
-                user_id=user_id, username=username, channel_id=channel_id, detail=detail,
+                user_id=user_id, username=username, channel_id=channel_id, detail=detail, meta=meta,
             )
             db.commit()
         except Exception:  # noqa: BLE001

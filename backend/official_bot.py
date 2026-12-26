@@ -2754,6 +2754,8 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 db.session.commit()
                 from . import edit_log
                 edit_log.remember(tg.settings, message)
+                from . import report_review
+                report_review.remember(tg.settings, message)
     except Exception:
         pass
 
@@ -3187,7 +3189,7 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             from .bot_features import raid_guard
             uid = message.from_user.id if message.from_user else None
-            if raid_guard.note_message(group_id, uid, text, full_settings):
+            if raid_guard.note_message(group_id, uid, text, full_settings, name=raid_guard.name_of(message)):
                 await _announce_raid(context.bot, group_id, full_settings, flask_app)
             # scope='all' → restrict messaging for every non-admin during the raid.
             elif (raid_guard.lockdown_scope(full_settings) == "all"
@@ -4142,8 +4144,8 @@ async def _announce_raid(bot, group_id, settings, flask_app):
     except Exception as exc:
         _log.debug("[OfficialBot] raid announce failed: %s", exc)
     _log_event(flask_app, str(group_id), "raid_mode_activated",
-               "Coordinated spam detected — group messaging restricted",
-               {"moderator_username": "RaidGuard"})
+               raid_guard.explain(raid_guard.why(group_id)),
+               {"moderator_username": "RaidGuard", "raid": raid_guard.why(group_id)})
     # Dashboard alert for the group owner (in-app bell + web push). Best-effort.
     try:
         if flask_app:
@@ -4250,7 +4252,8 @@ async def _automod_execute(bot, message, group_id: str, flask_app, rule: str, ac
     # the detector; on activation it locks down new joins and alerts once.
     try:
         from .bot_features import raid_guard
-        if raid_guard.note_violation(group_id, user_id, _full_settings):
+        if raid_guard.note_violation(group_id, user_id, _full_settings, name=raid_guard.name_of(message),
+                                     rule=rule, text=message.text or message.caption or ""):
             await _announce_raid(bot, group_id, _full_settings, flask_app)
     except Exception as _re:
         _log.debug("raid_guard violation note failed: %s", _re)
@@ -6142,15 +6145,19 @@ async def cmd_report(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if flask_app:
         try:
             with flask_app.app_context():
+                from . import report_review
                 from .models import db, OfficialReportedMessage
+                _reported = update.message.reply_to_message
                 rpt = OfficialReportedMessage(
                     telegram_group_id=group_id,
                     reporter_user_id=str(reporter.id),
                     reporter_username=reporter.username,
                     reported_user_id=str(target_id) if target_id else None,
                     reported_username=target_name,
-                    reason=reason,
+                    reported_message_id=_reported.message_id if _reported else None,
+                    reason=reason[:500],
                     status="open",
+                    details=report_review.snapshot(update.effective_chat, target_id, _reported),
                 )
                 db.session.add(rpt)
                 db.session.commit()

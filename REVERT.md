@@ -58,6 +58,9 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `OFFICIAL_WEBHOOKS` | `off` | **Telegizer.** Webhook URLs of official-bot groups answer 503 and post nothing. Custom-bot webhooks are not affected. |
 | `ESCALATION_GROUP_REPLY_LEARN` | `0` | **Telegizer (official and custom bots).** An admin replying in the group to an escalated question no longer resolves it or teaches the bot; the message is handled like any other. Answering by DM or from the dashboard still works. |
 | `MENTION_LINKIFY_ENABLED` | `0` | **Guildizer.** `#channel`, `@Role` and `/command` names in welcome/leave messages, scheduled posts and campaign cards are posted as plain text again instead of clickable mentions. |
+| `REPORT_MESSAGES` | `0` | The bots stop keeping members' last messages for reports; a report shows only who, by whom and why. Set on the Telegizer and Guildizer services. |
+| `REPORT_XP` | `0` | Marking a report good no longer moves any XP. |
+| `RAID_LEARNING` | `0` | What "False alarm" taught a group is ignored; the raid limits are the ones on the page again. |
 | `GUILDIZER_BOT_OWNER_PLAN_ENABLED` | `0` | **Guildizer (set on both Discord services).** A custom bot owner's paid plan stops covering the servers that bot runs; only the server owner's plan counts. |
 | `DM_WELCOME_ENABLED` | `0` | **Guildizer.** The bot stops sending its welcome card (app / add-to-server / support buttons) in DMs; DM replies work as before. |
 | `TICKET_AUTO_CLOSE_ENABLED` | `0` | **Guildizer.** Tickets stop closing on their own after the quiet period an admin set; members and staff can still close them with the button. |
@@ -6022,6 +6025,32 @@ git push origin main
 
 ### Safety properties (verified, not assumed)
 - `discord-board/backend/tests/test_plan_sync.py`: covered through the custom bot, not covered on official-bot servers, off with the kill switch.
+
+## `<sha: see git log "feat(moderation): judge reports">` — reports with context and XP, raid alarms that explain themselves
+**Date:** 2026-12-26 · **Risk:** medium · **Touches:** the bot message path (Telegram and Discord), member XP
+
+### What changed
+- The bots keep each member's last 4 messages in memory (not in the database) in groups that allow /report. When someone is reported, those messages are saved with the report and deleted after 30 days.
+- An admin marks a report good or false. Good: the reporter gets XP (20) and the reported member loses XP (50); the amounts are per group. False: no XP changes.
+- Raid alarms save why they went off. "False alarm" ends the lockdown and makes that group need 1 more account next time (at most 5 more), with Undo.
+- New columns: `details, outcome, reward_xp, penalty_xp, reviewed_by, reviewed_at, reported_message_id` on the two Telegram report tables; `details, reward_xp, penalty_xp` on `mod_reports` and `meta` on `protection_events` (Discord). All nullable.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old report list and the fixed raid triggers come back. The new columns are ignored; leave them.
+- ⚠️ XP already given or taken stays (ledger reasons `report_reward`, `report_penalty`).
+- ⚠️ Saved message text is no longer cleaned up after a revert. Empty it once: `UPDATE reported_messages SET details = NULL; UPDATE official_reported_messages SET details = NULL;` and on Discord `UPDATE mod_reports SET details = NULL;`
+
+### Kill switches (Telegram and Discord services)
+- `REPORT_MESSAGES=0` saves no messages, `REPORT_XP=0` moves no XP, `RAID_LEARNING=0` ignores what false alarms taught.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_report_review.py` and `discord-board/backend/tests/test_report_review.py`: XP moves once even when pressed twice, strangers get 404, XP never drops below 0, text gone after 30 days, learning is capped, saving the settings page can't overwrite it.
 
 ## Template — copy this for the next change
 

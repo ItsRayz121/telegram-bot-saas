@@ -18,13 +18,15 @@ import discord_api
 import member_presence
 import moderation_runtime
 import protection
+import raid_review
+import report_review
 import role_policy
 import settings as settings_mod
 import access
 import ai
 from auth import login_required
 from config import Config
-from models import Guild, KnowledgeDocument, MemberWarning, ModerationSettings, ProtectionEvent, UserGuild
+from models import Guild, KnowledgeDocument, MemberWarning, ModerationSettings, ModReport, ProtectionEvent, UserGuild
 
 _AI_CATEGORIES = ("smart_mod", "smart_promo", "image_ai", "image_nsfw", "ask", "ai", "escalation")
 
@@ -361,6 +363,9 @@ def update_moderation(guild_id: int):
         if "alert_channel_id" in body["reports"]:
             ch = body["reports"]["alert_channel_id"]
             rp["alert_channel_id"] = str(ch) if ch and str(ch).isdigit() else None
+        for key, default in (("reward_xp", 20), ("penalty_xp", 50)):
+            if key in body["reports"]:
+                rp[key] = _as_int(body["reports"][key], default, 0, report_review.XP_MAX)
         extra["reports"] = rp
     if isinstance(body.get("mod_log"), dict):
         ml_in = body["mod_log"]
@@ -1168,27 +1173,66 @@ def moderation_action(guild_id: int):
 @protection_bp.get("/api/guilds/<int:guild_id>/reports")
 @login_required
 def list_reports(guild_id: int):
+    """Newest first, without the saved messages (those come with one report)."""
     ok, err = _manage_or_403(guild_id)
     if not ok:
         return err
+    base = g.db.query(ModReport).filter(ModReport.guild_id == guild_id)
     status = request.args.get("status", "open")
-    if status == "all":
-        status = None
+    q = base if status == "all" else base.filter(ModReport.status == status)
     limit = _as_int(request.args.get("limit", 50), 50, 1, 200)
-    rows = moderation_runtime.list_reports(g.db, guild_id, status, limit)
-    return jsonify(reports=[r.to_dict() for r in rows])
+    offset = _as_int(request.args.get("offset", 0), 0, 0, 1000000)
+    rows = q.order_by(ModReport.created_at.desc(), ModReport.id.desc()).offset(offset).limit(limit).all()
+    return jsonify(reports=[r.to_dict() for r in rows], total=q.count(),
+                   open=base.filter(ModReport.status == "open").count())
+
+
+@protection_bp.get("/api/guilds/<int:guild_id>/reports/<int:report_id>")
+@login_required
+def get_report(guild_id: int, report_id: int):
+    ok, err = _manage_or_403(guild_id)
+    if not ok:
+        return err
+    base = g.db.query(ModReport).filter(ModReport.guild_id == guild_id)
+    row = base.filter(ModReport.id == report_id).first()
+    if row is None:
+        return jsonify(error="not_found"), 404
+    times = base.filter(ModReport.target_id == row.target_id).count() if row.target_id else 0
+    ms = g.db.get(ModerationSettings, guild_id)
+    reward, penalty = report_review.amounts(protection._merged_extra(ms) if ms else protection.EXTRA_DEFAULTS)
+    return jsonify(report={**row.to_dict(), "details": row.details, "times_reported": times},
+                   reward_xp=reward, penalty_xp=penalty, xp_on=report_review.xp_on(g.db, guild_id))
 
 
 @protection_bp.post("/api/guilds/<int:guild_id>/reports/<int:report_id>/review")
 @login_required
 def review_report(guild_id: int, report_id: int):
+    """status: actioned (good report, XP moves) | dismissed (false report)."""
     ok, err = _manage_or_403(guild_id)
     if not ok:
         return err
-    body = request.get_json(silent=True) or {}
-    status = body.get("status")
-    row = moderation_runtime.review_report(g.db, guild_id, report_id, status, g.user_id)
+    status = (request.get_json(silent=True) or {}).get("status")
+    if status not in ("actioned", "dismissed"):
+        return jsonify(error="invalid_status"), 400
+    row = report_review.decide(g.db, guild_id, report_id, status, g.user_id)
     if row is None:
-        return jsonify(error="invalid_status_or_not_found"), 400
+        return jsonify(error="already_reviewed"), 409
     g.db.commit()
     return jsonify(report=row.to_dict())
+
+
+@protection_bp.post("/api/guilds/<int:guild_id>/raid-events/<int:event_id>/review")
+@login_required
+def review_raid(guild_id: int, event_id: int):
+    """verdict: "real" | "false" | null (undo)."""
+    ok, err = _manage_or_403(guild_id)
+    if not ok:
+        return err
+    verdict = (request.get_json(silent=True) or {}).get("verdict")
+    if verdict not in ("real", "false", None):
+        return jsonify(error="invalid_verdict"), 400
+    out = raid_review.review(g.db, guild_id, event_id, verdict)
+    if out is None:
+        return jsonify(error="not_found"), 404
+    g.db.commit()
+    return jsonify(out)

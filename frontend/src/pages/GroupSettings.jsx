@@ -48,6 +48,10 @@ import CampaignsEntry from '../components/CampaignsEntry';
 import ForumTopicSelector from '../components/ForumTopicSelector';
 import TimezoneSelect from '../components/TimezoneSelect';
 import TrustedBotsEditor from '../components/TrustedBotsEditor';
+import Reports from '../components/reports/Reports';
+import ReportXpFields from '../components/reports/ReportXpFields';
+import { fromTelegram } from '../components/reports/reportState';
+import RaidReview, { RaidLearned } from '../components/RaidReview';
 import FeatureAlerts from '../components/FeatureAlerts';
 import EmptyState from '../components/EmptyState';
 import {
@@ -406,8 +410,7 @@ function GroupSettingsInner() {
   const [arForm, setArForm] = useState({ trigger_text: '', response_text: '', match_type: 'contains', is_case_sensitive: false });
   const [arSaving, setArSaving] = useState(false);
 
-  const [reports, setReports] = useState([]);
-  const [reportsLoading, setReportsLoading] = useState(false);
+  const [raidEvent, setRaidEvent] = useState(null);
 
   // Warnings — official groups only
   const [warnings, setWarnings] = useState([]);
@@ -643,19 +646,6 @@ function GroupSettingsInner() {
   }, [botId, groupId]);
 
   // silent: background refresh (polling) — no spinner, no error toast.
-  const fetchReports = useCallback(async (opts = {}) => {
-    const silent = opts.silent === true;
-    if (!silent) setReportsLoading(true);
-    try {
-      const res = await settings.getReports(botId, groupId);
-      setReports(res.data.reports || []);
-    } catch {
-      if (!silent) toast.error('Failed to load reports');
-    } finally {
-      if (!silent) setReportsLoading(false);
-    }
-  }, [botId, groupId]);
-
   const fetchWarnings = useCallback(async (opts = {}) => {
     const page = opts.page || 1;
     const search = opts.search !== undefined ? opts.search : warningsSearch;
@@ -816,16 +806,6 @@ function GroupSettingsInner() {
   useEffect(() => { if (cat === 'analytics' && subTab === leaderboardSubTabIdx) fetchLeaderboard(); }, [cat, subTab, leaderboardSubTabIdx, fetchLeaderboard]);
   useEffect(() => { if (cat === 'analytics' && subTab === auditLogSubTabIdx && auditMode === 'events') fetchAuditLogs(auditPage); }, [cat, subTab, auditLogSubTabIdx, auditPage, fetchAuditLogs, auditMode]);
   useEffect(() => { if (cat === 'automation' && subTab === autoReplySubTabIdx) fetchAutoResponses(); }, [cat, subTab, autoReplySubTabIdx, fetchAutoResponses]);
-  useEffect(() => { if (cat === 'moderation' && subTab === 2) fetchReports(); }, [cat, subTab, fetchReports]);
-  // Live reports: while Moderation › Reports is open, poll every 20s (only when the
-  // tab is visible) and refresh as soon as the admin comes back to the page.
-  useEffect(() => {
-    if (!(cat === 'moderation' && subTab === 2)) return undefined;
-    const tick = () => { if (document.visibilityState === 'visible') fetchReports({ silent: true }); };
-    const timer = setInterval(tick, 20000);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
-  }, [cat, subTab, fetchReports]);
   useEffect(() => { if (cat === 'moderation' && subTab === 0) fetchProtectionLog(); }, [cat, subTab, fetchProtectionLog]);
   useEffect(() => { if (cat === 'moderation' && subTab === 0) fetchFeatureActivity(); }, [cat, subTab, fetchFeatureActivity]);
   useEffect(() => { if (cat === 'analytics' && subTab === warningsSubTabIdx && warningsMode === 'records') fetchWarnings(); }, [cat, subTab, warningsSubTabIdx, fetchWarnings, warningsMode]);
@@ -863,6 +843,15 @@ function GroupSettingsInner() {
 
   // Emergency lockdown — persists raid_guard.manual_lockdown_until and saves
   // immediately (it's a panic button, not a deferred setting). minutes=null lifts.
+  const reportsApi = useMemo(() => ({
+    list: (params) => settings.getReports(botId, groupId, params).then(({ data }) => ({ ...data, reports: data.reports.map(fromTelegram) })),
+    get: (id) => settings.getReport(botId, groupId, id).then(({ data }) => ({ ...data, report: fromTelegram(data.report) })),
+    review: (id, good) => settings.reviewReport(botId, groupId, id, good ? 'good' : 'false').then(({ data }) => {
+      const { details: _details, times_reported: _times, ...report } = fromTelegram(data.report);
+      return report;
+    }),
+  }), [botId, groupId]);
+
   const setEmergencyLockdown = async (minutes) => {
     const until = minutes ? new Date(Date.now() + minutes * 60000).toISOString() : null;
     const patched = {
@@ -964,16 +953,6 @@ function GroupSettingsInner() {
     }
   };
 
-  const handleResolveReport = async (reportId) => {
-    try {
-      await settings.resolveReport(botId, groupId, reportId);
-      toast.success('Report resolved');
-      fetchReports();
-    } catch {
-      toast.error('Failed to resolve report');
-    }
-  };
-
   const sharedBansApi = useMemo(() => sharedBans(botId, groupId), [botId, groupId]);
   const spamListApi = useMemo(() => spamList(botId, groupId), [botId, groupId]);
   const appealsApi = useMemo(() => banAppeals(botId, groupId), [botId, groupId]);
@@ -1038,7 +1017,6 @@ function GroupSettingsInner() {
   // #13 — format timestamps in the group's configured timezone (not the browser's),
   // so every screen on this page reads consistently.
   const groupTz = settingsData?.timezone || 'UTC';
-  const openReportCount = reports.filter((r) => r.status !== 'resolved').length;
   const ACTION_WORD = { delete: 'Deleted', warn: 'Warned', mute: 'Muted', ban: 'Banned', kick: 'Kicked' };
   const ruleAlerts = (keys) => featureActivity
     .filter((e) => keys.includes(e.rule) || keys.includes(e.feature))
@@ -1060,6 +1038,15 @@ function GroupSettingsInner() {
         ts: ev.created_at,
       };
     });
+  const reviewRaid = async (id, verdict) => {
+    const { data } = await settings.reviewRaid(botId, groupId, id, verdict);
+    setProtectionLog((l) => l.map((ev) => (ev.id === id ? { ...ev, metadata: { ...ev.metadata, ...data.metadata, verdict: data.verdict } } : ev)));
+    // The server keeps this part itself, so it is not an unsaved change on this page.
+    const learned = (d) => ({ ...d, raid_learning: { ...d.raid_learning, extra: data.extra } });
+    setSettingsData(learned);
+    setOrigSettings((o) => (o ? JSON.stringify(learned(JSON.parse(o))) : o));
+    return data;
+  };
   const seeAuditLog = () => setSearchParams({ tab: 'analytics', sub: 'Audit Log' });
   const seeProtection = () => {
     const el = document.getElementById('card-tg.moderation.protection_activity');
@@ -1553,6 +1540,7 @@ function GroupSettingsInner() {
                     </Box>
                   );
                 })()}
+              <RaidLearned extra={settingsData.raid_learning?.extra} />
               <FeatureAlerts items={protectionAlerts('raid_')} fmt={fmtTs} onSeeAll={seeProtection} />
             </CollapsibleCard>
 
@@ -1902,12 +1890,23 @@ function GroupSettingsInner() {
                       ? '@' + String(meta.target_username).replace(/^@/, '')
                       : (meta.target_user_id ? `id ${meta.target_user_id}` : '');
                     return (
-                      <Box key={ev.id} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1,
-                        py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
+                      <Box key={ev.id} {...(ev.event_type === 'raid_mode_activated' ? {
+                        component: 'button', type: 'button', 'aria-haspopup': 'dialog', onClick: () => setRaidEvent(ev),
+                      } : {})} sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', display: 'flex', alignItems: 'flex-start', gap: 1,
+                        py: 0.75, borderBottom: '1px solid', borderColor: 'divider',
+                        ...(ev.event_type === 'raid_mode_activated' && {
+                          cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' },
+                          '&:focus-visible': { outline: 2, outlineStyle: 'solid', outlineColor: 'primary.main' },
+                        }) }}>
                         <Typography component="span" sx={{ fontSize: 18, lineHeight: 1.4 }}>{info.icon}</Typography>
                         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                           <Typography variant="body2" fontWeight={600}>
                             {info.label}{who ? ` — ${who}` : ''}
+                            {ev.event_type === 'raid_mode_activated' && (
+                              <Box component="span" sx={{ color: meta.verdict ? 'text.secondary' : 'primary.main', fontWeight: 400 }}>
+                                {meta.verdict === 'false' ? ' · false alarm' : meta.verdict === 'real' ? ' · real raid' : ' · see why'}
+                              </Box>
+                            )}
                           </Typography>
                           {(ev.message || meta.reason) && (
                             <Typography variant="caption" color="text.secondary"
@@ -1927,6 +1926,9 @@ function GroupSettingsInner() {
             </CollapsibleCard>
           </>
         )}
+
+        <RaidReview key={raidEvent?.id} fmt={fmtTs} review={reviewRaid} onClose={() => setRaidEvent(null)}
+          event={raidEvent && { id: raidEvent.id, at: raidEvent.created_at, metadata: raidEvent.metadata }} />
 
         {/* MODERATION › Behavior */}
         {cat === 'moderation' && subTab === 1 && (
@@ -2021,81 +2023,7 @@ function GroupSettingsInner() {
         {/* MODERATION › Reports */}
         {cat === 'moderation' && subTab === 2 && (
           <>
-            <CollapsibleCard id="tg.moderation.reported_messages" title={openReportCount ? `Reported messages · ${openReportCount} open` : 'Reported messages'} defaultOpen>
-                <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
-                  <Button size="small" onClick={() => fetchReports()} disabled={reportsLoading}>Refresh</Button>
-                </Box>
-                {reportsLoading ? <CircularProgress size={24} /> : (
-                  reports.length === 0 ? (
-                    <Typography color="text.secondary">No reports yet.</Typography>
-                  ) : isMobile ? (
-                    <Stack spacing={1.5}>
-                      {reports.map((r) => (
-                        <Box key={r.id} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
-                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
-                            <Chip label={r.status} size="small" color={r.status === 'open' ? 'warning' : 'success'} />
-                            {r.status === 'open' && (
-                              <Tooltip title="Mark resolved">
-                                <IconButton size="small" color="success" onClick={() => handleResolveReport(r.id)}>
-                                  <CheckCircle fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-                            )}
-                          </Box>
-                          <Typography variant="body2" fontWeight={500}>
-                            @{r.reporter_username || r.reporter_user_id} → @{r.reported_username || r.reported_user_id}
-                          </Typography>
-                          {r.reason && <Typography variant="caption" color="text.secondary" display="block" mt={0.25}>{r.reason}</Typography>}
-                          <Typography variant="caption" color="text.disabled" display="block" mt={0.25}>
-                            {r.created_at ? new Date(r.created_at).toLocaleDateString() : ''}
-                          </Typography>
-                        </Box>
-                      ))}
-                    </Stack>
-                  ) : (
-                    <TableContainer sx={{ overflowX: 'auto' }}>
-                      <Table size="small" sx={{ minWidth: 500 }}>
-                        <TableHead>
-                          <TableRow>
-                            <TableCell>Reporter</TableCell>
-                            <TableCell>Reported user</TableCell>
-                            <TableCell>Reason</TableCell>
-                            <TableCell>Status</TableCell>
-                            <TableCell>Date</TableCell>
-                            <TableCell>Action</TableCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {reports.map((r) => (
-                            <TableRow key={r.id} hover>
-                              <TableCell>@{r.reporter_username || r.reporter_user_id}</TableCell>
-                              <TableCell>@{r.reported_username || r.reported_user_id}</TableCell>
-                              <TableCell>{r.reason || '-'}</TableCell>
-                              <TableCell>
-                                <Chip label={r.status} size="small"
-                                  color={r.status === 'open' ? 'warning' : 'success'} />
-                              </TableCell>
-                              <TableCell>
-                                <Typography variant="caption">{r.created_at ? new Date(r.created_at).toLocaleDateString() : '-'}</Typography>
-                              </TableCell>
-                              <TableCell>
-                                {r.status === 'open' && (
-                                  <Tooltip title="Mark resolved">
-                                    <IconButton size="small" color="success"
-                                      onClick={() => handleResolveReport(r.id)}>
-                                      <CheckCircle fontSize="small" />
-                                    </IconButton>
-                                  </Tooltip>
-                                )}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-                  )
-                )}
-            </CollapsibleCard>
+            <Reports api={reportsApi} Card={CollapsibleCard} cardId="tg.moderation.reported_messages" fmt={fmtTs} />
             <CollapsibleCard id="tg.moderation.ban_appeals" status={!!settingsData.appeals?.enabled} title="Ban appeals">
               <BanAppeals api={appealsApi} place="group" value={settingsData.appeals || {}} saved={appealsSaved} questionMax={300}
                 onChange={(patch) => Object.entries(patch).forEach(([k, v]) => updateSetting(`appeals.${k}`, v))}
@@ -2135,7 +2063,7 @@ function GroupSettingsInner() {
                     />
                   </Box>
                 )}
-
+                <ReportXpFields value={rep} onChange={(patch) => Object.entries(patch).forEach(([k, v]) => updateSetting(`reports.${k}`, v))} />
             </CollapsibleCard>
           </>
         )}

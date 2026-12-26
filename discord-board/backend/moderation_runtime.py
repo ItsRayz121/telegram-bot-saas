@@ -114,7 +114,8 @@ def clear_warnings(db, guild_id: int, user_id: int) -> int:
 def create_report(db, guild_id: int, *, reporter_id: int, reporter_name: str | None,
                   target_id: int | None, target_name: str | None,
                   channel_id: int | None = None, message_id: int | None = None,
-                  message_excerpt: str | None = None, reason: str | None = None) -> ModReport:
+                  message_excerpt: str | None = None, reason: str | None = None,
+                  details: dict | None = None) -> ModReport:
     report = ModReport(
         guild_id=guild_id,
         reporter_id=reporter_id, reporter_name=(reporter_name or "")[:120] or None,
@@ -122,27 +123,9 @@ def create_report(db, guild_id: int, *, reporter_id: int, reporter_name: str | N
         channel_id=channel_id, message_id=message_id,
         message_excerpt=(message_excerpt or "")[:500] or None,
         reason=(reason or "")[:300] or None,
+        details=details,
     )
     db.add(report)
-    return report
-
-
-def list_reports(db, guild_id: int, status: str | None = "open", limit: int = 50):
-    q = db.query(ModReport).filter(ModReport.guild_id == guild_id)
-    if status:
-        q = q.filter(ModReport.status == status)
-    return q.order_by(ModReport.created_at.desc()).limit(limit).all()
-
-
-def review_report(db, guild_id: int, report_id: int, status: str, reviewer_id: int) -> ModReport | None:
-    if status not in ("actioned", "dismissed"):
-        return None
-    report = db.get(ModReport, report_id)
-    if report is None or report.guild_id != guild_id:
-        return None
-    report.status = status
-    report.reviewed_by = reviewer_id
-    report.reviewed_at = datetime.utcnow()
     return report
 
 

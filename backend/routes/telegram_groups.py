@@ -23,7 +23,7 @@ import secrets as _secrets
 from datetime import datetime, timedelta
 from flask import Blueprint, request, jsonify, Response
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from ..models import db, User, TelegramGroup, TelegramGroupLinkCode, BotEvent, OfficialWarning, OfficialMember, Bot, CustomBot, OfficialScheduledMessage, OfficialPoll, KnowledgeDocument, KnowledgeSource, AutoResponse, InviteLink, InviteLinkJoin, UserApiKey, OfficialRaid, OfficialWebhookIntegration, OfficialReportedMessage
+from ..models import db, User, TelegramGroup, TelegramGroupLinkCode, BotEvent, OfficialWarning, OfficialMember, Bot, CustomBot, OfficialScheduledMessage, OfficialPoll, KnowledgeDocument, KnowledgeSource, AutoResponse, InviteLink, InviteLinkJoin, UserApiKey, OfficialRaid, OfficialWebhookIntegration
 from ..middleware.rate_limit import rate_limit
 from .. import engagement as eng
 from ..config import Config
@@ -2764,44 +2764,6 @@ def get_invite_link_analytics(group_id, link_id):
         ],
         "total_joins": len(joins),
     }), 200
-
-
-# ── Reports ────────────────────────────────────────────────────────────────────
-
-@tg_groups_bp.route("/<group_id>/reports", methods=["GET"])
-@jwt_required()
-@rate_limit(requests_per_minute=60)
-def list_official_reports(group_id):
-    user = _current_user()
-    tg = _owns_group(user.id, group_id)
-    if not tg:
-        return jsonify({"error": "Group not found"}), 404
-
-    status_filter = request.args.get("status")
-    query = OfficialReportedMessage.query.filter_by(telegram_group_id=group_id)
-    if status_filter in ("open", "resolved"):
-        query = query.filter_by(status=status_filter)
-
-    reports = query.order_by(OfficialReportedMessage.created_at.desc()).all()
-    return jsonify({"reports": [r.to_dict() for r in reports]}), 200
-
-
-@tg_groups_bp.route("/<group_id>/reports/<int:report_id>/resolve", methods=["POST"])
-@jwt_required()
-@rate_limit(requests_per_minute=30)
-def resolve_official_report(group_id, report_id):
-    user = _current_user()
-    tg = _owns_group(user.id, group_id)
-    if not tg:
-        return jsonify({"error": "Group not found"}), 404
-
-    report = OfficialReportedMessage.query.filter_by(id=report_id, telegram_group_id=group_id).first()
-    if not report:
-        return jsonify({"error": "Report not found"}), 404
-
-    report.status = "resolved"
-    db.session.commit()
-    return jsonify({"report": report.to_dict()}), 200
 
 
 # ── 1-B-02: Dashboard-side link code generation ────────────────────────────────

@@ -9,6 +9,10 @@ import {
 import { Add, DeleteOutline } from '@mui/icons-material';
 import { useSearchParams } from 'react-router-dom';
 import FeatureAlerts from '../../../components/FeatureAlerts';
+import Reports from '../../../components/reports/Reports';
+import ReportXpFields from '../../../components/reports/ReportXpFields';
+import { fromDiscord } from '../../../components/reports/reportState';
+import RaidReview, { RaidLearned } from '../../../components/RaidReview';
 import HelpTip from '../../../components/HelpTip';
 import RuleRow, { RuleHead } from '../../../components/RuleRow';
 import { FlowSteps } from '../../../components/FlowEmptyState';
@@ -256,14 +260,18 @@ function ProBadge() {
 // which cards render: automod | behavior | reports | verification | escalation.
 // All sections share the same GET/PUT /moderation config + save bar.
 // One line per protection event; tap it to read the details.
-function ActivityRow({ e }) {
+function ActivityRow({ e, onRaid }) {
   const [open, setOpen] = useState(false);
-  const canOpen = !!e.detail;
+  // A raid alarm opens its own view: why it went off, and was it right.
+  const raid = e.category === 'raid';
+  const canOpen = raid || !!e.detail;
+  const verdict = { real: 'real raid', false: 'false alarm' }[e.metadata?.verdict];
   return (
     <Box sx={{ borderBottom: '1px solid', borderColor: 'divider', minWidth: 0, '&:last-of-type': { borderBottom: 0 } }}>
       <Box
         component={canOpen ? 'button' : 'div'} type={canOpen ? 'button' : undefined}
-        onClick={canOpen ? () => setOpen((o) => !o) : undefined} aria-expanded={canOpen ? open : undefined}
+        onClick={raid ? () => onRaid(e) : canOpen ? () => setOpen((o) => !o) : undefined}
+        aria-expanded={canOpen && !raid ? open : undefined} aria-haspopup={raid ? 'dialog' : undefined}
         sx={{
           all: 'unset', boxSizing: 'border-box', width: '100%', display: 'flex', alignItems: 'center', gap: 0.75,
           py: 0.75, minWidth: 0, cursor: canOpen ? 'pointer' : 'default',
@@ -272,15 +280,15 @@ function ActivityRow({ e }) {
       >
         <Box sx={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, bgcolor: CAT_COLOR[e.category] ? `${CAT_COLOR[e.category]}.main` : 'text.disabled' }}
           title={CAT_LABEL[e.category] || e.category} />
-        <Typography variant="body2" noWrap sx={{ fontWeight: 600, flexShrink: 0, maxWidth: '45%' }}>{e.action}</Typography>
+        <Typography variant="body2" noWrap sx={{ fontWeight: 600, flexShrink: 0, maxWidth: raid ? '70%' : '45%' }}>{raid ? 'Raid mode activated' : e.action}</Typography>
         <Typography variant="body2" noWrap color="text.secondary" sx={{ flex: 1, minWidth: 0 }}>
-          {e.username ? `· ${e.username}` : ''}
+          {raid ? `· ${verdict || 'see why'}` : e.username ? `· ${e.username}` : ''}
         </Typography>
         <Typography variant="caption" color="text.disabled" title={new Date(e.created_at).toLocaleString()} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
           {relativeTime(e.created_at)}
         </Typography>
         {canOpen && (
-          <ExpandMoreRounded sx={{ fontSize: 18, color: 'text.disabled', flexShrink: 0, transition: 'transform .15s', transform: open ? 'rotate(180deg)' : 'none' }} />
+          <ExpandMoreRounded sx={{ fontSize: 18, color: 'text.disabled', flexShrink: 0, transition: 'transform .15s', transform: raid ? 'rotate(-90deg)' : open ? 'rotate(180deg)' : 'none' }} />
         )}
       </Box>
       {open && (
@@ -314,7 +322,7 @@ export default function ProtectionTab({
   const [wordsText, setWordsText] = useState('');
   const [events, setEvents] = useState([]);
   const [wlText, setWlText] = useState('');
-  const [reports, setReports] = useState([]);
+  const [raidEvent, setRaidEvent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -337,8 +345,6 @@ export default function ProtectionTab({
     .map((e) => ({ id: e.id, title: `${e.action}${e.username ? ` · ${e.username}` : ''}`, detail: e.detail, ts: e.created_at }));
   const fmtEventTs = (ts) => new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const seeActivity = () => document.getElementById('gz-protection-activity')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  const loadReports = () => guildizerApi.get(`/api/guilds/${guildId}/reports?status=open`)
-    .then(({ data }) => setReports(Array.isArray(data?.reports) ? data.reports : [])).catch(() => {});
 
   useEffect(() => {
     guildizerApi.get(`/api/guilds/${guildId}/moderation`)
@@ -353,18 +359,6 @@ export default function ProtectionTab({
       .catch(() => setError('Failed to load protection settings.'))
       .finally(() => setLoading(false));
     if (section === 'automod') loadEvents();
-    if (section === 'reports') loadReports();
-    /* eslint-disable-next-line */
-  }, [guildId, section]);
-
-  // Live reports: poll every 20s while the Reports section is open and visible,
-  // and refresh as soon as the admin returns to the tab.
-  useEffect(() => {
-    if (section !== 'reports') return undefined;
-    const tick = () => { if (document.visibilityState === 'visible') loadReports(); };
-    const timer = setInterval(tick, 20000);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
     /* eslint-disable-next-line */
   }, [guildId, section]);
 
@@ -372,6 +366,18 @@ export default function ProtectionTab({
   const setAm = (sect, patch) => setCfg((c) => ({
     ...c, automod: { ...c.automod, [sect]: { ...c.automod?.[sect], ...patch } },
   }));
+  const reportsApi = useMemo(() => {
+    const base = `/api/guilds/${guildId}/reports`;
+    return {
+      list: (params) => guildizerApi.get(base, { params }).then(({ data }) => ({ ...data, reports: data.reports.map(fromDiscord) })),
+      get: (id) => guildizerApi.get(`${base}/${id}`).then(({ data }) => ({ ...data, report: fromDiscord(data.report) })),
+      review: (id, good) => guildizerApi.post(`${base}/${id}/review`, { status: good ? 'actioned' : 'dismissed' }).then(({ data }) => {
+        const { details: _details, times_reported: _times, ...report } = fromDiscord(data.report);
+        return report;
+      }),
+    };
+  }, [guildId]);
+
   const setSection = (sect) => (patch) => setCfg((c) => ({ ...c, [sect]: { ...c[sect], ...patch } }));
   const setW = setSection('warnings');
   const setAc = setSection('auto_clean');
@@ -448,12 +454,15 @@ export default function ProtectionTab({
   const offerPrivate = (channelId) => !!botAccess?.private_log_channel
     && (!channelId || missingIn(botAccess, channelId).length > 0);
 
-  async function reviewReport(id, status) {
-    try {
-      await guildizerApi.post(`/api/guilds/${guildId}/reports/${id}/review`, { status });
-      loadReports();
-    } catch { setError('Could not update the report.'); }
-  }
+  const reviewRaid = async (id, verdict) => {
+    const { data } = await guildizerApi.post(`/api/guilds/${guildId}/raid-events/${id}/review`, { verdict });
+    setEvents((l) => l.map((e) => (e.id === id ? { ...e, metadata: { ...data.metadata, verdict: data.verdict } } : e)));
+    // The server keeps this part itself, so it is not an unsaved change on this page.
+    const learned = (c) => ({ ...c, raid_learning: { ...c.raid_learning, extra: data.extra } });
+    setCfg(learned);
+    setOrig((o) => { if (!o) return o; const [c, ...rest] = JSON.parse(o); return JSON.stringify([learned(c), ...rest]); });
+    return data;
+  };
 
   async function save() {
     setSaving(true); setError(null);
@@ -827,6 +836,7 @@ export default function ProtectionTab({
                   </Stack>
                 </Box>
               )}
+            <RaidLearned extra={cfg.raid_learning?.extra} />
             <FeatureAlerts items={alertsFor('gz.moderation.raid_mode')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 
@@ -1074,6 +1084,8 @@ export default function ProtectionTab({
 
           {/* Protection Activity feed — kept LAST on the AutoMod page (it's a
               read-only log, not a setting) so the configurable rules come first. */}
+          <RaidReview key={raidEvent?.id} fmt={fmtEventTs} review={reviewRaid} onClose={() => setRaidEvent(null)}
+            event={raidEvent && { id: raidEvent.id, at: raidEvent.created_at, metadata: raidEvent.metadata }} />
           <Box id="gz-protection-activity" sx={{ scrollMarginTop: 80 }} />
           <GuildizerCollapsibleCard
             id="gz.moderation.protection_activity"
@@ -1091,7 +1103,7 @@ export default function ProtectionTab({
                 </Typography>
               ) : (
                 <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                  {events.map((e) => <ActivityRow key={e.id} e={e} />)}
+                  {events.map((e) => <ActivityRow key={e.id} e={e} onRaid={setRaidEvent} />)}
                 </Box>
               )}
               {/* Moderation the bot did lately (warnings, timeouts, deletes), in the same
@@ -1249,8 +1261,12 @@ export default function ProtectionTab({
       {section === 'reports' && (
         <Grid container spacing={1.5}>
           <Grid item xs={12}>
+            <Reports api={reportsApi} Card={GuildizerCollapsibleCard} cardId="gz.moderation.open_reports" fmt={fmtEventTs} />
+          </Grid>
+
+          <Grid item xs={12}>
             <GuildizerCollapsibleCard id="gz.moderation.reports_settings" status={cfg.reports?.enabled !== false} title="Reports settings"
-              help="Members use /report (or Report Message) to flag a message or member. Reports show under Open reports and, if you pick one, in a channel.">
+              help="Members use /report (or Report Message) to flag a message or member. Reports show under Reported messages and, if you pick one, in a channel.">
               <FormControlLabel
                 control={<Switch checked={cfg.reports?.enabled !== false}
                   onChange={(e) => setRp({ enabled: e.target.checked })} />}
@@ -1259,6 +1275,7 @@ export default function ProtectionTab({
               {cfg.reports?.enabled !== false &&
                 channelSelect('Alert channel for new reports', cfg.reports?.alert_channel_id,
                   (v) => setRp({ alert_channel_id: v }), '— dashboard only —')}
+              <ReportXpFields value={cfg.reports} onChange={setRp} />
             </GuildizerCollapsibleCard>
           </Grid>
 
@@ -1270,27 +1287,6 @@ export default function ProtectionTab({
             </GuildizerCollapsibleCard>
           </Grid>
 
-          <Grid item xs={12}>
-            <GuildizerCollapsibleCard id="gz.moderation.open_reports" title={`Open reports (${reports.length})`}>
-              {reports.length === 0 && <Typography variant="body2" color="text.secondary">No open reports. 🎉</Typography>}
-              <List dense>
-                {reports.map((r) => (
-                  <ListItem key={r.id} disableGutters
-                    secondaryAction={(
-                      <Stack direction="row" spacing={1}>
-                        <Button size="small" onClick={() => reviewReport(r.id, 'actioned')}>Actioned</Button>
-                        <Button size="small" color="inherit" onClick={() => reviewReport(r.id, 'dismissed')}>Dismiss</Button>
-                      </Stack>
-                    )}>
-                    <ListItemText
-                      primary={`${r.target_name || r.target_id || 'unknown'} — ${r.reason || 'no reason'}`}
-                      secondary={`by ${r.reporter_name} · ${new Date(r.created_at).toLocaleString()}${r.message_excerpt ? ` · "${r.message_excerpt.slice(0, 80)}"` : ''}`}
-                      primaryTypographyProps={{ variant: 'body2', noWrap: true }} />
-                  </ListItem>
-                ))}
-              </List>
-            </GuildizerCollapsibleCard>
-          </Grid>
         </Grid>
       )}
 

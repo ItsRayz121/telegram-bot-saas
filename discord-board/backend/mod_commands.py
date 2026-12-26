@@ -27,6 +27,7 @@ import appeals
 import mod_log
 import moderation_runtime as modrt
 import protection
+import report_review
 from database import SessionLocal
 from models import ProtectionEvent
 
@@ -570,6 +571,7 @@ def attach_mod_commands(client) -> None:  # noqa: C901  (a flat list of commands
             _db_call, modrt.create_report, interaction.guild.id,
             reporter_id=interaction.user.id, reporter_name=str(interaction.user),
             target_id=member.id, target_name=str(member), reason=reason,
+            details=report_review.snapshot(interaction.guild.id, member.id),
         )
         await asyncio.to_thread(_log_event, interaction.guild.id, "report", "filed",
                                 member.id, str(member), reason)
@@ -591,6 +593,7 @@ def attach_mod_commands(client) -> None:  # noqa: C901  (a flat list of commands
             channel_id=message.channel.id, message_id=message.id,
             message_excerpt=(message.content or "")[:500],
             reason="Reported via right-click",
+            details=report_review.snapshot(interaction.guild.id, message.author.id, message),
         )
         await asyncio.to_thread(_log_event, interaction.guild.id, "report", "filed",
                                 message.author.id, str(message.author), "message report")

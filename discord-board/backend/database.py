@@ -32,6 +32,11 @@ def init_db() -> None:
 # creates missing tables, so these are healed with additive ALTERs (the same
 # self-heal pattern the settings layer uses for rows). Additive-only, idempotent.
 _HEAL_COLUMNS = [
+    # Report and raid review (report_review.py, raid_review.py)
+    ("mod_reports", "details", "JSON"),
+    ("mod_reports", "reward_xp", "INTEGER"),
+    ("mod_reports", "penalty_xp", "INTEGER"),
+    ("protection_events", "meta", "JSON"),
     ("guilds", "custom_bot_id", "INTEGER"),
     # Last-sync outcome (GS-xxx codes, see sync_errors.py)
     ("guilds", "sync_status", "VARCHAR(12)"),

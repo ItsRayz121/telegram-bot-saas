@@ -29,25 +29,25 @@ custom bots) and Guildizer (official and custom bots) wherever the same screen e
 - [x] Message previews and rank card preview show the real logo or bot picture
 
 ## Phase 3: campaigns (shared workspace)
-- [ ] Entry card: text behind "?", equal buttons
-- [ ] Header: back, title, Tools, New campaign on one line; plan chip with "?" and refresh
-- [ ] Overview: three stats in a row; attention, chart, active collapsible, text behind "?"
-- [ ] List: aligned filters, count box, compact table card with dates and numbers
-- [ ] Queue: aligned filters, small stat boxes
-- [ ] Detail: compact header, dates table, actions on one line; 4 stats; collapsible panels; rewards and details tables; description two lines with "more", markdown rendered
-- [ ] Submissions and results: no sideways scroll on phones; Pick winners on the count line
+- [x] Entry card: text behind "?", equal buttons
+- [x] Header: back, title, Tools, New campaign on one line; plan chip with "?" and refresh
+- [x] Overview: three stats in a row; attention, chart, active collapsible, text behind "?"
+- [x] List: aligned filters, count box, compact table card with dates and numbers
+- [x] Queue: aligned filters, small stat boxes
+- [x] Detail: compact header, dates table, actions on one line; 4 stats; collapsible panels; rewards and details tables; description two lines with "more", markdown rendered
+- [x] Submissions and results: no sideways scroll on phones; Pick winners on the count line
 
 ## Phase 4: roles and bots
-- [ ] Role details compact; View members opens a table in place and closes again
-- [ ] Filter pills aligned
-- [ ] My bots (Telegram): header on one line; cards compact
-- [ ] My bots (Discord): same layout as Telegram, card in two lines
-- [ ] Dashboard bot cards compact (both); Redeem code no longer alone on a row
+- [x] Role details compact; View members opens a table in place and closes again
+- [x] Filter pills aligned
+- [x] My bots (Telegram): header on one line; cards compact
+- [x] My bots (Discord): same layout as Telegram, card in two lines
+- [x] Dashboard bot cards compact (both); Redeem code no longer alone on a row
 
 ## Phase 5: reports and raids
-- [ ] Save the reported message and the person's last messages with the report (memory only until a report), 30 days
-- [ ] Latest 5, "See more" page, details with good / false verdict and XP, once per report
-- [ ] Raid events keep the reason and samples; details view; correct / false alarm with Undo
+- [x] Save the reported message and the person's last messages with the report (memory only until a report), 30 days
+- [x] Latest 6, "See more" page, details with good / false verdict and XP, once per report
+- [x] Raid events keep the reason and samples; details view; correct / false alarm with Undo
 
 ## Phase 6: pictures and clickable channels
 - [ ] Telegram member, bot and group pictures, cached, tokens never exposed

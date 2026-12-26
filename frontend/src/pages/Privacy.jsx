@@ -174,6 +174,12 @@ export default function Privacy() {
             balanced against member privacy. You must obtain appropriate consent from your group
             members before enabling AI message storage.
           </P>
+          <P>
+            In groups that allow /report, the bot keeps each active member&apos;s last few messages in
+            memory. They are saved only when someone reports that member, so an admin can judge the
+            report, and the saved text is deleted after 30 days. When raid mode switches on, the
+            activity log keeps a short sample of the message and the accounts involved.
+          </P>
         </Section>
 
         <Section title="5. Third-Party Services">
@@ -280,6 +286,7 @@ export default function Privacy() {
             'XP, level, message and voice-minute counts. Each XP grant is kept for 180 days, then folded into a monthly total',
             'Things you give it: notes, reminders, tasks, wallet addresses, your X (Twitter) handle, campaign submissions and screenshots, role applications',
             'Moderation records: warnings, bans and timeouts, reports, and moderation log entries. These can include a short excerpt of the message involved (up to 500 characters). Log entries are deleted after 180 days',
+            'If someone reports you: your last few messages in that server, up to 4, for 30 days. Until then they are only held in memory',
             'Invite tracking: who invited whom to a server',
             'If you sign in to the dashboard with Discord: your Discord ID, username, avatar and the list of servers you are in (the "identify" and "guilds" permissions). We never see your Discord password',
             'How many AI tokens each request used, for cost tracking. Not the text',
