@@ -9,7 +9,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   Box, Tabs, Tab, Typography, Chip, Button, CircularProgress,
   Card, CardContent, Alert, Divider, Dialog, DialogTitle,
-  DialogContent, DialogActions, TextField, Avatar,
+  DialogContent, DialogActions, TextField,
   MenuItem, Select, FormControl, InputLabel, Snackbar,
   Switch, List, ListItem, ListItemText, ListItemSecondaryAction,
 } from '@mui/material';
@@ -20,6 +20,7 @@ import AiSamplePreview from '../components/preview/AiSamplePreview';
 import { PALETTE } from '../theme';
 import { TabContent } from './HubWorkspace';
 import { getTabsForBot } from '../config/assistantHubRegistry';
+import { TgAvatar } from '../components/tgPhotos';
 
 // Custom bots show all non-officialOnly tabs — derived from the shared registry.
 const TABS = getTabsForBot(false).map(t => ({ label: t.label, value: t.key }));
@@ -86,9 +87,9 @@ export default function HubCustomBotWorkspace() {
           <Button size="small" startIcon={<ArrowBack sx={{ fontSize: 15 }} />} onClick={() => navigate('/ark')}
             sx={{ minWidth: 0, color: 'text.secondary', fontWeight: 400, px: 0.5 }}>Echo</Button>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1, minWidth: 0 }}>
-            <Avatar sx={{ width: 24, height: 24, bgcolor: PALETTE.blue + '33', flexShrink: 0 }}>
+            <TgAvatar photo={`hb:${bot.id}`} sx={{ width: 24, height: 24, bgcolor: PALETTE.blue + '33', flexShrink: 0 }}>
               <SmartToy sx={{ fontSize: 14, color: PALETTE.blue }} />
-            </Avatar>
+            </TgAvatar>
             <Typography variant="subtitle1" fontWeight={600} noWrap>
               {bot.display_name || bot.telegram_bot_username || `Bot #${bot.id}`}
             </Typography>
@@ -365,6 +366,9 @@ function CustomBotSettings({ bot, onDeleted }) {
                 divider={idx < kcGroups.length - 1}
                 sx={{ py: 1 }}
               >
+                <TgAvatar photo={`hg:${group.id}`} variant="rounded" sx={{ width: 32, height: 32, mr: 1.5, fontSize: 14 }}>
+                  {(group.group_name || 'G')[0].toUpperCase()}
+                </TgAvatar>
                 <ListItemText
                   primary={group.group_name || `Group ${group.telegram_group_id}`}
                   secondary={group.is_knowledge_channel ? 'Auto-capturing messages → knowledge cards' : 'Not capturing'}

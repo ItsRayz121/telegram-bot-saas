@@ -90,6 +90,7 @@ import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
 import SettingsTransfer from '../components/SettingsTransfer';
 import { TELEGRAM_PACKS } from '../data/blockedWordPacks';
+import { TelegramBotIdentity, TgAvatar, groupPhotoKey } from '../components/tgPhotos';
 
 const MEMBER_FILTER_LABEL = {
   active: 'active in this period', new: 'joined in this period', left: 'left in this period',
@@ -288,7 +289,7 @@ const CMD_HELP = "Each row is one command. The timer starts when the bot replies
 export default function GroupSettings() {
   return (
     <UiPrefsProvider>
-      <GroupSettingsInner />
+      <TelegramBotIdentity><GroupSettingsInner /></TelegramBotIdentity>
     </UiPrefsProvider>
   );
 }
@@ -1156,6 +1157,9 @@ function GroupSettingsInner() {
             </Button>
             <Box component="span" sx={{ color: 'text.disabled', fontSize: '0.75rem' }}>/</Box>
           </Box>
+          <TgAvatar photo={groupPhotoKey()} variant="rounded" sx={{ width: 32, height: 32, mr: 1, fontSize: 14, fontWeight: 600, bgcolor: 'action.selected', color: 'text.primary' }}>
+            {(groupDisplayName || '?')[0].toUpperCase()}
+          </TgAvatar>
           <Typography variant="h6" fontWeight={600} sx={{ flexGrow: 1 }} noWrap>
             {groupData?.group_name || groupData?.title || 'Group Settings'}
           </Typography>

@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Avatar, Box, Button, Chip, CircularProgress, IconButton, InputAdornment, Popover,
+  Box, Button, Chip, CircularProgress, IconButton, InputAdornment, Popover,
   Stack, Switch, TextField, Tooltip, Typography,
 } from '@mui/material';
 import { Refresh, Search } from '@mui/icons-material';
 import HelpTip from './HelpTip';
+import { TgAvatar } from './tgPhotos';
 
 /**
  * Searchable multi-select for group admins (chips + count + popover list).
@@ -148,9 +149,9 @@ export default function AdminMultiSelect({
                     }}
                   >
                     <Switch size="small" checked={selected} disabled={blocked} tabIndex={-1} onChange={() => {}} />
-                    <Avatar sx={{ width: 24, height: 24, fontSize: '0.75rem' }}>
+                    <TgAvatar photo={`u:${admin.user_id}`} sx={{ width: 24, height: 24, fontSize: '0.75rem' }}>
                       {(admin.first_name || '?')[0].toUpperCase()}
-                    </Avatar>
+                    </TgAvatar>
                     <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                       <Typography variant="body2" fontWeight={500} noWrap sx={{ lineHeight: 1.2 }}>
                         {admin.first_name}{admin.username ? ` (@${admin.username})` : ''}

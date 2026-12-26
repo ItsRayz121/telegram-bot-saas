@@ -1,17 +1,15 @@
-import React, { createContext, useContext } from 'react';
+import React from 'react';
 import { Avatar } from '@mui/material';
 import { TelegizerMark } from './TelegizerLogo';
 import { GuildizerMark } from './GuildizerLogo';
+import { useTgPhoto } from './tgPhotos';
 
-/**
- * Which bot the page is about: { name, avatar }. A page for a custom bot provides it so
- * every message preview below shows that bot's name and picture instead of ours.
- */
-export const BotIdentityContext = createContext(null);
-export const useBotIdentity = () => useContext(BotIdentityContext) || {};
+export { BotIdentityContext, useBotIdentity } from './botIdentity';
 
-/** A bot's picture: its own photo, else our logo for our own bots, else its first letter. */
-export default function BotAvatar({ name, src, size = 36, brand, sx }) {
+/** A bot's picture: its own photo (`src`, or a `photo` key of tgPhotos), else our logo for our own bots, else its first letter. */
+export default function BotAvatar({ name, src: given, photo, size = 36, brand, sx }) {
+  const fetched = useTgPhoto(given ? null : photo);
+  const src = given || fetched;
   const own = brand || (/guildizer/i.test(name || '') ? 'guildizer' : /telegizer|echo/i.test(name || '') ? 'telegizer' : null);
   const Mark = own === 'guildizer' ? GuildizerMark : TelegizerMark;
   return (

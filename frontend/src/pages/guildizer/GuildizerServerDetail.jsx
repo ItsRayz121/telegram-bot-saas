@@ -44,6 +44,7 @@ import SelfRolesSubtab from './tabs/SelfRolesSubtab';
 import {
   LeaderboardSubtab, AuditLogSubtab, WarningsSubtab, DigestSubtab, AIActivitySubtab,
 } from './tabs/AnalyticsSubtabs';
+import { DiscordBotIdentity } from '../../components/botIdentity';
 
 const IN_ACTIVITY = isDiscordActivity();
 
@@ -266,6 +267,7 @@ function GuildizerServerDetailInner() {
   };
 
   return (
+    <DiscordBotIdentity bot={state.guild?.bot}>
     <Box sx={{ maxWidth: 1000, mx: 'auto', px: { xs: 2, md: 3 }, py: 0 }}>
       {state.loading && <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 240 }}><CircularProgress /></Box>}
       {state.error && <Alert severity="warning" sx={{ mt: 3 }}>{state.error}</Alert>}
@@ -543,6 +545,7 @@ function GuildizerServerDetailInner() {
         </SaveBarContext.Provider>
       )}
     </Box>
+    </DiscordBotIdentity>
   );
 }
 

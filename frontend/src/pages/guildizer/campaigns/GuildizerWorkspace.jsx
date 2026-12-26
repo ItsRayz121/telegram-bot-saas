@@ -7,6 +7,7 @@ import {
 import { WorkspaceContext, useWorkspace } from '../../campaigns/common';
 import { WorkspaceBody } from '../../campaigns/Workspace';
 import { planLabel } from '../../../utils/planLabel';
+import { DiscordBotIdentity } from '../../../components/botIdentity';
 
 /**
  * Guildizer's campaign workspace. The pages (Overview / Campaigns / Review queue / campaign
@@ -118,7 +119,7 @@ export function GuildizerWorkspaceProvider({ children }) {
     role, isViewer: role === 'viewer', tz: browserTz(), ready: !info.loading && !info.error, loadError: info.error,
     channels: (g?.channels || []).filter((c) => TEXT_CHANNEL_TYPES.has(c.type)),
   };
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={value}><DiscordBotIdentity bot={g?.bot}>{children}</DiscordBotIdentity></WorkspaceContext.Provider>;
 }
 
 export default function GuildizerCampaignWorkspace({ view }) {

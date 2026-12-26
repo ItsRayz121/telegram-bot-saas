@@ -87,6 +87,7 @@ export default function LeaderboardPanel({
                 key: m.id,
                 name: m.first_name || (m.username ? `@${m.username}` : `ID ${m.telegram_user_id}`),
                 xp: xpOf(m),
+                photo: m.telegram_user_id ? `u:${m.telegram_user_id}` : null,
                 profile: profile(m),
                 removed: m.removed,
                 action: actions(m),

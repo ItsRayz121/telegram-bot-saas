@@ -78,6 +78,12 @@ describe('Telegram HTML (Echo replies)', () => {
 });
 
 describe('linkChannelNames', () => {
+  it('finds channels with emoji in their name, and never guesses between two', () => {
+    const ch = [{ name: '✅・verify-first' }, { name: '💬-chat' }, { name: '🎮-chat' }, { name: 'general' }];
+    expect(linkChannelNames('Go to #verify-first, or #✅・verify-first!', ch))
+      .toBe('Go to <#name:✅・verify-first>, or <#name:✅・verify-first>!');
+    expect(linkChannelNames('#chat #💬-chat #general👋 #1 pick', ch)).toBe('#chat <#name:💬-chat> <#name:general>👋 #1 pick');
+  });
   test('known #names become channel mentions; unknown names, URLs and headings stay text', () => {
     const out = linkChannelNames('Go to #Verify-First, then #announcement. Not #nope or https://x.com/#a', [{ name: 'verify-first' }, { name: 'announcement' }]);
     expect(out).toBe('Go to <#name:Verify-First>, then <#name:announcement>. Not #nope or https://x.com/#a');

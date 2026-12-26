@@ -220,6 +220,8 @@ export function MessagePreview({
     if (syntax === 'none') return { marked: String(debounced ?? ''), unknown: [], plainText: String(debounced ?? '') };
     const { segments, unknown } = fillTemplate(debounced, vars, syntax);
     const marked = segments.map((s) => {
+      // A mention is already drawn as a chip; marks around it would show up as broken characters.
+      if (s.type === 'var' && /^<[@#]/.test(s.text)) return s.text;
       if (s.type === 'var') return `${MARK.varOpen}${s.name}${MARK.varMid}${s.text}${MARK.varClose}`;
       if (s.type === 'unknown') return `${MARK.unkOpen}${s.name}${MARK.unkClose}`;
       return s.text;

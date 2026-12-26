@@ -1,9 +1,10 @@
 import React from 'react';
 import { Link as RouterLink } from 'react-router-dom';
-import { Avatar, Box, Paper, Typography } from '@mui/material';
+import { Box, Paper, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { EmojiEvents } from '@mui/icons-material';
 import { RemovedBadge } from './shared';
+import { TgAvatar } from '../tgPhotos';
 
 export const MEDAL = ['#f5c542', '#b8c2cc', '#cd7f32'];
 // Columns left to right: second, first, third. First sits in the middle on the tallest step.
@@ -14,7 +15,7 @@ const STEP = [56, 40, 28];
  * Top-three podium card, shared by the Telegram and Discord leaderboards.
  *
  * entries: up to three items, already ranked, each
- *   { key, name, xp, detail?, profile?, removed?, action?, avatar? }
+ *   { key, name, xp, detail?, profile?, removed?, action?, avatar? (address), photo? (tgPhotos key) }
  */
 export default function Podium({ entries, label = 'Top contributors' }) {
   if (!entries?.length) return null;
@@ -48,13 +49,13 @@ export default function Podium({ entries, label = 'Top contributors' }) {
                   '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
                 }}
               >
-                <Avatar src={e.avatar || undefined} alt="" sx={{
+                <TgAvatar photo={e.photo} {...(e.avatar ? { src: e.avatar } : null)} sx={{
                   width: size, height: size, fontSize: size * 0.42, bgcolor: 'primary.dark', color: 'primary.contrastText',
                   border: '3px solid', borderColor: MEDAL[i],
                 }}
                 >
                   {(String(e.name).replace(/^@/, '')[0] || '?').toUpperCase()}
-                </Avatar>
+                </TgAvatar>
                 <Typography className="podium-name" variant="body2" fontWeight={600} noWrap sx={{ mt: 0.75, maxWidth: '100%' }}>
                   {e.name}
                 </Typography>

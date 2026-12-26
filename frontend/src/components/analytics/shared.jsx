@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import {
-  Alert, Avatar, Box, Button, Card, CardContent, Chip, CircularProgress, Skeleton,
+  Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Skeleton,
   Tooltip as MuiTooltip, Typography,
 } from '@mui/material';
 import { PersonOff } from '@mui/icons-material';
 import DailyBars from '../charts/DailyBars';
 import { insights } from '../../services/api';
 import CollapsibleCard from '../CollapsibleCard';
+import { TgAvatar } from '../tgPhotos';
 
 /**
  * Column widths for the analytics tables. Percentages of the table so every column and the
@@ -198,11 +199,12 @@ export function RemovedBadge({ removed }) {
 export function MemberLink({ member, profile, size = 28, secondary, strong }) {
   const label = memberLabel(member);
   const initial = (label.replace(/^@/, '')[0] || '?').toUpperCase();
+  const uid = member?.telegram_user_id || member?.user_id;
   const inner = (
     <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, minWidth: 0, maxWidth: '100%' }}>
-      <Avatar sx={{ width: size, height: size, fontSize: size * 0.45, bgcolor: 'primary.dark', color: 'primary.contrastText' }}>
+      <TgAvatar photo={uid ? `u:${uid}` : null} sx={{ width: size, height: size, fontSize: size * 0.45, bgcolor: 'primary.dark', color: 'primary.contrastText' }}>
         {initial}
-      </Avatar>
+      </TgAvatar>
       <Box sx={{ minWidth: 0 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
           <Typography variant="body2" fontWeight={strong ? 600 : 600} noWrap>{label}</Typography>

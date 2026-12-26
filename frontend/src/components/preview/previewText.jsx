@@ -126,14 +126,29 @@ const DISCORD_INLINE = [
 
 // The bot turns `#name` into a clickable channel link when the server has a channel with that name
 // (mentions.linkify on the backend). Mirror it for the preview: known names become a channel mention.
+const plainName = (name) => String(name || '').normalize('NFKC').toLowerCase()
+  .replace(/[^\p{L}\p{N}\p{M}_-]+/gu, '').replace(/^[-_]+|[-_]+$/g, '');
+
 export function linkChannelNames(text, channels = []) {
-  const names = new Set((channels || []).map((c) => String(c?.name || '').toLowerCase()).filter(Boolean));
-  if (!text || !names.size) return text;
+  const all = (channels || []).map((c) => String(c?.name || '')).filter(Boolean);
+  if (!text || !all.length) return text;
+  const exact = new Set(all.map((n) => n.toLowerCase()));
+  // Emoji and symbols in a channel name don't have to be typed, unless two channels would fit.
+  const plain = {};
+  all.forEach((n) => { const k = plainName(n); if (k) plain[k] = k in plain ? null : n; });
   // Same rule as the bot: not after a letter/digit or < & / #, and never inside `code`, links
   // or an existing <mention>. (No regex lookbehind: older iPhone Safari can't parse it.)
   return String(text).split(/(`[^`]*`|https?:\/\/\S+|<[^>]+>)/).map((part, i) => (i % 2 ? part
-    : part.replace(/(^|[^\w<&/#])#([\w-]{1,100})/g, (all, pre, name) => (
-      names.has(name.toLowerCase()) ? `${pre}<#name:${name}>` : all)))).join('');
+    : part.replace(/(^|[^\p{L}\p{N}_<&/#])#([^\s#@<>`*~|()[\]{}"',.!?;:]{1,100})/gu, (whole, pre, typed) => {
+      // "#general👋": the name may also end where the letters end.
+      const head = (/^[\p{L}\p{N}\p{M}_-]+/u.exec(typed) || [''])[0];
+      const options = [
+        [typed, exact.has(typed.toLowerCase()) && typed], [head, exact.has(head.toLowerCase()) && head],
+        [typed, plain[plainName(typed)]], [head, plain[plainName(head)]],
+      ];
+      const hit = options.find(([, name]) => name);
+      return hit ? `${pre}<#name:${hit[1]}>${typed.slice(hit[0].length)}` : whole;
+    }))).join('');
 }
 
 export function parseDiscordInline(input) {

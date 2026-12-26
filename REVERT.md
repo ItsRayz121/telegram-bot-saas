@@ -58,6 +58,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `OFFICIAL_WEBHOOKS` | `off` | **Telegizer.** Webhook URLs of official-bot groups answer 503 and post nothing. Custom-bot webhooks are not affected. |
 | `ESCALATION_GROUP_REPLY_LEARN` | `0` | **Telegizer (official and custom bots).** An admin replying in the group to an escalated question no longer resolves it or teaches the bot; the message is handled like any other. Answering by DM or from the dashboard still works. |
 | `MENTION_LINKIFY_ENABLED` | `0` | **Guildizer.** `#channel`, `@Role` and `/command` names in welcome/leave messages, scheduled posts and campaign cards are posted as plain text again instead of clickable mentions. |
+| `TELEGRAM_PHOTOS` | `0` | The dashboard shows letters instead of Telegram pictures, and the web service stops asking Telegram for them. |
 | `REPORT_MESSAGES` | `0` | The bots stop keeping members' last messages for reports; a report shows only who, by whom and why. Set on the Telegizer and Guildizer services. |
 | `REPORT_XP` | `0` | Marking a report good no longer moves any XP. |
 | `RAID_LEARNING` | `0` | What "False alarm" taught a group is ignored; the raid limits are the ones on the page again. |
@@ -6051,6 +6052,30 @@ git push origin main
 
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_report_review.py` and `discord-board/backend/tests/test_report_review.py`: XP moves once even when pressed twice, strangers get 404, XP never drops below 0, text gone after 30 days, learning is capped, saving the settings page can't overwrite it.
+
+## `<sha: see git log "feat(ui): real pictures">` — real Telegram pictures, and channel names with emoji become clickable
+**Date:** 2026-12-26 · **Risk:** low · **Touches:** what the Discord bot posts (channel mentions), new read-only endpoint `/api/photos`
+
+### What changed
+- The dashboard shows the real picture of Telegram members, groups, custom bots and Echo groups. The server fetches each one through the bot, shrinks it to 96 px and keeps it in memory for a day. Nothing is stored in the database and no bot token leaves the server.
+- `#verify-first` in a Discord message now links to a channel named `✅・verify-first`. When two channels would fit, the text stays as written.
+- Previews of a custom bot show that bot's name and picture.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Letters instead of pictures, and only exact channel names become links. No data changes either way.
+
+### Kill switches
+- `TELEGRAM_PHOTOS=0` (Telegizer web service): letters instead of pictures, Telegram is not asked.
+- `MENTION_LINKIFY_ENABLED=0` (Guildizer): plain text instead of links.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_photos.py`: strangers get nothing and Telegram is not even asked, a picture is only given for members or admins of a group you can open, no token in any reply, a slow Telegram never holds a request longer than 1.5 s.
 
 ## Template — copy this for the next change
 

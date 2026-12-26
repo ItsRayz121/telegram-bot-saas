@@ -51,3 +51,13 @@ def test_welcome_render_does_not_ping_roles():
     text = settings_mod.render_message("Hi {user}, ask @Mods in #rules", member=member,
                                        guild=N(name="G", member_count=3, **vars(GUILD)))
     assert "<@&" not in text and "<#2>" in text
+
+
+def test_channels_with_emoji_in_their_name():
+    guild = N(channels=[N(name="✅・verify-first", id=1), N(name="📢│announcements", id=2), N(name="𝗿𝘂𝗹𝗲𝘀", id=3),
+                        N(name="💬-chat", id=4), N(name="🎮-chat", id=5), N(name="general", id=6)], roles=[])
+    out = mentions.linkify("Go to #verify-first, then **#announcements** and #rules. Or #✅・verify-first!", guild)
+    assert out == "Go to <#1>, then **<#2>** and <#3>. Or <#1>!"
+    assert mentions.linkify("#chat", guild) == "#chat"                    # two channels fit: never guess
+    assert mentions.linkify("#💬-chat #general👋 (#general)", guild) == "<#4> <#6>👋 (<#6>)"
+    assert mentions.linkify("#1 pick, # Rules, a#general", guild) == "#1 pick, # Rules, a#general"

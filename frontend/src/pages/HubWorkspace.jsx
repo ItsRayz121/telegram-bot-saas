@@ -23,6 +23,7 @@ import { getTabsForBot } from '../config/assistantHubRegistry';
 import { PreviewPanel } from '../components/preview/MessagePreview';
 import AiSamplePreview from '../components/preview/AiSamplePreview';
 import TimezoneSelect from '../components/TimezoneSelect';
+import { TgAvatar } from '../components/tgPhotos';
 
 // Official bot always shows all non-customOnly tabs.
 const TABS = getTabsForBot(true).map(t => ({ label: t.label, value: t.key }));
@@ -536,6 +537,9 @@ function EchoGroupCard({ group, selected, onViewItems, onManage, onUnlink }) {
       <CardContent>
         {/* Title + status */}
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
+          <TgAvatar photo={`hg:${group.id}`} variant="rounded" sx={{ width: 40, height: 40, mr: 1.5, fontSize: 16, fontWeight: 600, bgcolor: 'action.selected', color: 'text.primary' }}>
+            {name[0].toUpperCase()}
+          </TgAvatar>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="h6" noWrap fontWeight={600} sx={{ fontSize: '1rem' }}>{name}</Typography>
             <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
@@ -2359,7 +2363,10 @@ function HubSettings({ botData, groups, setGroups, botId = null }) {
               {customBots.map((bot, i) => (
                 <Box key={bot.id}>
                   <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 0.75 }}>
-                    <Box sx={{ minWidth: 0 }}>
+                    <TgAvatar photo={`hb:${bot.id}`} sx={{ width: 32, height: 32, mr: 1.25, fontSize: 14 }}>
+                      {(bot.display_name || 'B')[0].toUpperCase()}
+                    </TgAvatar>
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
                       <Typography variant="body2" noWrap fontWeight={500}>{bot.display_name || `Bot ${bot.id}`}</Typography>
                       <Typography variant="caption" color="text.secondary">@{bot.telegram_bot_username || '—'}</Typography>
                       {bot.custom_bot_id && (

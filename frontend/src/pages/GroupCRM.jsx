@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Typography, Card, CardContent, Button, Chip, Grid,
   TextField, InputAdornment, Select, MenuItem, FormControl,
-  InputLabel, CircularProgress, Alert, Avatar, Stack, Divider,
+  InputLabel, CircularProgress, Alert, Stack, Divider,
   Drawer, IconButton, Tooltip, LinearProgress,
   Table, TableBody, TableCell, TableHead, TableRow, TableContainer, Paper,
   useMediaQuery, useTheme,
@@ -16,6 +16,7 @@ import { useParams, useNavigate, useSearchParams, useLocation } from 'react-rout
 import { toast } from 'react-toastify';
 import { crm as crmApi, engagement as engagementApi, insights as insightsApi } from '../services/api';
 import api from '../services/api';
+import { TgAvatar } from '../components/tgPhotos';
 
 const TAG_COLORS = {
   VIP: 'warning',
@@ -51,9 +52,9 @@ function MemberAvatar({ member }) {
   const color = member.engagement_score >= 70 ? '#4cc38a'
     : member.engagement_score >= 40 ? '#d97706' : '#6b7280';
   return (
-    <Avatar sx={{ width: 32, height: 32, fontSize: '0.8rem', bgcolor: color }}>
+    <TgAvatar photo={`u:${member.telegram_user_id}`} sx={{ width: 32, height: 32, fontSize: '0.8rem', bgcolor: color }}>
       {initials}
-    </Avatar>
+    </TgAvatar>
   );
 }
 
@@ -126,9 +127,9 @@ function MemberDrawer({ member, groupId, botId, open, onClose, onUpdated }) {
 
       {/* Identity */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
-        <Avatar sx={{ width: 52, height: 52, fontSize: '1.3rem', bgcolor: 'primary.main' }}>
+        <TgAvatar photo={`u:${member.telegram_user_id}`} sx={{ width: 52, height: 52, fontSize: '1.3rem', bgcolor: 'primary.main' }}>
           {displayName[0]?.toUpperCase()}
-        </Avatar>
+        </TgAvatar>
         <Box>
           <Typography fontWeight={600} fontSize="1rem">{displayName}</Typography>
           {member.username && <Typography variant="caption" color="text.secondary">@{member.username}</Typography>}

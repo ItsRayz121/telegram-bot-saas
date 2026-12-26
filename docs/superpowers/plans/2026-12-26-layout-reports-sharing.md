@@ -50,8 +50,8 @@ custom bots) and Guildizer (official and custom bots) wherever the same screen e
 - [x] Raid events keep the reason and samples; details view; correct / false alarm with Undo
 
 ## Phase 6: pictures and clickable channels
-- [ ] Telegram member, bot and group pictures, cached, tokens never exposed
-- [ ] Channel names with emoji prefixes resolve to real mentions; previews show them as mentions
+- [x] Telegram member, bot and group pictures, cached, tokens never exposed
+- [x] Channel names with emoji prefixes resolve to real mentions; previews show them as mentions
 
 ## Phase 7: sharing
 - [ ] Discord "Share a whole bot" (official and custom), working grants, codes, revoke

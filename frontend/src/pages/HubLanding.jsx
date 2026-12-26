@@ -13,6 +13,7 @@ import { hub } from '../services/api';
 import BotTokenConnectModal from '../components/shared/BotTokenConnectModal';
 import { PALETTE } from '../theme';
 import HelpTip from '../components/HelpTip';
+import { TgAvatar } from '../components/tgPhotos';
 
 /** Centralized feature gate — mirrors backend MAX_CUSTOM_BOTS config. */
 export function canUseCustomBots(plan) {
@@ -387,9 +388,9 @@ function CustomBotsSection({ plan }) {
               }}
             >
               <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, py: '12px !important' }}>
-                <Avatar sx={{ width: 36, height: 36, bgcolor: PALETTE.blue + '22', color: PALETTE.blue, flexShrink: 0 }}>
+                <TgAvatar photo={`hb:${bot.id}`} sx={{ width: 36, height: 36, bgcolor: PALETTE.blue + '22', color: PALETTE.blue, flexShrink: 0 }}>
                   <SmartToy sx={{ fontSize: 18 }} />
-                </Avatar>
+                </TgAvatar>
                 <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                   <Typography variant="body2" fontWeight={600} noWrap>
                     {bot.display_name || bot.telegram_bot_username || `Bot #${bot.id}`}

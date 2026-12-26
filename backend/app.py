@@ -378,6 +378,8 @@ def create_app():
     app.register_blueprint(support_bp)
     from .routes.reports import reports_bp
     app.register_blueprint(reports_bp, url_prefix="/api")
+    from .routes.photos import photos_bp
+    app.register_blueprint(photos_bp, url_prefix="/api")
 
     app.bot_manager = bot_manager
 

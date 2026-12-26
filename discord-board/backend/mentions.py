@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 
-# `#name` / `@name` / `/name` at a word start; names are what Discord allows
-# (letters, digits, - and _; roles may contain spaces, see _ROLE_RE).
-_CHANNEL_RE = re.compile(r"(?<![\w<&/#])#([\w-]{1,100})")
+# `#name` / `@name` / `/name` at a word start. A channel name may hold emoji and symbols
+# ("✅・verify-first"), so everything up to a space or closing punctuation is read; the
+# plain part alone ("#verify-first") finds the same channel, see plain_name().
+_CHANNEL_RE = re.compile(r"(?<![\w<&/#])#([^\s#@<>`*~|()\[\]{}\"',.!?;:]{1,100})")
 _ROLE_RE = re.compile(r"(?<![\w<&/@])@([\w][\w -]{0,99})")
 _COMMAND_RE = re.compile(r"(?<![\w<:/])/([a-z0-9_-]{1,32})\b")
 _SKIP = re.compile(r"(`[^`]*`|https?://\S+|<[^>]+>)")   # code, links and existing mentions stay as they are
@@ -43,6 +45,28 @@ def remember_commands(bot_key: int, commands) -> None:
         _COMMAND_IDS[int(bot_key or 0)] = ids
 
 
+def plain_name(name: str) -> str:
+    """A channel name without its decoration: "✅・𝗩𝗲𝗿𝗶𝗳𝘆-first" -> "verify-first"."""
+    text = unicodedata.normalize("NFKC", name or "").casefold()
+    return re.sub(r"[^\w-]+", "", text).strip("-_")
+
+
+def channel_index(channels) -> tuple[dict, dict]:
+    """(exact name -> id, plain name -> id). A plain name two channels share points nowhere."""
+    exact, plain, twice = {}, {}, set()
+    for ch in channels:
+        name, cid = getattr(ch, "name", None), getattr(ch, "id", None)
+        if not name or not cid:
+            continue
+        exact.setdefault(name.lower(), cid)
+        key = plain_name(name)
+        if key in plain:
+            twice.add(key)
+        elif key:
+            plain[key] = cid
+    return exact, {k: v for k, v in plain.items() if k not in twice}
+
+
 def command(bot_key: int, name: str) -> str:
     """`</name:id>` when the id is known, else `/name` (still readable)."""
     cid = _COMMAND_IDS.get(int(bot_key or 0), {}).get(name)
@@ -65,19 +89,18 @@ def linkify(text: str, guild=None, bot_key: int = 0, roles: bool = True) -> str:
     campaign cards and scheduled-post embeds keep roles=True.
 
     `guild` is a discord.Guild (or anything with .text_channels/.channels and
-    .roles). Matching is case-insensitive on the exact name. @everyone/@here are
+    .roles). Matching ignores case, and emoji or symbols in a
+    channel name (never when two channels would fit). @everyone/@here are
     never touched (they are not converted into role pings).
     """
     if not text or not enabled():
         return text
     link_roles = roles
-    channels = {}
+    exact, plain = {}, {}
     roles = {}
     if guild is not None:
-        for ch in list(getattr(guild, "channels", None) or getattr(guild, "text_channels", None) or []):
-            name = getattr(ch, "name", None)
-            if name and getattr(ch, "id", None):
-                channels.setdefault(name.lower(), ch.id)
+        exact, plain = channel_index(
+            list(getattr(guild, "channels", None) or getattr(guild, "text_channels", None) or []))
         for r in getattr(guild, "roles", None) or []:
             name = getattr(r, "name", None)
             if name and getattr(r, "id", None) and name not in ("@everyone", "@here"):
@@ -85,8 +108,15 @@ def linkify(text: str, guild=None, bot_key: int = 0, roles: bool = True) -> str:
     commands = _COMMAND_IDS.get(int(bot_key or 0), {})
 
     def _ch(m):
-        cid = channels.get(m.group(1).lower())
-        return f"<#{cid}>" if cid else m.group(0)
+        name = m.group(1)
+        # "#general👋": the name may also end where the letters end.
+        letters = re.match(r"[\w-]+", name)
+        head = letters.group(0) if letters else ""
+        for typed, cid in ((name, exact.get(name.lower())), (head, exact.get(head.lower())),
+                           (name, plain.get(plain_name(name))), (head, plain.get(plain_name(head)))):
+            if cid:
+                return f"<#{cid}>" + name[len(typed):]
+        return m.group(0)
 
     def _role(m):
         name = m.group(1)

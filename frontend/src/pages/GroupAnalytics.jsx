@@ -3,7 +3,7 @@ import {
   Box, AppBar, Toolbar, Typography, IconButton, Card, CardContent,
   Grid, CircularProgress, Select, MenuItem, FormControl, InputLabel,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  Avatar, useMediaQuery, useTheme, Alert, Button,
+  useMediaQuery, useTheme, Alert, Button,
 } from '@mui/material';
 import { ArrowBack, Group, PersonAdd, Shield, TrendingUp } from '@mui/icons-material';
 import {
@@ -14,6 +14,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import { analytics } from '../services/api';
 import DailyBars from '../components/charts/DailyBars';
+import { TgAvatar } from '../components/tgPhotos';
 
 const PIE_COLORS = ['#4a9ff5', '#4fb3a5', '#62b3cf', '#4cc38a', '#e2a336', '#eb5257'];
 
@@ -259,9 +260,9 @@ export default function GroupAnalytics() {
                               </TableCell>
                               <TableCell>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                  <Avatar sx={{ width: 24, height: 24, fontSize: 11, bgcolor: PIE_COLORS[i % PIE_COLORS.length] }}>
+                                  <TgAvatar photo={m.telegram_user_id ? `u:${m.telegram_user_id}` : null} sx={{ width: 24, height: 24, fontSize: 11, bgcolor: PIE_COLORS[i % PIE_COLORS.length] }}>
                                     {(m.username || '?')[0].toUpperCase()}
-                                  </Avatar>
+                                  </TgAvatar>
                                   <Typography variant="body2" noWrap>{m.username}</Typography>
                                 </Box>
                               </TableCell>

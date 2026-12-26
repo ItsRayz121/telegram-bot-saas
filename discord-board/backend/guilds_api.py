@@ -23,7 +23,7 @@ import plan_limits
 import sync_errors
 from auth import login_required
 from config import Config
-from models import Channel, Guild, Role, UserGuild
+from models import Channel, CustomBot, Guild, Role, UserGuild
 
 log = logging.getLogger("guildizer.guilds_api")
 
@@ -119,6 +119,8 @@ def guild_detail(guild_id: int):
     data["your_role"] = access.role_for_ui(g.db, g.user_id, guild_id)    # owner | manager | viewer
     data["channels"] = [c.to_dict() for c in channels]
     data["roles"] = [r.to_dict() for r in roles]
+    bot = g.db.get(CustomBot, guild.custom_bot_id) if guild.custom_bot_id else None
+    data["bot"] = {"name": bot.bot_username, "avatar_url": bot.avatar_url()} if bot else None
     if not guild.is_served:
         data["invite_url"] = _build_invite_url(guild_id)
     data["full_access_invite"] = Config.full_access_invite_enabled()

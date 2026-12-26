@@ -26,7 +26,7 @@ export function PreviewPanel({ children, label = 'Preview', platforms, platform,
         <Button size="small" variant={open ? 'contained' : 'outlined'} aria-expanded={open}
           startIcon={open ? <VisibilityOffOutlined fontSize="small" /> : <VisibilityOutlined fontSize="small" />}
           onClick={() => setOpen((o) => !o)}>
-          {open ? `Hide ${label.toLowerCase()}` : label}
+          {open ? 'Hide preview' : label}
         </Button>
         {open && platforms && platforms.length > 1 && (
           <ToggleButtonGroup size="small" exclusive value={platform} onChange={(_, v) => v && onPlatform(v)} aria-label="Preview platform">

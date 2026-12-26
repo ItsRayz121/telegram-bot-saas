@@ -284,7 +284,7 @@ export default function MyBots() {
               return (
                 <Grid item xs={12} md={6} key={bot.id}>
                   <BotCard
-                    name={bot.bot_name || `@${bot.bot_username}`} avatar={bot.avatar_url}
+                    name={bot.bot_name || `@${bot.bot_username}`} photo={`cb:${bot.id}`}
                     status={BOT_STATUS[healthStatus] || BOT_STATUS.active}
                     meta={[
                       `${bot.linked_groups_count ?? 0} group${bot.linked_groups_count === 1 ? '' : 's'}`,

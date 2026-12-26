@@ -22,6 +22,7 @@ import TopNav from '../components/TopNav';
 import GroupTeamDialog from '../components/GroupTeamDialog';
 import JoinGroupCodeDialog from '../components/JoinGroupCodeDialog';
 import BotSharePicker from '../components/BotSharePicker';
+import { TgAvatar, groupPhotoKey } from '../components/tgPhotos';
 
 const BOT_USERNAME = process.env.REACT_APP_BOT_USERNAME || 'telegizer_bot';
 
@@ -495,6 +496,9 @@ export default function MyGroups() {
                     <CardContent>
                       {/* Title + status */}
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
+                        <TgAvatar photo={groupPhotoKey(manageRoute)} variant="rounded" sx={{ width: 40, height: 40, mr: 1.5, mt: 0.25, fontSize: 16, fontWeight: 600, bgcolor: 'action.selected', color: 'text.primary' }}>
+                          {(g.title || '?')[0].toUpperCase()}
+                        </TgAvatar>
                         <Box sx={{ flex: 1, minWidth: 0 }}>
                           <Typography variant="h6" noWrap fontWeight={600}>{g.title}</Typography>
                           <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>

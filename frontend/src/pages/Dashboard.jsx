@@ -982,7 +982,7 @@ export default function Dashboard() {
               return (
                 <Grid item xs={12} sm={colSm} md={colMd} key={bot.id} sx={{ display: 'flex' }}>
                   <BotCard
-                    name={bot.bot_name || `@${bot.bot_username}`} avatar={bot.avatar_url} sx={{ flex: 1 }}
+                    name={bot.bot_name || `@${bot.bot_username}`} photo={`b:${bot.id}`} sx={{ flex: 1 }}
                     status={{ label: HEALTH_LABELS[health], color: HEALTH_COLORS[health] }}
                     meta={[
                       `${bot.group_count ?? 0} group${bot.group_count !== 1 ? 's' : ''}`,

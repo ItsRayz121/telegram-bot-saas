@@ -15,6 +15,7 @@ import Detail from './Detail';
 import Create from './Create';
 import RaidAutoDialog from '../../components/RaidAutoDialog';
 import HelpTip from '../../components/HelpTip';
+import { TelegramBotIdentity } from '../../components/tgPhotos';
 
 const X_LABEL = { live: 'Connected and working', rejected: 'Connected, but X rejected the key', disabled: 'Not connected' };
 
@@ -178,7 +179,7 @@ export function WorkspaceBody({ view }) {
 export default function CampaignWorkspace({ view }) {
   return (
     <WorkspaceProvider>
-      <WorkspaceBody view={view} />
+      <TelegramBotIdentity><WorkspaceBody view={view} /></TelegramBotIdentity>
     </WorkspaceProvider>
   );
 }
