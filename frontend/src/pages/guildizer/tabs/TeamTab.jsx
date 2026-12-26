@@ -38,7 +38,8 @@ export default function TeamTab({ guildId }) {
   const searchSeq = useRef(0);
 
   const base = `/api/guilds/${guildId}/team`;
-  const readOnly = team.your_role === 'viewer';
+  // Only people with Manage Server on Discord change the team; helpers just see it.
+  const readOnly = team.can_edit === false || team.your_role === 'viewer';
   const disabled = team.enabled === false;
 
   const load = useCallback(async () => {
@@ -94,7 +95,7 @@ export default function TeamTab({ guildId }) {
         </HelpTip>
       </Box>
       {disabled && <Alert severity="warning" sx={{ mb: 1 }}>Team access is switched off right now. Existing members cannot sign in to this server until it is turned back on.</Alert>}
-      {readOnly && <Alert severity="info" sx={{ mb: 1 }}>You have view-only access, so you can see the team but not change it.</Alert>}
+      {readOnly && <Alert severity="info" sx={{ mb: 1 }}>Only people with Manage Server on Discord can change the team.</Alert>}
       {error && <Alert severity="warning" sx={{ mb: 1 }} onClose={() => setError(null)}>{error}</Alert>}
       {notice && <Alert severity="success" sx={{ mb: 1 }} onClose={() => setNotice(null)}>{notice}</Alert>}
 
@@ -189,7 +190,7 @@ export default function TeamTab({ guildId }) {
       )}
 
       <Typography variant="subtitle2" fontWeight={600} mt={1}>Members</Typography>
-      {team.members.length === 0 && <Typography variant="body2" color="text.secondary">No team members yet.</Typography>}
+      {team.members.length === 0 && !team.inherited?.length && <Typography variant="body2" color="text.secondary">No team members yet.</Typography>}
       <List dense>
         {team.members.map((m) => (
           <ListItem key={m.user_id} disableGutters
@@ -215,6 +216,31 @@ export default function TeamTab({ guildId }) {
           </ListItem>
         ))}
       </List>
+
+      {team.inherited?.length > 0 && (
+        <>
+          <Typography variant="subtitle2" fontWeight={600} mt={1}>Has access through a whole bot</Typography>
+          <List dense>
+            {team.inherited.map((p) => (
+              <ListItem key={p.user_id} disableGutters sx={{ pr: 10 }}
+                secondaryAction={!readOnly && (p.blocked ? (
+                  <Button size="small" disabled={busy}
+                    onClick={() => run(() => guildizerApi.post(`${base}/members/${p.user_id}/allow`), 'Could not allow this person.')}>
+                    Allow
+                  </Button>
+                ) : (
+                  <Button size="small" color="error" disabled={busy}
+                    onClick={() => run(() => guildizerApi.delete(`${base}/members/${p.user_id}`), 'Could not remove the access.')}>
+                    Block
+                  </Button>
+                ))}>
+                <ListItemText primary={p.full_name}
+                  secondary={`${p.blocked ? 'blocked on this server' : p.role}${p.shared_by ? ` · shared by ${p.shared_by}` : ''}`} />
+              </ListItem>
+            ))}
+          </List>
+        </>
+      )}
 
       {team.invitations.length > 0 && (
         <>

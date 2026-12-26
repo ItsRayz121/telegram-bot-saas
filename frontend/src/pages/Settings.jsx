@@ -717,6 +717,16 @@ function TeamSection() {
     }
   };
 
+  const cancelInvite = async (inviteId) => {
+    try {
+      await teamApi.cancelInvite(inviteId);
+      await load();
+      toast.success('Invite cancelled');
+    } catch (e) {
+      toast.error(e?.response?.data?.error || 'Could not cancel the invite');
+    }
+  };
+
   if (loading || !team) return null;
 
   const me = safeParseUser();
@@ -725,7 +735,7 @@ function TeamSection() {
 
   return (
     <Section id="oldteam" title={`Old team list: ${team.name}`} icon={<Group color="primary" />} collapsible
-      help="This older list never gave anyone access to your groups. Share a bot under Team members instead. You can still remove people here.">
+      help="This older list never gave anyone access to your groups. Share a bot under Team members instead. You can still remove people and cancel invites here.">
       {/* Members list */}
       <List dense disablePadding sx={{ mb: 2 }}>
         {(team.members || []).map(m => (
@@ -753,6 +763,20 @@ function TeamSection() {
           </ListItem>
         ))}
       </List>
+      {canManage && (team.pending_invites || []).length > 0 && (
+        <Box>
+          <Typography variant="body2" fontWeight={600} mb={0.5}>Open invites</Typography>
+          {team.pending_invites.map((inv) => (
+            <Box key={inv.id} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>{inv.invited_email}</Typography>
+              <Chip label={ROLE_LABELS[inv.role] || inv.role} size="small" />
+              <Tooltip title="Cancel invite">
+                <IconButton size="small" color="error" onClick={() => cancelInvite(inv.id)}><Cancel sx={{ fontSize: 16 }} /></IconButton>
+              </Tooltip>
+            </Box>
+          ))}
+        </Box>
+      )}
     </Section>
   );
 }

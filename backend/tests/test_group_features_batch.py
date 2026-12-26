@@ -140,6 +140,20 @@ def test_invite_is_single_use_and_group_scoped(env):
     assert again.status_code == 404  # already used
 
 
+def test_leaving_one_official_bot_share_keeps_the_other_owners(env):
+    from backend.models import TelegramBotAccess
+    with env.app.app_context():
+        db.session.add_all([TelegramBotAccess(bot_key="__official__", user_id=env.ids["viewer"], invited_by=env.ids[o])
+                            for o in ("owner", "stranger")])
+        db.session.commit()
+    mine = lambda: env.client.get("/api/group-team/mine", headers=env.h("viewer")).get_json()["bots"]  # noqa: E731
+    leave = lambda q: env.client.delete("/api/group-team/bots/__official__/team/leave" + q, headers=env.h("viewer")).status_code  # noqa: E731
+    rows = {b["owner_name"]: b["id"] for b in mine()}
+    assert leave("?share_id=abc") == 404 and leave("?share_id=99999") == 404 and len(mine()) == 2
+    assert leave(f"?share_id={rows['Owner']}") == 200
+    assert [b["owner_name"] for b in mine()] == ["Stranger"]
+
+
 def test_expired_code_is_rejected(env):
     inv = env.client.post("/api/telegram-groups/-100A/team/invites", json={"role": "manager"}, headers=env.h("owner")).get_json()["invite"]
     with env.app.app_context():

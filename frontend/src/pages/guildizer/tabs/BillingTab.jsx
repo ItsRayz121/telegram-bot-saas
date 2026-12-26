@@ -139,7 +139,9 @@ function HistoryCard({ guildId }) {
 
   useEffect(() => {
     guildizerApi.get(`/api/guilds/${guildId}/billing/history`)
-      .then(({ data }) => setRows(data.history || [])).catch(() => setRows([]));
+      .then(({ data }) => setRows(data.history || []))
+      // Payments are only shown to people with Manage Server; helpers don't get the card.
+      .catch((e) => setRows(e?.response?.status === 403 ? null : []));
   }, [guildId]);
 
   if (rows === null) return null;

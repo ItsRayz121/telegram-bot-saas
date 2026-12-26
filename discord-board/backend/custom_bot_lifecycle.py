@@ -267,6 +267,8 @@ def _process_bot(db, bot, now, stats) -> None:
         try:
             db.query(Guild).filter(Guild.custom_bot_id == bot_id).update({"custom_bot_id": None})
             db.query(CustomBotLifecycleStage).filter(CustomBotLifecycleStage.bot_id == bot_id).delete(synchronize_session=False)
+            import bot_sharing
+            bot_sharing.forget_bot(db, bot_id)
             db.delete(bot)
             access.notify(db, owner, title, body, kind)
             db.commit()

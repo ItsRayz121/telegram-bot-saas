@@ -229,6 +229,22 @@ def refresh_memberships_if_stale(db, discord_id: int, sync_memberships) -> None:
     refresh = read_refresh_token(user)
     if not refresh:
         return
+    # One caller at a time: Discord swaps the refresh token on use, so a second request with the
+    # old one could be refused, which would wipe this person's access. Others skip for 5 minutes.
+    before = user.guilds_synced_at
+    same = User.guilds_synced_at.is_(None) if before is None else User.guilds_synced_at == before
+    claimed = (db.query(User).filter(User.id == discord_id, same)
+               .update({"guilds_synced_at": datetime.utcnow() - REFRESH_AFTER + timedelta(minutes=5)},
+                       synchronize_session=False))
+    db.commit()
+    if claimed != 1:
+        return
+
+    def give_back():
+        """Nothing was confirmed: keep the true age of the stored list."""
+        db.rollback()
+        db.query(User).filter(User.id == discord_id).update({"guilds_synced_at": before}, synchronize_session=False)
+        db.commit()
     try:
         token = discord_api.refresh_token(refresh)
         guilds = discord_api.get_user_guilds(token["access_token"])
@@ -242,9 +258,12 @@ def refresh_memberships_if_stale(db, discord_id: int, sync_memberships) -> None:
             sync_memberships(db, discord_id, [])
             user.guilds_synced_at = datetime.utcnow()
             db.commit()
+        else:
+            give_back()
         return
     except Exception:  # noqa: BLE001 - Discord down/slow: keep the current list, retry later
         log.warning("Server list refresh failed for %s", discord_id, exc_info=True)
+        give_back()
         return
     try:
         store_refresh_token(user, token.get("refresh_token") or refresh)   # Discord rotates it
@@ -252,5 +271,5 @@ def refresh_memberships_if_stale(db, discord_id: int, sync_memberships) -> None:
         user.guilds_synced_at = datetime.utcnow()
         db.commit()
     except Exception:  # noqa: BLE001
-        db.rollback()
+        give_back()
         log.warning("Saving refreshed server list failed for %s", discord_id, exc_info=True)

@@ -612,7 +612,11 @@ def remove_bot_member(key, member_user_id):
 def leave_bot_team(key):
     user = _me()
     k = key if key == OFFICIAL_KEY else norm_bot_key(key)
-    n = TelegramBotAccess.query.filter_by(bot_key=k, user_id=user.id).delete(synchronize_session=False)
+    q = TelegramBotAccess.query.filter_by(bot_key=k, user_id=user.id)
+    # Several owners can share the same bot (the official one) with you: leave just that share.
+    if "share_id" in request.args:
+        q = q.filter_by(id=request.args.get("share_id", type=int))
+    n = q.delete(synchronize_session=False)
     db.session.commit()
     if not n:
         return jsonify({"error": "Not found"}), 404
@@ -629,7 +633,7 @@ def my_shared_access():
     for r in TelegramBotAccess.query.filter_by(user_id=user.id).all():
         owner = User.query.get(r.invited_by)
         scope = owned_bot_scopes(r.invited_by).get(r.bot_key)
-        out.append({"bot_key": r.bot_key, "role": r.role,
+        out.append({"id": r.id, "bot_key": r.bot_key, "role": r.role,
                     "label": scope["label"] if scope else r.bot_key,
                     "group_count": len(scope["chats"]) if scope else 0,
                     "owner_name": (owner.full_name or owner.email) if owner else None})

@@ -2271,6 +2271,16 @@ class BotShare(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class BotShareBlock(Base):
+    """`user_id` was removed from this one server: whole-bot shares don't open it for them."""
+
+    __tablename__ = "bot_share_blocks"
+
+    guild_id = Column(BigInteger, primary_key=True, autoincrement=False)
+    user_id = Column(BigInteger, primary_key=True, autoincrement=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class BotShareInvite(Base):
     """One-use code for a whole-bot share."""
 

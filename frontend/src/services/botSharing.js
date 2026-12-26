@@ -14,6 +14,6 @@ export const botSharing = {
     botCancelInvite: (key, id) => guildizerApi.delete(`${team(key)}/invites/${id}`),
     botSetRole: (key, uid, role) => guildizerApi.put(`${team(key)}/members/${uid}`, { role }),
     botRemoveMember: (key, uid) => guildizerApi.delete(`${team(key)}/members/${uid}`),
-    botLeave: (id) => guildizerApi.delete(`/api/bot-team/shares/${id}`),
+    botLeave: (row) => guildizerApi.delete(`/api/bot-team/shares/${row.bot_key}`),
   },
 };

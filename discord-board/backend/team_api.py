@@ -3,7 +3,8 @@
   GET    /api/guilds/<id>/team                 members + open invites
   POST   /api/guilds/<id>/team/invites         create a one-use invite code
   DELETE /api/guilds/<id>/team/invites/<iid>
-  DELETE /api/guilds/<id>/team/members/<uid>
+  DELETE /api/guilds/<id>/team/members/<uid>   also blocks a whole-bot share on this server
+  POST   /api/guilds/<id>/team/members/<uid>/allow   lift that block
   POST   /api/team/redeem                      {code} — any logged-in user
   GET    /api/notifications                    latest + unread count
   POST   /api/notifications/read               mark all read
@@ -31,6 +32,15 @@ def _manage_or_403(guild_id: int):
     return access.manage_or_403(g.db, g.user_id, guild_id)
 
 
+def _can_change_team(guild_id: int) -> bool:
+    membership = g.db.get(UserGuild, {"user_id": g.user_id, "guild_id": guild_id})
+    if membership is not None and membership.can_manage:
+        return True
+    # The switch is for managers; a viewer stays read-only.
+    return (os.environ.get("GUILD_TEAM_MANAGER_CAN_INVITE", "0").strip().lower() in ("1", "true", "on", "yes")
+            and access.role_for_ui(g.db, g.user_id, guild_id) == "manager")
+
+
 def _owner_or_403(guild_id: int):
     """Seat management (invite / promote / remove) is for people with Discord Manage Server on
     this server, NOT for team seats - otherwise a "manager" seat could mint more managers or
@@ -38,10 +48,7 @@ def _owner_or_403(guild_id: int):
     ok, err = _manage_or_403(guild_id)
     if not ok:
         return ok, err
-    if os.environ.get("GUILD_TEAM_MANAGER_CAN_INVITE", "0").strip().lower() in ("1", "true", "on", "yes"):
-        return True, None
-    membership = g.db.get(UserGuild, {"user_id": g.user_id, "guild_id": guild_id})
-    if membership is None or not membership.can_manage:
+    if not _can_change_team(guild_id):
         return False, (jsonify(error="owner_only",
                                message="Only people with Manage Server on Discord can change the team."), 403)
     return True, None
@@ -64,9 +71,10 @@ def team(guild_id: int):
     )
     role = access.role_for_ui(g.db, g.user_id, guild_id)
     codes, direct = [], []
-    # Open access codes are secrets (anyone holding one can join as its role), so a read-only
-    # viewer never sees them.
-    if role != "viewer":
+    # Open access codes are secrets (anyone holding one can join as its role), so only people
+    # who may invite see them: a manager could otherwise turn borrowed access into a seat.
+    can_edit = _can_change_team(guild_id)
+    if can_edit:
         codes = (
             g.db.query(TeamInvite)
             .filter(TeamInvite.guild_id == guild_id,
@@ -75,6 +83,7 @@ def team(guild_id: int):
                     TeamInvite.expires_at > datetime.utcnow())
             .all()
         )
+    if role != "viewer":
         direct = team_direct.open_direct(g.db, guild_id)
     since = datetime.utcnow() - timedelta(days=90)
     history = (
@@ -83,7 +92,12 @@ def team(guild_id: int):
                 TeamInvite.created_at >= since)
         .order_by(TeamInvite.created_at.desc()).limit(30).all()
     )
+    import bot_sharing
+    seated = {m.user_id for m in members}
+    inherited = [p for p in bot_sharing.people_on(g.db, g.db.get(Guild, guild_id)) if int(p["user_id"]) not in seated]
     return jsonify(members=[m.to_dict() for m in members],
+                   inherited=inherited,
+                   can_edit=can_edit,
                    invites=[i.to_dict() for i in codes],
                    direct_invites=[i.to_dict() for i in direct],
                    invitations=[i.to_dict() for i in history],
@@ -225,14 +239,36 @@ def remove_member(guild_id: int, user_id: int):
     ok, err = _owner_or_403(guild_id)
     if not ok:
         return err
+    import bot_sharing
     row = g.db.get(GuildTeamMember, {"guild_id": guild_id, "user_id": user_id})
-    if row is None:
+    # Without a block, removing a seat would hand the person back to a whole-bot share.
+    # A seat holder is blocked even when their share is paused right now: it may come back.
+    shared = bot_sharing.has_share(g.db, user_id) if row is not None else any(
+        int(p["user_id"]) == user_id and not p["blocked"]
+        for p in bot_sharing.people_on(g.db, g.db.get(Guild, guild_id)))
+    if row is None and not shared:
         return jsonify(error="not_found"), 404
-    g.db.delete(row)
+    if row is not None:
+        g.db.delete(row)
+    if shared:
+        bot_sharing.block(g.db, user_id, guild_id)
     access.notify(g.db, user_id, "Team access removed",
                   "Your dashboard access to a server was removed.", "warning")
     g.db.commit()
     return jsonify(ok=True)
+
+
+@team_bp.post("/api/guilds/<int:guild_id>/team/members/<int:user_id>/allow")
+@login_required
+def allow_member(guild_id: int, user_id: int):
+    """Let a whole-bot share open this server again for someone removed from it."""
+    ok, err = _owner_or_403(guild_id)
+    if not ok:
+        return err
+    import bot_sharing
+    n = bot_sharing.unblock(g.db, user_id, guild_id)
+    g.db.commit()
+    return jsonify(ok=True) if n else (jsonify(error="not_found"), 404)
 
 
 @team_bp.post("/api/team/redeem")

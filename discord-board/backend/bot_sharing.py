@@ -3,8 +3,11 @@ after for you, now and later, as manager or viewer.
 
 bot_key is "official" (servers you manage that Guildizer itself serves) or "bot:<id>" (servers
 of a custom bot you own). A share is checked live on every request: it stops covering a server
-the moment you no longer manage it, or it moves to another bot. A seat given on one server
-(Team tab) wins over a share. Shares never allow changing teams, like seats (team_api._owner_or_403).
+the moment you no longer manage it, or it moves to another bot. "Manage" is what Discord last told
+us about the sharer: re-read when the shared person loads their servers (12 h old at most), and a
+share pauses when that is over MAX_UNVERIFIED old. A seat given on one server (Team tab) wins over a
+share, and removing someone there blocks shares on that server (BotShareBlock). Shares never allow
+changing teams, like seats (team_api._owner_or_403).
 
   GET    /api/bot-team/bots                       your bots that can be shared
   GET    /api/bot-team/mine                       shares other people gave you
@@ -26,7 +29,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, g, jsonify, request
 
 from auth import login_required
-from models import BotShare, BotShareInvite, CustomBot, Guild, User, UserGuild
+from models import BotShare, BotShareBlock, BotShareInvite, CustomBot, Guild, User, UserGuild
 
 bot_sharing_bp = Blueprint("bot_sharing", __name__)
 
@@ -34,6 +37,7 @@ OFFICIAL = "official"
 ROLES = ("manager", "viewer")
 MAX_PEOPLE = 10
 CODE_DAYS = 7
+MAX_UNVERIFIED = timedelta(days=7)
 
 
 def enabled() -> bool:
@@ -54,20 +58,87 @@ def _servers(db, owner_id: int, key: str):
             .filter(CustomBot.id == int(key[4:]), CustomBot.owner_user_id == owner_id))
 
 
+def _live_shares(db):
+    """Shares whose owner's server list was confirmed by Discord recently enough to trust."""
+    return (db.query(BotShare).join(User, User.id == BotShare.owner_id)
+            .filter(User.guilds_synced_at > datetime.utcnow() - MAX_UNVERIFIED))
+
+
+def is_blocked(db, user_id: int, guild_id: int) -> bool:
+    return db.get(BotShareBlock, {"guild_id": guild_id, "user_id": user_id}) is not None
+
+
 def share_role(db, user_id: int, guild_id: int):
     """'manager' | 'viewer' through a whole-bot share, else None."""
     if not enabled():
         return None
-    roles = {s.role for s in db.query(BotShare).filter(BotShare.user_id == user_id).all()
+    roles = {s.role for s in _live_shares(db).filter(BotShare.user_id == user_id).all()
              if _servers(db, s.owner_id, s.bot_key).filter(Guild.id == guild_id).first() is not None}
-    return "manager" if "manager" in roles else "viewer" if roles else None
+    if not roles or is_blocked(db, user_id, guild_id):
+        return None
+    return "manager" if "manager" in roles else "viewer"
 
 
 def shared_guild_ids(db, user_id: int) -> list[int]:
     if not enabled():
         return []
-    return [gu.id for s in db.query(BotShare).filter(BotShare.user_id == user_id).all()
-            for gu in _servers(db, s.owner_id, s.bot_key).all()]
+    ids = [gu.id for s in _live_shares(db).filter(BotShare.user_id == user_id).all()
+           for gu in _servers(db, s.owner_id, s.bot_key).all()]
+    if not ids:
+        return []
+    blocked = {gid for (gid,) in db.query(BotShareBlock.guild_id).filter(BotShareBlock.user_id == user_id)}
+    return [i for i in ids if i not in blocked]
+
+
+def refresh_sharers(db, user_id: int, sync_memberships) -> None:
+    """Re-read the server lists of the people who shared a bot with this user, when old, so a
+    sharer who lost Manage Server stops giving access. A few per call. Never raises."""
+    import account_link
+    if not enabled():
+        return
+    old = datetime.utcnow() - account_link.REFRESH_AFTER
+    owners = [o for (o,) in db.query(User.id).join(BotShare, BotShare.owner_id == User.id)
+              .filter(BotShare.user_id == user_id, User.refresh_token.isnot(None),
+                      User.guilds_synced_at.is_(None) | (User.guilds_synced_at < old))
+              .distinct().order_by(User.id).limit(3)]
+    for owner_id in owners:
+        account_link.refresh_memberships_if_stale(db, owner_id, sync_memberships)
+
+
+def people_on(db, guild: Guild) -> list[dict]:
+    """Everyone a whole-bot share covers this server for, blocked people included (Team tab)."""
+    if not enabled() or (guild.custom_bot_id is None and not guild.bot_present):
+        return []
+    key = OFFICIAL if guild.custom_bot_id is None else f"bot:{guild.custom_bot_id}"
+    q = (_live_shares(db).join(UserGuild, UserGuild.user_id == BotShare.owner_id)
+         .filter(BotShare.bot_key == key, UserGuild.guild_id == guild.id, UserGuild.can_manage.is_(True)))
+    if guild.custom_bot_id is not None:
+        q = q.join(CustomBot, CustomBot.owner_user_id == BotShare.owner_id).filter(CustomBot.id == guild.custom_bot_id)
+    blocked = {uid for (uid,) in db.query(BotShareBlock.user_id).filter(BotShareBlock.guild_id == guild.id)}
+    out = {}
+    for s in q.order_by(BotShare.id).all():
+        if s.user_id in out and s.role != "manager":
+            continue                                    # shared twice: the higher role counts
+        owner = db.get(User, s.owner_id)
+        out[s.user_id] = {**_person(db, s), "blocked": s.user_id in blocked,
+                          "shared_by": (owner.global_name or owner.username) if owner else None}
+    return list(out.values())
+
+
+def has_share(db, user_id: int) -> bool:
+    return db.query(BotShare.id).filter(BotShare.user_id == user_id).first() is not None
+
+
+def block(db, user_id: int, guild_id: int) -> None:
+    """The caller commits."""
+    if not is_blocked(db, user_id, guild_id):
+        db.add(BotShareBlock(guild_id=guild_id, user_id=user_id))
+
+
+def unblock(db, user_id: int, guild_id: int) -> int:
+    """The caller commits."""
+    return db.query(BotShareBlock).filter(BotShareBlock.guild_id == guild_id, BotShareBlock.user_id == user_id).delete(
+        synchronize_session=False)
 
 
 def forget_bot(db, bot_id: int) -> None:
@@ -80,6 +151,7 @@ def forget_user(db, user_id: int) -> int:
     """Everything this person shared or was given. The caller commits."""
     n = db.query(BotShare).filter((BotShare.user_id == user_id) | (BotShare.owner_id == user_id)).delete(
         synchronize_session=False)
+    db.query(BotShareBlock).filter(BotShareBlock.user_id == user_id).delete(synchronize_session=False)
     return n + db.query(BotShareInvite).filter(BotShareInvite.owner_id == user_id).delete(synchronize_session=False)
 
 
@@ -146,10 +218,11 @@ def _err(message, status):
     return jsonify(error=message, message=message), status
 
 
-def _refuse(key=None):
-    if not enabled():
+def _refuse(key, while_paused=False):
+    """`while_paused`: seeing who has access and ending it must work with the switch off."""
+    if not while_paused and not enabled():
         return _err("Sharing a whole bot is paused right now.", 503)
-    if key is not None and not _owns(g.db, g.user_id, key):
+    if not _owns(g.db, g.user_id, key):
         return _err("Bot not found", 404)
     return None
 
@@ -157,18 +230,17 @@ def _refuse(key=None):
 @bot_sharing_bp.get("/api/bot-team/bots")
 @login_required
 def list_bots():
-    if (no := _refuse()):
-        return no
     out = []
     keys = [OFFICIAL] + [f"bot:{b}" for (b,) in g.db.query(CustomBot.id).filter(
         CustomBot.owner_user_id == g.user_id).order_by(CustomBot.id)]
     for key in keys:
         count = _servers(g.db, g.user_id, key).count()
-        if key == OFFICIAL and not count:
-            continue        # nothing to share yet
+        people = _people(g.db, g.user_id, key).count()
+        if key == OFFICIAL and not count and not people:
+            continue        # nothing to share yet, and nobody to remove
         out.append({"key": key, "label": label(g.db, key), "kind": "official" if key == OFFICIAL else "custom",
-                    "group_count": count, "people": _people(g.db, g.user_id, key).count()})
-    return jsonify(bots=out)
+                    "group_count": count, "people": people})
+    return jsonify(bots=out, paused=not enabled())
 
 
 @bot_sharing_bp.get("/api/bot-team/mine")
@@ -197,16 +269,16 @@ def leave(share_id: int):
 @bot_sharing_bp.get("/api/bot-team/bots/<key>/team")
 @login_required
 def team(key: str):
-    if (no := _refuse(key)):
+    if (no := _refuse(key, while_paused=True)):
         return no
-    return jsonify(members=[_person(s) for s in _people(g.db, g.user_id, key).order_by(BotShare.id)],
+    return jsonify(members=[_person(g.db, s) for s in _people(g.db, g.user_id, key).order_by(BotShare.id)],
                    invites=[i.to_dict() for i in _open_codes(g.db, g.user_id, key).order_by(BotShareInvite.id)],
                    max_members=MAX_PEOPLE, group_count=_servers(g.db, g.user_id, key).count(),
-                   label=label(g.db, key))
+                   label=label(g.db, key), paused=not enabled())
 
 
-def _person(share: BotShare) -> dict:
-    user = g.db.get(User, share.user_id)
+def _person(db, share: BotShare) -> dict:
+    user = db.get(User, share.user_id)
     return {"user_id": str(share.user_id), "role": share.role, "email": None,
             "full_name": (user.global_name or user.username) if user else f"User {share.user_id}",
             "avatar_url": user.avatar_url() if user else None}
@@ -237,7 +309,7 @@ def create_code(key: str):
 @bot_sharing_bp.delete("/api/bot-team/bots/<key>/team/invites/<int:invite_id>")
 @login_required
 def cancel_code(key: str, invite_id: int):
-    if (no := _refuse(key)):
+    if (no := _refuse(key, while_paused=True)):
         return no
     n = _open_codes(g.db, g.user_id, key).filter(BotShareInvite.id == invite_id).delete(synchronize_session=False)
     g.db.commit()
@@ -255,16 +327,15 @@ def set_role(key: str, user_id: int):
         return _err("Member not found" if role else "Choose manager or viewer.", 404 if role else 400)
     share.role = role
     g.db.commit()
-    return jsonify(member=_person(share))
+    return jsonify(member=_person(g.db, share))
 
 
 @bot_sharing_bp.delete("/api/bot-team/bots/<key>/team/members/<int:user_id>")
 @login_required
 def remove(key: str, user_id: int):
     import access
-    # Ending access must work even while sharing is paused, so only ownership is checked.
-    if not _owns(g.db, g.user_id, key):
-        return _err("Bot not found", 404)
+    if (no := _refuse(key, while_paused=True)):
+        return no
     n = _people(g.db, g.user_id, key).filter(BotShare.user_id == user_id).delete(synchronize_session=False)
     if n:
         access.notify(g.db, user_id, "Team access removed",

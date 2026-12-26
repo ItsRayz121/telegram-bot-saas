@@ -71,7 +71,9 @@ def list_guilds():
             data["invite_url"] = _build_invite_url(guild.id)
         out.append(data)
         seen.add(guild.id)
-    # guilds granted via a team seat (Phase 18)
+    # guilds granted via a team seat (Phase 18) or a whole-bot share
+    import bot_sharing
+    bot_sharing.refresh_sharers(g.db, g.user_id, _sync_memberships)
     for gid in access.team_guild_ids(g.db, g.user_id):
         if gid in seen:
             continue

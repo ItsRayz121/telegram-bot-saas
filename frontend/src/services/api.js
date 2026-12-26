@@ -1508,7 +1508,7 @@ export const groupTeam = {
   botCancelInvite:  (key, inviteId)    => api.delete(`/api/group-team/bots/${encodeURIComponent(key)}/team/invites/${inviteId}`),
   botSetRole:       (key, uid, role)   => api.put(`/api/group-team/bots/${encodeURIComponent(key)}/team/members/${uid}`, { role }),
   botRemoveMember:  (key, uid)         => api.delete(`/api/group-team/bots/${encodeURIComponent(key)}/team/members/${uid}`),
-  botLeave:         (key)              => api.delete(`/api/group-team/bots/${encodeURIComponent(key)}/team/leave`),
+  botLeave:         (row)              => api.delete(`/api/group-team/bots/${encodeURIComponent(row.bot_key)}/team/leave`, { params: { share_id: row.id } }),
   mine:             ()                 => api.get('/api/group-team/mine'),
   redeem:       (code)            => api.post('/api/group-team/redeem', { code }),
 };

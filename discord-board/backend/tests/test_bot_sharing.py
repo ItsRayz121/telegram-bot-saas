@@ -9,6 +9,8 @@ import tempfile
 os.environ.setdefault("DATABASE_URL", f"sqlite:///{os.path.join(tempfile.mkdtemp(), 'share.db')}")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from datetime import datetime, timedelta  # noqa: E402
+
 import pytest  # noqa: E402
 
 OWNER, FRIEND, STRANGER = 8871, 8872, 8873
@@ -21,12 +23,12 @@ def w():
     import auth
     from config import Config
     from database import SessionLocal, init_db
-    from models import (BotShare, BotShareInvite, CustomBot, Guild, GuildTeamMember, User, UserGuild)
+    from models import (BotShare, BotShareBlock, BotShareInvite, CustomBot, Guild, GuildTeamMember, User, UserGuild)
     init_db()
     db = SessionLocal()
 
     def clean():
-        for m, c in ((BotShare, BotShare.owner_id), (BotShareInvite, BotShareInvite.owner_id), (UserGuild, UserGuild.user_id),
+        for m, c in ((BotShare, BotShare.owner_id), (BotShareBlock, BotShareBlock.user_id), (BotShareInvite, BotShareInvite.owner_id), (UserGuild, UserGuild.user_id),
                      (GuildTeamMember, GuildTeamMember.user_id), (CustomBot, CustomBot.owner_user_id)):
             if m is CustomBot:
                 db.query(Guild).filter(Guild.id.in_((A, B, C, D))).delete(synchronize_session=False)
@@ -34,7 +36,7 @@ def w():
         db.query(User).filter(User.id.in_((OWNER, FRIEND, STRANGER))).delete(synchronize_session=False)
         db.commit()
     clean()
-    db.add_all([User(id=OWNER, username="olga"), User(id=FRIEND, username="finn"), User(id=STRANGER, username="stan")])
+    db.add_all([User(id=OWNER, username="olga", guilds_synced_at=datetime.utcnow()), User(id=FRIEND, username="finn"), User(id=STRANGER, username="stan")])
     db.flush()
     bot = CustomBot(owner_user_id=OWNER, application_id=1, bot_user_id=88710, bot_username="GateBot", token_encrypted="x")
     db.add(bot)
@@ -143,7 +145,10 @@ def test_own_code_expired_code_and_kill_switch(w, monkeypatch):
     share(w, "official")
     assert opens(w.fr) == {A, B}
     monkeypatch.setenv("GUILD_BOT_SHARING", "0")
-    assert opens(w.fr) == set() and w.own.get("/api/bot-team/bots").status_code == 503
+    paused = w.own.get("/api/bot-team/bots").get_json()
+    assert opens(w.fr) == set() and paused["paused"] and paused["bots"][0]["people"] == 1
+    assert w.own.get("/api/bot-team/bots/official/team").get_json()["members"]              # who to remove is still visible
+    assert w.own.post("/api/bot-team/bots/official/team/invites", json={}).status_code == 503
     assert w.own.delete(f"/api/bot-team/bots/official/team/members/{FRIEND}").status_code == 200
 
 
@@ -167,3 +172,86 @@ def test_a_shared_manager_cannot_move_a_server_to_their_own_bot(w):
     w.db.expire_all()
     assert w.db.get(Guild, A).custom_bot_id is None
     assert w.own.post(f"/api/custom-bots/{w.bot}/guilds/{A}").status_code == 200
+
+
+def test_removing_a_seat_or_blocking_beats_the_share(w):
+    from models import GuildTeamMember
+    team = f"/api/guilds/{A}/team"
+    share(w, "official")
+    w.db.add(GuildTeamMember(guild_id=A, user_id=FRIEND, role="viewer"))
+    w.db.commit()
+    assert w.own.delete(f"{team}/members/{FRIEND}").status_code == 200
+    assert opens(w.fr) == {B}                                   # not raised to the share's manager role
+    assert {g["id"] for g in w.fr.get("/api/guilds").get_json()["guilds"]} == {str(B)}
+    seen = w.own.get(team).get_json()["inherited"]
+    assert [(p["user_id"], p["blocked"], p["shared_by"]) for p in seen] == [(str(FRIEND), True, "olga")]
+    assert w.own.delete(f"{team}/members/{FRIEND}").status_code == 404
+    assert w.fr.post(f"/api/guilds/{B}/team/members/{FRIEND}/allow").status_code == 403
+    assert w.own.post(f"{team}/members/{FRIEND}/allow").status_code == 200
+    assert opens(w.fr) == {A, B}
+    assert w.own.delete(f"{team}/members/{FRIEND}").status_code == 200       # block without a seat
+    assert opens(w.fr) == {B}
+    assert w.own.delete(f"{team}/members/{STRANGER}").status_code == 404
+
+
+def test_a_shared_manager_sees_no_codes_and_no_payments(w):
+    share(w, "official")
+    assert w.own.post(f"/api/guilds/{A}/team/invites", json={}).status_code == 201
+    mine, theirs = (c.get(f"/api/guilds/{A}/team").get_json() for c in (w.own, w.fr))
+    assert mine["invites"] and mine["can_edit"] and theirs["invites"] == [] and theirs["can_edit"] is False
+    assert w.own.get(f"/api/guilds/{A}/billing/history").status_code == 200
+    assert w.fr.get(f"/api/guilds/{A}/billing/history").status_code == 403
+
+
+def test_share_pauses_when_the_owners_servers_cannot_be_confirmed(w):
+    from models import User
+    share(w, "official")
+    for at, want in ((None, set()), (datetime.utcnow() - timedelta(days=8), set()), (datetime.utcnow(), {A, B})):
+        w.db.query(User).filter_by(id=OWNER).update({"guilds_synced_at": at})
+        w.db.commit()
+        assert opens(w.fr) == want
+
+
+def test_loading_servers_rechecks_the_owner_with_discord(w, monkeypatch):
+    import account_link
+    import discord_api
+    from models import User
+    share(w, "official")
+    owner = w.db.get(User, OWNER)
+    account_link.store_refresh_token(owner, "r1")
+    old = datetime.utcnow() - timedelta(hours=13)
+    owner.guilds_synced_at = old
+    w.db.commit()
+    calls = []
+
+    def down(tok):
+        calls.append(tok)
+        raise RuntimeError("discord down")
+    monkeypatch.setattr(discord_api, "refresh_token", down)
+    assert len(w.fr.get("/api/guilds").get_json()["guilds"]) == 2
+    w.db.expire_all()
+    assert calls == ["r1"] and w.db.get(User, OWNER).guilds_synced_at == old        # a failure confirms nothing
+    monkeypatch.setattr(discord_api, "refresh_token", lambda t: {"access_token": "a", "refresh_token": "r2"})
+    monkeypatch.setattr(discord_api, "get_user_guilds", lambda t: [{"id": str(A), "name": "A", "owner": True, "permissions": "0"},
+                                                                    {"id": str(B), "name": "B", "permissions": "0"}])
+    assert {g["id"] for g in w.fr.get("/api/guilds").get_json()["guilds"]} == {str(A)}      # demoted on B
+    assert opens(w.fr) == {A}
+
+
+def test_disconnecting_pauses_shares_and_deleting_the_account_ends_them(w):
+    from models import BotShare, User
+    share(w, "official")
+    assert w.own.post("/auth/telegizer/unlink", json={}).status_code == 200
+    assert opens(w.fr) == set() and w.db.query(BotShare).filter_by(owner_id=OWNER).count() == 1
+    import app as appmod
+    import auth
+    from config import Config
+    w.db.expire_all()
+    w.db.query(User).filter_by(id=OWNER).update({"guilds_synced_at": datetime.utcnow()})
+    w.db.commit()
+    c = appmod.app.test_client()
+    c.set_cookie(Config.SESSION_COOKIE_NAME, auth._issue_session(OWNER, epoch=1))     # signed in again
+    assert opens(w.fr) == {A, B}
+    assert c.post("/auth/telegizer/unlink", json={"all": True}).status_code == 200
+    w.db.expire_all()
+    assert opens(w.fr) == set() and w.db.query(BotShare).filter_by(owner_id=OWNER).count() == 0

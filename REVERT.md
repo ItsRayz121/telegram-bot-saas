@@ -6103,6 +6103,33 @@ git push origin main
 ### Safety properties (verified, not assumed)
 - `discord-board/backend/tests/test_bot_sharing.py`: a share covers only servers the owner manages on that bot, codes work once, a viewer can't write, a shared manager can't invite others, removing someone works even with the switch off, deleting a bot deletes its shares.
 
+## `<sha: see git log "fix(team): close gaps in whole-bot sharing">` — whole-bot sharing: gaps closed
+**Date:** 2026-12-26 · **Risk:** medium · **Touches:** who can open a Discord server's dashboard, who sees its payment history
+
+### What changed
+- Removing someone on a server's Settings › Team also blocks whole-bot shares for them on that server (new table `bot_share_blocks`). The tab lists people who get in through a whole bot, with Block / Allow.
+- A share pauses when Discord has not confirmed the sharer's servers for 7 days, or when the sharer disconnects Discord. It works again after they connect. When the shared person loads their servers, the sharer's list is re-read from Discord if it is older than 12 hours.
+- Deleting a Telegizer account, or a custom bot removed after Pro ended, deletes the whole-bot shares and open codes that belonged to it.
+- Open access codes and payment history are shown only to people with Manage Server on Discord.
+- Telegram: leaving one shared bot leaves only that owner's share.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ⚠️ **People blocked on one server get in again** through their whole-bot share: the older code ignores `bot_share_blocks`. Set `GUILD_BOT_SHARING=0` first if that matters.
+- ⚠️ Shares and codes already deleted do not come back; the owner makes a new code.
+
+### Kill switches (Guildizer API)
+- `GUILD_BOT_SHARING=0` ends whole-bot access. Owners can still see and remove people while it is off.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_bot_sharing.py`: a removed seat never turns into a higher role, a failed Discord check does not make an old list look fresh, disconnecting pauses shares and account deletion ends them.
+- `backend/tests/test_group_features_batch.py`: leaving one official-bot share keeps the other owner's.
+
 ## Template — copy this for the next change
 
 ```markdown

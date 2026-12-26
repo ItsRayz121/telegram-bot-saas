@@ -730,6 +730,7 @@ def telegizer_unlink():
     if uid is None:
         return jsonify(error="unauthorized"), 401
     body = request.get_json(silent=True) or {}
+    import bot_sharing
     db = SessionLocal()
     try:
         ids = {uid}
@@ -743,6 +744,11 @@ def telegizer_unlink():
             if u is not None:
                 account_link.store_refresh_token(u, None)
                 u.session_epoch = int(u.session_epoch or 0) + 1      # end Discord sessions too
+                # We can't check their servers any more: whole-bot shares they gave pause until
+                # they connect Discord again.
+                u.guilds_synced_at = None
+            if body.get("all") is True:      # the account is going away: end the shares for good
+                bot_sharing.forget_user(db, did)
         db.commit()
     finally:
         db.close()

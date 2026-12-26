@@ -165,9 +165,11 @@ export default function GuildizerServers() {
     setRefreshing(true);
     const [list] = await Promise.allSettled([guildizerApi.get('/api/guilds'), loadBots()]);
     if (list.status === 'fulfilled') {
-      const guilds = list.value.data?.guilds || [];
+      const data = list.value.data;
+      const guilds = data?.guilds || [];
       guildListCache.save(guilds);
-      setState((s) => ({ ...s, guilds }));
+      setState((s) => ({ ...s, guilds, inviteUrl: data?.invite_url || s.inviteUrl, fullAccess: data?.full_access_invite !== false }));
+      setError(null);
     } else setError('Could not refresh your servers. Try again.');
     setRefreshing(false);
   };
@@ -398,7 +400,7 @@ export function ManageServersView({
               count={visibleGuilds.length}
               navigate={navigate}
               onViewPerms={() => onViewPerms(g)}
-              onUnlink={() => onUnlink(g)}
+              onUnlink={g.via_team ? undefined : () => onUnlink(g)}
               fullAccess={fullAccess}
             />
           ))}
@@ -766,7 +768,7 @@ export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unli
               >
                 Analytics
               </Button>
-              {!guild.via_team && <Tooltip describeChild title={unlinkTitle}>
+              {onUnlink && <Tooltip describeChild title={unlinkTitle}>
                 <span style={{ flex: 1, display: 'flex' }}>
                   <Button
                     size="small"

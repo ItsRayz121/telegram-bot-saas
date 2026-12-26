@@ -206,6 +206,8 @@ def test_live_run_walks_the_stages_once_each_and_never_skips(db, monkeypatch):
     db = SessionLocal()
     bot = make_bot(db, OWNER_FREE, 9810)
     db.query(Guild).filter(Guild.id == G_FREE).update({"custom_bot_id": bot.id})
+    from models import BotShare
+    db.add(BotShare(bot_key=f"bot:{bot.id}", owner_id=OWNER_FREE, user_id=OWNER_PRO))
     db.commit()
     bid = bot.id
     db.close()
@@ -234,6 +236,7 @@ def test_live_run_walks_the_stages_once_each_and_never_skips(db, monkeypatch):
     assert fresh(CustomBot, bid) is None
     s = SessionLocal()
     assert s.get(Guild, G_FREE).custom_bot_id is None            # server falls back to the official bot
+    assert s.query(BotShare).filter_by(bot_key=f"bot:{bid}").count() == 0
     s.close()
     SessionLocal.remove()
     names = notifications(OWNER_FREE)[titles_before:]

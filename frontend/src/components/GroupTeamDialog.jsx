@@ -46,6 +46,7 @@ export function GroupTeamPanel({ group, bot, open = true }) {
   const [botUsername, setBotUsername] = useState('');
   const [max, setMax] = useState(10);
   const [groupCount, setGroupCount] = useState(null);
+  const [paused, setPaused] = useState(false);
   const [role, setRole] = useState('manager');
 
   const load = useCallback(async () => {
@@ -54,7 +55,7 @@ export function GroupTeamPanel({ group, bot, open = true }) {
       const { data } = await api.get(id);
       setMembers(data.members || []); setInvites(data.invites || []); setMax(data.max_members);
       setDirectInvites(data.direct_invites || []); setDirectEnabled(!!data.direct_enabled);
-      setInherited(data.inherited || []); setGroupCount(data.group_count ?? null); setError('');
+      setInherited(data.inherited || []); setGroupCount(data.group_count ?? null); setPaused(!!data.paused); setError('');
     } catch (e) {
       setError(e?.response?.data?.error || 'Could not load team access.');
     }
@@ -117,13 +118,15 @@ export function GroupTeamPanel({ group, bot, open = true }) {
         </Box>
         {error && <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
 
+        {paused && <Alert severity="info" sx={{ mb: 2 }}>Sharing is paused right now, so nobody here has access. You can still remove people.</Alert>}
+
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }}>
           <ToggleButtonGroup size="small" color="primary" exclusive value={role} onChange={(_, v) => v && setRole(v)}
             aria-label="Role for the new access code">
             <ToggleButton value="manager" sx={{ textTransform: 'none' }}>Manager</ToggleButton>
             <ToggleButton value="viewer" sx={{ textTransform: 'none' }}>Viewer</ToggleButton>
           </ToggleButtonGroup>
-          <Button variant="contained" size="small" startIcon={<PersonAdd />} disabled={busy} sx={{ whiteSpace: 'nowrap' }}
+          <Button variant="contained" size="small" startIcon={<PersonAdd />} disabled={busy || paused} sx={{ whiteSpace: 'nowrap' }}
             onClick={() => run(() => api.createInvite(id, role), 'Access code created')}>
             Create code
           </Button>
@@ -231,7 +234,7 @@ export function GroupTeamPanel({ group, bot, open = true }) {
                   <ListItem key={m.user_id} disableGutters
                     secondaryAction={(
                       <Stack direction="row" spacing={0.5} alignItems="center">
-                        <Select size="small" value={m.role} disabled={busy}
+                        <Select size="small" value={m.role} disabled={busy || paused}
                           onChange={(e) => run(() => api.setRole(id, m.user_id, e.target.value))}>
                           <MenuItem value="manager">Manager</MenuItem>
                           <MenuItem value="viewer">Viewer</MenuItem>

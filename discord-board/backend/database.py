@@ -34,7 +34,7 @@ def _close_to_public_api() -> None:
     can't read them. This app connects as the owner and isn't affected. Never raises."""
     if engine.dialect.name != "postgresql":
         return
-    for table in ("bot_shares", "bot_share_invites"):
+    for table in ("bot_shares", "bot_share_invites", "bot_share_blocks"):
         try:
             with engine.begin() as conn:
                 # Only while still open: ALTER TABLE locks the table.

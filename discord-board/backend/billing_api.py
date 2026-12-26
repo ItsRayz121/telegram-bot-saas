@@ -172,10 +172,14 @@ def nowpayments_ipn():
 @login_required
 def billing_history(guild_id: int):
     """Payment history + pending-invoice recovery (Phase 18). Subscriptions are
-    the ledger: pending rows still expose their checkout for recovery."""
+    the ledger: pending rows still expose their checkout for recovery.
+    Only for people with Manage Server on Discord: helpers never see payments."""
     guild, err = _ctx(guild_id)
     if err:
         return err
+    membership = g.db.get(UserGuild, {"user_id": g.user_id, "guild_id": guild_id})
+    if membership is None or not membership.can_manage:
+        return jsonify(error="owner_only", history=[]), 403
     rows = (
         g.db.query(Subscription)
         .filter(Subscription.guild_id == guild_id)

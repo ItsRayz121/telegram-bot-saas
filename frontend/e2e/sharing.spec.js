@@ -92,3 +92,76 @@ test('account Settings lists the bots of both platforms', async ({ page }) => {
   await page.getByText('GateBot', { exact: true }).click();
   await expect(page.getByRole('dialog').getByText('Share all servers of GateBot')).toBeVisible();
 });
+
+test('leaving a Telegram share names that one share', async ({ page }) => {
+  await prepare(page);
+  await page.route('**/api/group-team/mine', (r) => json(r, { bots: ['Ali', 'Sara'].map((n, i) => (
+    { id: i + 1, bot_key: '__official__', label: 'Official bot', role: 'manager', group_count: 2, owner_name: n })) }));
+  const left = [];
+  await page.route('**/api/group-team/bots/__official__/team/leave*', (r) => { left.push(new URL(r.request().url()).search); return json(r, { ok: true }); });
+  page.on('dialog', (d) => d.accept());
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Team members', exact: true }).click();
+  await page.getByRole('listitem').filter({ hasText: 'from Sara' }).getByRole('button', { name: 'Leave' }).click();
+  await expect.poll(() => left).toEqual(['?share_id=2']);
+});
+
+test('sharing paused: people can still be removed', async ({ page }) => {
+  await prepare(page);
+  await page.route('**/api/bot-team/bots', (r) => json(r, { bots: BOTS.discord, paused: true }));
+  await page.route('**/api/bot-team/bots/*/team', (r) => json(r, { members: [{ user_id: '88', full_name: 'Finn', role: 'manager' }], invites: [], max_members: 10, group_count: 2, paused: true }));
+  await page.goto('/guildizer');
+  await page.getByRole('button', { name: 'Share a whole bot' }).click();
+  await expect(page.getByText('Sharing is paused right now. You can still remove people.')).toBeVisible();
+  await page.getByRole('dialog').getByText('Guildizer', { exact: true }).click();
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Share all' });
+  await expect(dialog.getByRole('button', { name: 'Create code' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Remove access' })).toBeEnabled();
+});
+
+test('Refresh clears the offline warning', async ({ page }) => {
+  await prepare(page);
+  let up = false;
+  await page.addInitScript(() => localStorage.setItem('guildizer_servers_cache', JSON.stringify({ savedAt: Date.now(), guilds: [] })));
+  await page.route('**/api/guilds', (r) => (up ? json(r, { invite_url: 'https://example.test/add', guilds: [] }) : json(r, {}, 500)));
+  await page.goto('/guildizer');
+  const warning = page.getByText("Couldn't refresh your servers just now.");
+  await expect(warning).toBeVisible();
+  up = true;
+  await page.getByRole('button', { name: 'Refresh' }).first().click();
+  await expect(warning).toHaveCount(0);
+});
+
+test('server Team tab: whole-bot people can be blocked by the owner, and helpers only look', async ({ page }) => {
+  await prepare(page);
+  const team = { enabled: true, direct_enabled: true, your_role: 'owner', can_edit: true, members: [], invites: [], invitations: [], direct_invites: [],
+    inherited: [{ user_id: '88', full_name: 'Finn', role: 'manager', shared_by: 'ali', blocked: false }] };
+  await page.route('**/api/guilds/101/team', (r) => json(r, team));
+  await page.route('**/api/guilds/101/team/members/88', (r) => { team.inherited[0].blocked = true; return json(r, { ok: true }); });
+  await page.route('**/api/guilds/101/team/members/88/allow', (r) => { team.inherited[0].blocked = false; return json(r, { ok: true }); });
+  await page.goto('/guildizer/servers/101?tab=Settings&sub=Team');
+  await expect(page.getByText('manager · shared by ali')).toBeVisible();
+  await noSideScroll(page);
+  await page.getByRole('button', { name: 'Block', exact: true }).click();
+  await expect(page.getByText('blocked on this server · shared by ali')).toBeVisible();
+  await shot(page, 'team-tab');
+  await page.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(page.getByText('manager · shared by ali')).toBeVisible();
+  Object.assign(team, { your_role: 'manager', can_edit: false });
+  await page.reload();
+  await expect(page.getByText('Only people with Manage Server on Discord can change the team.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Block', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New code' })).toHaveCount(0);
+});
+
+test('old team: open invites can be cancelled', async ({ page }) => {
+  await prepare(page);
+  const team = { id: 1, name: 'Acme', members: [{ user_id: 1, email: 'e2e@example.com', role: 'owner' }], pending_invites: [{ id: 7, invited_email: 'wrong@example.com', role: 'member' }] };
+  await page.route('**/api/team', (r) => json(r, { team }));
+  await page.route('**/api/team/invites/7', (r) => { team.pending_invites = []; return json(r, { ok: true }); });
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Old team list: Acme', exact: true }).click();
+  await expect(page.getByText('wrong@example.com')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel invite' }).click();
+  await expect(page.getByText('wrong@example.com')).toHaveCount(0);
+});
