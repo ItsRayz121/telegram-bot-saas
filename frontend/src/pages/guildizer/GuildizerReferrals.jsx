@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box, Container, Typography, Card, CardContent, Button, Chip,
-  LinearProgress, Table, TableBody, TableCell, TableRow, Skeleton, Avatar,
+  LinearProgress, Table, TableBody, TableCell, TableRow, Skeleton,
 } from '@mui/material';
 import {
   CardGiftcard, ArrowBack, EmojiEvents, People, CheckCircle,
 } from '@mui/icons-material';
 import { referrals as referralsApi } from '../../services/api';
+import HelpTip from '../../components/HelpTip';
 import ReferralLinks from '../../components/ReferralLinks';
 
 // Same account-level referral system as Telegizer — Guildizer shares the unified
@@ -60,20 +61,6 @@ function MilestoneCard({ milestone, total }) {
   );
 }
 
-function StepBadge({ n, label, sub }) {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
-      <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', fontSize: '0.85rem', fontWeight: 600, flexShrink: 0 }}>
-        {n}
-      </Avatar>
-      <Box>
-        <Typography variant="body2" fontWeight={600}>{label}</Typography>
-        <Typography variant="caption" color="text.secondary">{sub}</Typography>
-      </Box>
-    </Box>
-  );
-}
-
 export default function GuildizerReferrals() {
   const navigate = useNavigate();
   const [stats, setStats] = useState(null);
@@ -97,22 +84,24 @@ export default function GuildizerReferrals() {
         Back to Guildizer
       </Button>
 
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
         <CardGiftcard color="primary" />
-        <Typography variant="h5" fontWeight={600}>Invite Friends — Earn Free Pro</Typography>
+        <Typography variant="h5" component="h1" fontWeight={600} sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' } }}>Invite friends, earn Pro</Typography>
+          <HelpTip title="How it works">
+            {() => (
+              <Box component="ol" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 14, color: 'text.secondary', mb: 0.5 } }}>
+                <li>Copy a link and share it anywhere. Both links count for you.</li>
+                <li>A friend signs up with it and activates their account.</li>
+                <li>You get Pro time by itself: 7 days at 3 friends, 1 month at 10. It covers Telegizer, Echo and Guildizer.</li>
+              </Box>
+            )}
+          </HelpTip>
       </Box>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Share your link. When friends sign up and activate, you earn free Pro time automatically —
-        it unlocks Pro across Telegizer, Echo and Guildizer on the same account.
-      </Typography>
 
       {/* Share links */}
       <Card sx={{ mb: 3, border: '1px solid', borderColor: 'primary.main', borderRadius: 2, bgcolor: 'rgba(88,101,242,0.05)' }}>
         <CardContent sx={{ p: { xs: 2, sm: 2.5 }, '&:last-child': { pb: { xs: 2, sm: 2.5 } } }}>
           <ReferralLinks refCode={refCode} botUsername={botUsername} primary="web" />
-          <Typography variant="caption" color="text.disabled" sx={{ display: 'block', mt: 1 }}>
-            Either link credits you — friends are tracked to the same referral code.
-          </Typography>
         </CardContent>
       </Card>
 
@@ -175,17 +164,6 @@ export default function GuildizerReferrals() {
         </Card>
       )}
 
-      {/* How it works */}
-      <Card sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
-        <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-          <Typography variant="subtitle2" fontWeight={600} mb={2}>How it works</Typography>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <StepBadge n="1" label="Copy your link" sub="Share the Website or Telegram link anywhere — Discord, Twitter, email." />
-            <StepBadge n="2" label="Friend signs up" sub="They register using your unique referral link. Both links credit you." />
-            <StepBadge n="3" label="You earn automatically" sub="Hit 3 referrals → 7 days Pro. Hit 10 → 1 month Pro. No action needed." />
-          </Box>
-        </CardContent>
-      </Card>
     </Container>
   );
 }

@@ -15,18 +15,18 @@ custom bots) and Guildizer (official and custom bots) wherever the same screen e
 - [x] Billing tab: right plan name, no upgrade or "not configured" text when covered
 
 ## Phase 2: small layout fixes
-- [ ] "?" after the label everywhere (Settings, others found by search)
-- [ ] Card header badges stay on the title line (Extended rules, Smart moderation)
-- [ ] Extended rules: each rule on one line
-- [ ] Role order warning only inside "Level -> role milestones"
-- [ ] Spam list, flagged members, social alerts, invite topic, invite rewards, report admins, protection activity: text behind "?"
-- [ ] Reported messages card collapses
-- [ ] Audit log collapses
-- [ ] Analytics: members/channels/roles first, then the period buttons
-- [ ] AI activity: even gaps, model link removed (setting exists under AI)
-- [ ] Question bank: counts on one tidy line
-- [ ] Referrals: text and "How it works" behind "?"
-- [ ] Message previews and rank card preview show the real logo or bot picture
+- [x] "?" after the label everywhere (Settings, others found by search)
+- [x] Card header badges stay on the title line (Extended rules, Smart moderation)
+- [x] Extended rules: each rule on one line
+- [x] Role order warning only inside "Level -> role milestones"
+- [x] Spam list, flagged members, social alerts, invite topic, invite rewards, report admins, protection activity: text behind "?"
+- [ ] Reported messages card collapses (could not reproduce; the long list goes in Phase 5)
+- [x] Audit log collapses
+- [x] Analytics: members/channels/roles first, then the period buttons
+- [x] AI activity: even gaps, model link removed (setting exists under AI)
+- [x] Question bank: counts on one tidy line
+- [x] Referrals: text and "How it works" behind "?"
+- [x] Message previews and rank card preview show the real logo or bot picture
 
 ## Phase 3: campaigns (shared workspace)
 - [ ] Entry card: text behind "?", equal buttons

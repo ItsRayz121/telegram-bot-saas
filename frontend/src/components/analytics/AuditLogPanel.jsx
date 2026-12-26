@@ -177,12 +177,6 @@ export default function AuditLogPanel({
 
   return (
     <>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        {isOfficial
-          ? 'Moderation actions (warnings, mutes, kicks, bans, AutoMod removals) recorded for this group.'
-          : 'Moderation actions (warnings, mutes, kicks, bans, AutoMod removals) recorded by your bot in this group.'}
-      </Typography>
-
       {summary.error && !s ? <InsightError message={summary.error} onRetry={summary.reload} /> : (
         <>
           <StatGrid>
@@ -214,6 +208,8 @@ export default function AuditLogPanel({
         </>
       )}
 
+      <Panel collapseId="analytics.audit.log" title="Audit log" defaultOpen
+        subtitle={`Warnings, mutes, kicks, bans and AutoMod removals ${isOfficial ? 'recorded for this group' : 'recorded by your bot in this group'}.`}>
       <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
         <PeriodChips value={period} options={AUDIT_PERIODS} onChange={reset(onPeriod)} ariaLabel="Audit log period" />
         <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_, v) => v && onMode(v)} aria-label="Audit log view">
@@ -267,6 +263,7 @@ export default function AuditLogPanel({
           </>
         )
       )}
+      </Panel>
     </>
   );
 }

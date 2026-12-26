@@ -1,5 +1,6 @@
 import React from 'react';
 import { TextField } from '@mui/material';
+import HelpTip from './HelpTip';
 
 export const MAX_INVITE_XP = 1000;
 
@@ -21,8 +22,12 @@ export default function InviteRewardField({ value, onChange }) {
       value={value ?? 0}
       inputProps={{ min: 0, max: MAX_INVITE_XP, step: 1 }}
       onChange={(e) => onChange(clampInviteXp(e.target.value))}
-      helperText={'XP a member earns for each new person who joins with their personal link (members get it by sending /myinvite). '
-        + '0 turns it off. Each person is rewarded once, no XP for inviting yourself, and the XP & Levels system must be on.'}
+      InputProps={{ endAdornment: (
+        <HelpTip title="XP per invite">
+          A member earns this for each new person who joins with their personal link (they get it with /myinvite).
+          0 turns it off. Each person counts once, nobody earns XP for inviting themselves, and XP &amp; Levels must be on.
+        </HelpTip>
+      ) }}
     />
   );
 }

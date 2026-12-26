@@ -391,7 +391,7 @@ async function giveawaysFlow(page, base, { name, fill, sent }) {
     return json(r, { ok: true }, path ? 200 : 201);
   });
   return async () => {
-    await expect(page.getByRole('heading', { name: 'Giveaways' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('heading', { name: 'Giveaways' }).or(page.getByRole('button', { name: /^Giveaways/ })).first()).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('No giveaway is running.')).toBeVisible();
     await page.getByRole('button', { name: 'New giveaway' }).click();
     const dialog = page.getByRole('dialog');
@@ -482,7 +482,7 @@ async function stubExtras(page, base, extra) {
 }
 
 async function suggestionsFlow(page, calls, name, pick, sent) {
-  await expect(page.getByRole('heading', { name: 'Suggestions' })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('heading', { name: 'Suggestions' }).or(page.getByRole('button', { name: /^Suggestions/ })).first()).toBeVisible({ timeout: 20000 });
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
   await page.getByLabel('Take suggestions').check();
   await pick();
@@ -499,7 +499,7 @@ async function suggestionsFlow(page, calls, name, pick, sent) {
 }
 
 async function birthdaysFlow(page, calls, name, pick, sent) {
-  await expect(page.getByRole('heading', { name: 'Birthdays' })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('heading', { name: 'Birthdays' }).or(page.getByRole('button', { name: /^Birthdays/ })).first()).toBeVisible({ timeout: 20000 });
   await page.getByLabel('Congratulate members').check();
   await pick();
   await page.getByLabel('Post at').click();
@@ -643,7 +643,7 @@ async function spamListFlow(page, api) {
     await page.getByRole('dialog').getByRole('button', { name: 'Ban here' }).click();
     await expect.poll(() => calls.some((c) => c[0] === '11/ban')).toBe(true);
 
-    await page.getByLabel('Remove confirmed spammers automatically').check();
+    await page.getByLabel('Remove confirmed spammers', { exact: true }).check();
     await page.getByRole('button', { name: /^Save/ }).first().click();
     await expect.poll(() => state.saved?.spam_list?.auto_ban).toBe(true);
   } };

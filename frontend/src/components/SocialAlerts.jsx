@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
+  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
   IconButton, Link, MenuItem, Stack, Switch, TextField, Typography,
 } from '@mui/material';
 import { Add, DeleteOutlined, EditOutlined, RssFeed, YouTube, AlternateEmail } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import EmptyState from './EmptyState';
+import HelpTip from './HelpTip';
 
 const KINDS = {
   youtube: { label: 'YouTube channel', source: 'Channel link or @name', example: '@mychannel', icon: YouTube, every: 'Checked every 10 minutes.' },
@@ -79,14 +80,12 @@ export default function SocialAlerts({ api, place, target, campaignsUrl, billing
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap', mb: 2 }}>
-        <Box sx={{ flex: '1 1 220px', minWidth: 0 }}>
-          <Typography variant="h6" component="h2" fontWeight={600}>Social alerts</Typography>
-          <Typography variant="body2" color="text.secondary">
-            The bot posts here when a channel, website or account you follow has something new. {active} of {limit} active.
-          </Typography>
-        </Box>
-        <Button variant="contained" startIcon={<Add />} onClick={() => openForm(null)} disabled={full}>Add alert</Button>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 2 }}>
+        <Typography variant="h6" component="h2" fontWeight={600} noWrap sx={{ fontSize: { xs: '1rem', sm: '1.25rem' } }}>Social alerts</Typography>
+        <HelpTip title="Social alerts">The bot posts here when a channel, website or account you follow has something new.</HelpTip>
+        <Chip size="small" variant="outlined" label={`${active} of ${limit}`} aria-label={`${active} of ${limit} active`} />
+        <Box sx={{ flex: 1 }} />
+        <Button size="small" variant="contained" startIcon={<Add />} onClick={() => openForm(null)} disabled={full} sx={{ flexShrink: 0 }}>Add alert</Button>
       </Box>
 
       {data.kill_switch && <Alert severity="warning" sx={{ mb: 2 }}>Social alerts are paused for maintenance.</Alert>}

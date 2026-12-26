@@ -121,7 +121,8 @@ export default function DailyBars({ series, keys, dateKey = 'date', height = 132
           <Typography key={`t-${r.day}-${i}`} variant="caption" color="text.disabled" sx={{
             textAlign: 'center', fontSize: 11, mt: 0.5, whiteSpace: 'nowrap', borderTop: '1px solid', borderColor: 'divider', pt: 0.5,
           }}>
-            {i % tickEvery === 0 || i === rows.length - 1 ? shortDay(r.day) : ' '}
+            {/* Counted from the newest day, so today is always labelled and never overlaps its neighbour. */}
+            {(rows.length - 1 - i) % tickEvery === 0 ? shortDay(r.day) : ' '}
           </Typography>
         ))}
       </Box>

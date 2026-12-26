@@ -10,7 +10,7 @@ const { setup, json, ago } = require('./discord-stubs');
 
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, `gz-layout-${name}-${test.info().project.name}.png`), fullPage: true });
 
-test('slim header; role order flagged on the Roles tab with a ! (details behind it)', async ({ page }) => {
+test('slim header; role order flagged in the milestones card with a ! (details behind it)', async ({ page }) => {
   await setup(page);
   await page.goto('/guildizer/servers/101');
   await expect(page.getByText('BitgetWallet Pakistan').first()).toBeVisible({ timeout: 20000 });
@@ -22,13 +22,18 @@ test('slim header; role order flagged on the Roles tab with a ! (details behind 
   await page.getByText('Engagement', { exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Raids' })).toHaveCount(0);
   await page.goto('/guildizer/servers/101?tab=Members&sub=Roles');
-  await expect(page.getByText('Guildizer’s role is below 6 of your roles')).toBeVisible({ timeout: 20000 });
-  await expect(page.getByText('Moderator, BD, Creator and 3 more')).toHaveCount(0);
+  await expect(page.getByText('Award history')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/^Role order/)).toHaveCount(0);
+  await shot(page, 'roles');
+  // The warning lives where the order matters: inside "Level → role milestones".
+  await page.goto('/guildizer/servers/101?tab=Members&sub=XP+%26+Roles');
+  const card = page.getByRole('button', { name: /^Level → role milestones/ });
+  await expect(card).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/^Role order/)).toBeHidden();
+  await card.click({ position: { x: 12, y: 12 } });
+  await expect(page.getByText('Role order · below 6 of your roles')).toBeVisible();
   await page.getByRole('button', { name: /^Issue: Guildizer’s role/ }).click();
   await expect(page.getByText(/Moderator, BD, Creator and 3 more/)).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByText('Award history')).toBeVisible();
-  await shot(page, 'roles');
 });
 
 test('Behavior: one Warning escalation card showing the old threshold as a step', async ({ page }) => {

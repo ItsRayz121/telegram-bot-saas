@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Box, Typography, Card, CardContent, Button, Chip,
   LinearProgress, Table, TableBody, TableCell, TableRow,
-  Skeleton, Avatar,
+  Skeleton,
 } from '@mui/material';
 import {
   CheckCircle, EmojiEvents, People, CardGiftcard,
@@ -10,6 +10,7 @@ import {
 } from '@mui/icons-material';
 import { referrals as referralsApi } from '../services/api';
 import { track } from '../services/analytics';
+import HelpTip from '../components/HelpTip';
 import ReferralLinks from '../components/ReferralLinks';
 
 const MILESTONES = [
@@ -61,20 +62,6 @@ function MilestoneCard({ milestone, total }) {
   );
 }
 
-function StepBadge({ n, label, sub }) {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
-      <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', fontSize: '0.85rem', fontWeight: 600, flexShrink: 0 }}>
-        {n}
-      </Avatar>
-      <Box>
-        <Typography variant="body2" fontWeight={600}>{label}</Typography>
-        <Typography variant="caption" color="text.secondary">{sub}</Typography>
-      </Box>
-    </Box>
-  );
-}
-
 export default function Referrals() {
   const [stats, setStats] = useState(null);
   const [leaderboard, setLeaderboard] = useState(null);
@@ -116,23 +103,26 @@ export default function Referrals() {
     <Box sx={{ maxWidth: 800, mx: 'auto', px: { xs: 2, md: 3 }, py: 3 }}>
 
       {/* ── Hero ── */}
-      <Box sx={{ mb: 3 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5 }}>
+      <Box sx={{ mb: 2 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <CardGiftcard sx={{ color: 'primary.main', fontSize: 28 }} />
-          <Typography variant="h5" fontWeight={600}>Invite Friends — Earn Free Pro</Typography>
+          <Typography variant="h5" component="h1" fontWeight={600} sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' } }}>Invite friends, earn Pro</Typography>
+          <HelpTip title="How it works">
+            {() => (
+              <Box component="ol" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 14, color: 'text.secondary', mb: 0.5 } }}>
+                <li>Copy a link and share it anywhere. Both links count for you.</li>
+                <li>A friend signs up with it and activates their account.</li>
+                <li>You get Pro time by itself: 7 days at 3 friends, 1 month at 10.</li>
+              </Box>
+            )}
+          </HelpTip>
         </Box>
-        <Typography variant="body2" color="text.secondary">
-          Share your link. When friends sign up and activate, you earn free Pro time automatically.
-        </Typography>
       </Box>
 
       {/* ── Invite link box ── */}
       <Card sx={{ mb: 3, border: '1px solid', borderColor: 'primary.main', borderRadius: 2, bgcolor: 'rgba(74,159,245,0.05)' }}>
         <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
           <ReferralLinks refCode={refCode} botUsername={botUsername} primary="telegram" />
-          <Typography variant="caption" color="text.disabled" sx={{ display: 'block', mt: 1 }}>
-            Either link credits you — friends are tracked to the same referral code.
-          </Typography>
           <Box sx={{ display: 'flex', gap: 1, mt: 1.5, flexWrap: 'wrap' }}>
             <Button
               variant="outlined"
@@ -229,17 +219,6 @@ export default function Referrals() {
         </Card>
       )}
 
-      {/* ── How it works ── */}
-      <Card sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
-        <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-          <Typography variant="subtitle2" fontWeight={600} mb={2}>How it works</Typography>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <StepBadge n="1" label="Copy your link" sub="Share it anywhere — Telegram, Twitter, email, anywhere." />
-            <StepBadge n="2" label="Friend signs up" sub="They register using your unique referral link." />
-            <StepBadge n="3" label="You earn automatically" sub="Hit 3 referrals → 7 days Pro. Hit 10 → 1 month Pro. No action needed." />
-          </Box>
-        </CardContent>
-      </Card>
 
     </Box>
   );

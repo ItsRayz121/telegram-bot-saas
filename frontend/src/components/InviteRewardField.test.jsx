@@ -40,7 +40,7 @@ describe('InviteRewardField', () => {
     expect(render(<InviteRewardField onChange={() => {}} />).querySelector('input').value).toBe('0');
   });
 
-  test('typing reports a clamped number, and the label explains the rules', () => {
+  test('typing reports a clamped number, and the "?" explains the rules', () => {
     const onChange = vi.fn();
     const el = render(<InviteRewardField value={0} onChange={onChange} />);
     const input = el.querySelector('input');
@@ -48,7 +48,8 @@ describe('InviteRewardField', () => {
     expect(onChange).toHaveBeenLastCalledWith(30);
     type(input, '5000');
     expect(onChange).toHaveBeenLastCalledWith(1000);
-    expect(el.textContent).toContain('/myinvite');
-    expect(el.textContent).toContain('0 turns it off');
+    act(() => { el.querySelector('button[aria-label=\"Help: XP per invite\"]').click(); });
+    expect(document.body.textContent).toContain('/myinvite');
+    expect(document.body.textContent).toContain('0 turns it off');
   });
 });

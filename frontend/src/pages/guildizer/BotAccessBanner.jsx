@@ -21,7 +21,8 @@ export function rolesTitle({ count }) {
 // with the details and the fix behind an amber "!" (IssueTip). "Noted" hides a line
 // until the condition changes (the owner may keep the role order on purpose).
 // Shows nothing when all is well or when Discord can't be reached.
-export default function BotAccessBanner({ guildId, enabled = true }) {
+// `show`: 'permissions' (top of the page), 'roles' (inside Level → role milestones), or both.
+export default function BotAccessBanner({ guildId, enabled = true, show = 'all' }) {
   const { access, loading, refresh } = useBotAccess(guildId, enabled);
   // Re-render after "Noted" so a now-empty banner collapses.
   const [, bump] = useState(0);
@@ -42,8 +43,8 @@ export default function BotAccessBanner({ guildId, enabled = true }) {
   const permId = `gz:missingperms:${guildId}`;
   const roleId = `gz:roleorder:${guildId}`;
   const isNoted = (id, sig) => { try { return localStorage.getItem(id) === sig; } catch { return false; } };
-  const showPerm = missing.length > 0 && !isNoted(permId, permSig);
-  const showRole = above.count > 0 && !isNoted(roleId, roleSig);
+  const showPerm = show !== 'roles' && missing.length > 0 && !isNoted(permId, permSig);
+  const showRole = show !== 'permissions' && above.count > 0 && !isNoted(roleId, roleSig);
   if (!showPerm && !showRole) return null;
 
   // A compact warning chip: short label, details and fix behind the "!".

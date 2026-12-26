@@ -14,6 +14,8 @@ import { useSaveBar } from './saveBar';
 import { CreateRoleDialog } from './RoleHub';
 import GuildizerCommandCard, { GZ_LEVELING_COMMANDS } from '../../../components/guildizer/GuildizerCommandCard';
 import HelpTip from '../../../components/HelpTip';
+import BotAccessBanner from '../BotAccessBanner';
+import BotAvatar, { useBotIdentity } from '../../../components/BotAvatar';
 import Streaks from '../../../components/streaks/Streaks';
 
 const TEXT_TYPES = new Set([0, 5]);
@@ -32,11 +34,12 @@ function RankCardPreview({ card }) {
   const start = card.bg_color_start || '#1a1a2e';
   const end = card.bg_color_end || '#16213e';
   const accent = card.accent_color || '#5865F2';
+  const bot = useBotIdentity();
   return (
     <Box data-testid="rank-card-preview"
       style={{ background: `linear-gradient(135deg, ${start}, ${end})` }}
       sx={{ borderRadius: 2, p: 1.5, display: 'flex', alignItems: 'center', gap: 1.5, color: '#fff', maxWidth: 420 }}>
-      <Box sx={{ width: 44, height: 44, borderRadius: '50%', bgcolor: 'rgba(255,255,255,0.18)', display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>A</Box>
+      <BotAvatar name={bot.name || 'Guildizer'} src={bot.avatar} size={44} />
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1 }}>
           <Typography variant="body2" fontWeight={700} noWrap>alex</Typography>
@@ -255,6 +258,7 @@ export default function LevelingTab({ guildId, channels = [], roles = [], onOpen
       <Grid item xs={12}>
         <GuildizerCollapsibleCard id="members.leveling.level_role_rewards" title="Level → role milestones"
           help="Each rank is a Discord role given once when a member reaches the level. Set it by level or by XP: 100 XP per level, so level N starts at (N − 1) × 100 XP and an XP value is rounded down to its level. Guildizer's role must sit above any role it gives. Roles with moderation or management permissions can't be used. XP penalties never remove an earned rank.">
+          <BotAccessBanner guildId={guildId} show="roles" />
           {rewards.map((r, i) => {
             const upd = (patch) => setL2({ role_rewards: rewards.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
             const next = rewards[i + 1];

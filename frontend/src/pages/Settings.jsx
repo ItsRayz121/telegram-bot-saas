@@ -56,19 +56,23 @@ export function Section({ id, title, icon, help, collapsible = false, defaultOpe
       <CardContent sx={{ '&:last-child': { pb: open ? 2 : 1.5 }, pb: open ? 2 : 1.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: open ? 2 : 0 }}>
           {collapsible ? (
-            <Box component="button" type="button" onClick={toggle} aria-expanded={open}
-              sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1, minWidth: 0, p: 0, border: 0, bgcolor: 'transparent',
-                color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
-              {icon}
-              {heading}
-              <Box sx={{ flex: 1 }} />
-              <ExpandMore sx={{ transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none', color: 'text.secondary',
-                '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
-            </Box>
+            <>
+              {/* The "?" sits right after the label, between two parts of one toggle: a button can't hold another. */}
+              <Box component="button" type="button" onClick={toggle} aria-expanded={open}
+                sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, p: 0, border: 0, bgcolor: 'transparent',
+                  color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
+                {icon}
+                {heading}
+              </Box>
+              {help && <HelpTip title={title} sx={{ ml: -0.5 }}>{help}</HelpTip>}
+              <Box aria-hidden onClick={toggle} sx={{ display: 'flex', flex: 1, justifyContent: 'flex-end', cursor: 'pointer' }}>
+                <ExpandMore sx={{ transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none', color: 'text.secondary',
+                  '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
+              </Box>
+            </>
           ) : (
-            <>{icon}{heading}<Box sx={{ flex: 1 }} /></>
+            <>{icon}{heading}{help && <HelpTip title={title}>{help}</HelpTip>}<Box sx={{ flex: 1 }} /></>
           )}
-          {help && <HelpTip title={title} sx={{ order: collapsible ? -1 : 0 }}>{help}</HelpTip>}
           {action}
         </Box>
         {collapsible ? <Collapse in={open} unmountOnExit>{children}</Collapse> : children}

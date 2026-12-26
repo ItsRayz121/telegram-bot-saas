@@ -10,6 +10,7 @@ import { Add, DeleteOutline } from '@mui/icons-material';
 import { useSearchParams } from 'react-router-dom';
 import FeatureAlerts from '../../../components/FeatureAlerts';
 import HelpTip from '../../../components/HelpTip';
+import RuleRow, { RuleHead } from '../../../components/RuleRow';
 import { FlowSteps } from '../../../components/FlowEmptyState';
 import guildizerApi from '../../../services/guildizerApi';
 import SharedBans from '../../../components/SharedBans';
@@ -237,6 +238,15 @@ function ToggleRow({ checked, onChange, label, help }) {
     </Box>
   );
 }
+
+const MEDIA_RULES = [
+  ['Files and images', 'block_attachments'], ['Photos', 'block_photos'], ['Videos', 'block_videos'],
+  ['GIFs', 'block_gifs'], ['Stickers', 'block_stickers'], ['Voice messages', 'block_voice'],
+];
+const CONTENT_RULES = [
+  ['Email addresses', 'email_detection'], ['Phone numbers', 'contact_sharing'], ['Spoilers', 'spoiler_content'],
+  ['Bot mentions', 'bot_mentions'], ['Look-alike letters', 'homoglyphs'],
+];
 
 function ProBadge() {
   return <Chip label="Pro" color="primary" size="small" sx={{ ml: 1, height: 18, fontSize: '0.6875rem', fontWeight: 600 }} />;
@@ -876,15 +886,7 @@ export default function ProtectionTab({
           {/* 6 ── Smart Moderation — 3-layer system (Pro) ─────────────────── */}
           <GuildizerCollapsibleCard id="gz.moderation.smart_moderation" status={!!am.smart_mod?.enabled} title="Smart moderation" sx={{ mt: 2, mb: 2 }}
             help="Each message is checked in order: fast rules, then hidden or disguised links, then an optional AI relevance check. The first two layers cost nothing; the AI layer runs only when it is on and an AI key is configured."
-            badge={<>
-              <Chip
-                label={am.smart_mod?.ai_enabled ? 'AI' : 'Rules'}
-                size="small"
-                color={am.smart_mod?.ai_enabled ? 'primary' : 'default'}
-                variant="outlined"
-              />
-              <ProBadge />
-            </>}>
+            badge={<ProBadge />}>
               <FlowSteps steps={['Rules', 'Hidden links', 'AI check (optional)']} sx={{ mb: 2 }} />
               <Box sx={{ display: 'grid', gap: 2, alignItems: 'center', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
                 <FormControlLabel sx={{ m: 0 }}
@@ -937,72 +939,28 @@ export default function ProtectionTab({
           </GuildizerCollapsibleCard>
 
           {/* 7 ── Extended Rules accordion (Media & Content) ───────────────── */}
-          <GuildizerCollapsibleCard id="gz.moderation.extended_rules_media_content" title="Extended Rules — Media &amp; Content" badge={<ProBadge />}>
-              {/* Media types — share one action; toggled individually */}
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1 }}>
-                <Typography variant="subtitle2" fontWeight={600}>Media types</Typography>
-                <FormControl size="small" sx={{ minWidth: 150 }}>
-                  <InputLabel>Action for media</InputLabel>
-                  <Select label="Action for media"
-                    value={am.media?.action || 'delete'} onChange={(e) => setAm('media', { action: e.target.value })}>
-                    {CF_ACTIONS.map((a) => <MenuItem key={a} value={a}>{a}</MenuItem>)}
-                  </Select>
-                </FormControl>
+          <GuildizerCollapsibleCard id="gz.moderation.extended_rules_media_content" title="Extended rules" badge={<ProBadge />}
+            status={MEDIA_RULES.filter(([, k]) => am.media?.[k]).length + CONTENT_RULES.filter(([, k]) => am[k]?.enabled).length}
+            help="Media and content the server doesn't allow. The media types share one action; each content rule has its own.">
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.5 }}>
+                <Typography variant="subtitle2" fontWeight={600}>Block media</Typography>
+                <Select size="small" value={am.media?.action || 'delete'} onChange={(e) => setAm('media', { action: e.target.value })}
+                  inputProps={{ 'aria-label': 'Action for media' }} sx={{ height: 32, fontSize: 13, width: { xs: 92, sm: 120 } }}>
+                  {CF_ACTIONS.map((a) => <MenuItem key={a} value={a} sx={{ textTransform: 'capitalize' }}>{a.charAt(0).toUpperCase() + a.slice(1)}</MenuItem>)}
+                </Select>
               </Box>
-              <Grid container spacing={1}>
-                {[
-                  ['Block File / Image Attachments', 'block_attachments'],
-                  ['Block Photos', 'block_photos'],
-                  ['Block Videos', 'block_videos'],
-                  ['Block GIFs / Animations', 'block_gifs'],
-                  ['Block Stickers', 'block_stickers'],
-                  ['Block Voice Messages', 'block_voice'],
-                ].map(([label, key]) => (
-                  <Grid item xs={12} sm={6} key={key}>
-                    <FormControlLabel
-                      control={<Switch checked={!!am.media?.[key]} onChange={(e) => setAm('media', { [key]: e.target.checked })} />}
-                      label={label}
-                    />
-                  </Grid>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))' }, columnGap: 1 }}>
+                {MEDIA_RULES.map(([label, key]) => (
+                  <FormControlLabel key={key} sx={{ m: 0, minHeight: 40, gap: 0.75, minWidth: 0 }}
+                    control={<Switch size="small" checked={!!am.media?.[key]} onChange={(e) => setAm('media', { [key]: e.target.checked })} />}
+                    label={<Typography variant="body2" sx={{ lineHeight: 1.25 }}>{label}</Typography>} />
                 ))}
-              </Grid>
-
-              <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" fontWeight={600} mb={1}>Content rules</Typography>
-              <Typography variant="body2" color="text.secondary" mb={1}>
-                Each rule has its own action. Enable a rule to choose what happens.
-              </Typography>
-              <Grid container spacing={1}>
-                {[
-                  ['Block Email Addresses', 'email_detection'],
-                  ['Block Phone Numbers', 'contact_sharing'],
-                  ['Block Spoiler Content', 'spoiler_content'],
-                  ['Block Bot Mentions', 'bot_mentions'],
-                  ['Block Look-alike / Mixed-script Spoofing', 'homoglyphs'],
-                ].map(([label, key]) => {
-                  const rule = am[key] || {};
-                  return (
-                    <Grid item xs={12} key={key}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', py: 0.5 }}>
-                        <FormControlLabel
-                          sx={{ minWidth: 240 }}
-                          control={<Switch checked={!!rule.enabled} onChange={(e) => setAm(key, { enabled: e.target.checked })} />}
-                          label={label}
-                        />
-                        {rule.enabled && (
-                          <FormControl size="small" sx={{ minWidth: 120 }}>
-                            <InputLabel>Action</InputLabel>
-                            <Select label="Action" value={rule.action || 'delete'}
-                              onChange={(e) => setAm(key, { action: e.target.value })}>
-                              {CF_ACTIONS.map((a) => <MenuItem key={a} value={a}>{a}</MenuItem>)}
-                            </Select>
-                          </FormControl>
-                        )}
-                      </Box>
-                    </Grid>
-                  );
-                })}
-              </Grid>
+              </Box>
+              <Box sx={{ mt: 2 }}><RuleHead title="Block content" /></Box>
+              {CONTENT_RULES.map(([label, key]) => (
+                <RuleRow key={key} name={label} enabled={am[key]?.enabled} actions={CF_ACTIONS} action={am[key]?.action || 'delete'}
+                  onEnabled={(v) => setAm(key, { enabled: v })} onAction={(v) => setAm(key, { action: v })} />
+              ))}
             <FeatureAlerts items={alertsFor('gz.moderation.extended_rules_media_content')} fmt={fmtEventTs} onSeeAll={seeActivity} />
           </GuildizerCollapsibleCard>
 

@@ -156,7 +156,7 @@ export default function Quizzes({ api, place, Card, target, onOpenKnowledge, bil
       {/* ── Question bank ─────────────────────────────────────────── */}
       <Card id="quiz.bank" title="Question bank" help={QUIZ_HELP.bank} defaultOpen
         badge={pending.length ? <Chip size="small" color="warning" label={`${pending.length} to review`} /> : `${ready.length} ready`}>
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mb: 2 }}>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mb: 1.5, '& .MuiButton-root': { whiteSpace: 'nowrap' } }}>
           <Button variant="contained" startIcon={<Add />} disabled={bankFull} onClick={() => setEditing('new')}>Write question</Button>
           <Tooltip title={aiBlocked || `Writes 5 questions from your knowledge. ${ai.left} AI batch${ai.left === 1 ? '' : 'es'} left today.`}>
             <span>
@@ -175,9 +175,8 @@ export default function Quizzes({ api, place, Card, target, onOpenKnowledge, bil
             <ToggleButton value="ready">Ready · {ready.length}</ToggleButton>
             <ToggleButton value="pending">To review · {pending.length}</ToggleButton>
           </ToggleButtonGroup>
-          <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 120 }}>
-            {data.questions.length} of {limits.bank} in the bank
-          </Typography>
+          <Chip size="small" variant="outlined" sx={{ ml: 'auto' }} label={`${data.questions.length} / ${limits.bank}`}
+            aria-label={`${data.questions.length} of ${limits.bank} questions used`} title="Questions used" />
           {view === 'pending' && pending.length > 1 && (
             <Button size="small" disabled={busy === 'all'} onClick={() => run('all', () => api.approveAll(), ({ data: d }) => `${plural(d.approved, 'question')} approved`)}>
               Approve all

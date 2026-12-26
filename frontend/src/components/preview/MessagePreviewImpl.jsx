@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Avatar, Box, Button, Chip, Stack, Typography,
+  Alert, Box, Button, Chip, Stack, Typography,
 } from '@mui/material';
 import HelpTip from '../HelpTip';
+import BotAvatar, { useBotIdentity } from '../BotAvatar';
 import {
   SAMPLE_VALUES, fillTemplate, lengthNotes, parseDiscordInline, parseDiscordMarkdown, parseTelegramHtml, parseTelegramMarkdown,
 } from './previewText';
@@ -78,12 +79,12 @@ function TelegramHtml({ nodes }) {
   });
 }
 
-function TelegramBubble({ text, plain, html, buttons, media, botName, linkPreview, replyTo }) {
+function TelegramBubble({ text, plain, html, buttons, media, botName, botAvatar, linkPreview, replyTo }) {
   const parsed = useMemo(() => (plain ? { nodes: [{ t: 'text', v: text }], warnings: [] } : html ? parseTelegramHtml(text) : parseTelegramMarkdown(text)), [text, plain, html]);
   return (
     <Box sx={{ bgcolor: '#0e1621', borderRadius: 2, p: 1.5 }}>
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-end' }}>
-        <Avatar sx={{ width: 30, height: 30, bgcolor: 'primary.main', fontSize: 13 }}>{(botName || 'B')[0].toUpperCase()}</Avatar>
+        <BotAvatar name={botName} src={botAvatar} size={30} />
         <Box sx={{ maxWidth: 440, width: '100%', bgcolor: '#182533', color: '#ececee', borderRadius: '14px 14px 14px 4px', overflow: 'hidden' }}>
           {media && (
             <Box sx={{ bgcolor: '#223347', color: '#9fb3c8', px: 1.5, py: 3, textAlign: 'center', fontSize: 13 }}>
@@ -141,11 +142,11 @@ function DiscordInline({ nodes }) {
   });
 }
 
-function DiscordBubble({ text, buttons, embed, botName, replyTo }) {
+function DiscordBubble({ text, buttons, embed, botName, botAvatar, replyTo }) {
   const blocks = useMemo(() => parseDiscordMarkdown(text), [text]);
   return (
     <Box sx={{ bgcolor: '#313338', color: '#dbdee1', borderRadius: 2, p: 1.5, display: 'flex', gap: 1.5 }}>
-      <Avatar sx={{ width: 36, height: 36, bgcolor: '#5865f2', fontSize: 15 }}>{(botName || 'B')[0].toUpperCase()}</Avatar>
+      <BotAvatar name={botName} src={botAvatar} size={36} />
       <Box sx={{ minWidth: 0, flex: 1 }}>
         {replyTo && (
           <Box sx={{ fontSize: 12.5, color: '#949ba4', mb: 0.25, borderLeft: '2px solid #4e5058', pl: 1 }}>
@@ -165,7 +166,7 @@ function DiscordBubble({ text, buttons, embed, botName, replyTo }) {
             if (b.t === 'quote') return <Box key={key} sx={{ borderLeft: '4px solid #4e5058', pl: 1 }}><DiscordInline nodes={b.children} /></Box>;
             if (b.t === 'li') return <Box key={key} sx={{ display: 'flex', gap: 1, pl: 1 }}><span>•</span><span><DiscordInline nodes={b.children} /></span></Box>;
             return <Box key={key} sx={{ minHeight: '1.4em', whiteSpace: 'pre-wrap' }}><DiscordInline nodes={b.children} /></Box>;
-          }) : <Box component="span" sx={{ color: '#949ba4' }}>Nothing to show yet.</Box>}
+          }) : !embed && <Box component="span" sx={{ color: '#949ba4' }}>Nothing to show yet.</Box>}
         </Box>
         {embed && (
           <Box sx={{ mt: 0.75, maxWidth: 420, bgcolor: '#2b2d31', borderLeft: `4px solid ${embed.color || '#5865f2'}`, borderRadius: 1, p: 1.25 }}>
@@ -206,8 +207,13 @@ function DiscordBubble({ text, buttons, embed, botName, replyTo }) {
  */
 export function MessagePreview({
   platform = 'telegram', text, syntax = 'python', vars = SAMPLE_VALUES, plain = false, buttons, media, embed,
-  botName = 'Telegizer', destination, linkPreview, kind = 'message', sample = false, notes = [], replyTo, fallbackToPlain = false, html = false, maxLength,
+  botName: ownName, destination, linkPreview, kind = 'message', sample = false, notes = [], replyTo, fallbackToPlain = false, html = false, maxLength,
 }) {
+  // A custom bot's page says which bot it is; then every preview wears its name and picture.
+  const identity = useBotIdentity();
+  const custom = identity.name && (!ownName || ownName === 'Telegizer' || ownName === 'Guildizer');
+  const botName = custom ? identity.name : ownName || 'Telegizer';
+  const botAvatar = custom ? identity.avatar : undefined;
   const debounced = useDebounced(text);
   const [showSource, setShowSource] = useState(false);
   const prepared = useMemo(() => {
@@ -225,7 +231,9 @@ export function MessagePreview({
     () => (platform === 'telegram' && !plain ? (html ? parseTelegramHtml(stripMarks(prepared.marked)) : parseTelegramMarkdown(stripMarks(prepared.marked))).warnings : []),
     [platform, plain, html, prepared.marked],
   );
-  const len = lengthNotes(platform, prepared.plainText, { hasMedia: !!media, kind, limit: maxLength });
+  // An embed's text counts too: with no message above it, the preview used to say "0 characters".
+  const embedText = embed ? [embed.author, embed.title, embed.description, ...(embed.fields || []).flatMap((f) => [f.name, f.value]), embed.footer].filter(Boolean).join('') : '';
+  const len = lengthNotes(platform, prepared.plainText + embedText, { hasMedia: !!media, kind, limit: maxLength });
   // Some sends retry as plain text when Telegram rejects the formatting (e.g. the auto knowledge reply).
   const fellBack = fallbackToPlain && parseWarnings.length > 0;
   const warnings = fellBack ? [
@@ -245,8 +253,8 @@ export function MessagePreview({
         {sample && <Chip size="small" color="info" label="AI sample" />}
       </Stack>
       {platform === 'telegram'
-        ? <TelegramBubble text={prepared.marked} plain={plain || fellBack} html={html} buttons={buttons} media={media} botName={botName} linkPreview={linkPreview} replyTo={replyTo} />
-        : <DiscordBubble text={prepared.marked} buttons={buttons} embed={embed} botName={botName} replyTo={replyTo} />}
+        ? <TelegramBubble text={prepared.marked} plain={plain || fellBack} html={html} buttons={buttons} media={media} botName={botName} botAvatar={botAvatar} linkPreview={linkPreview} replyTo={replyTo} />
+        : <DiscordBubble text={prepared.marked} buttons={buttons} embed={embed} botName={botName} botAvatar={botAvatar} replyTo={replyTo} />}
       {warnings.map((w) => <Alert key={w} severity="warning" sx={{ mt: 1, py: 0 }}>{w}</Alert>)}
       {text ? (
         <Box sx={{ mt: 0.75 }}>

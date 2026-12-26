@@ -6,6 +6,7 @@ import {
 import { Flag, ShieldOutlined } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import EmptyState from './EmptyState';
+import HelpTip from './HelpTip';
 
 const errText = (e, fallback) => e?.response?.data?.message || e?.response?.data?.error || fallback;
 const day = (iso) => {
@@ -76,22 +77,20 @@ export default function SpamListCard({
     <Box>
       <FormControlLabel
         control={<Switch checked={takingPart} disabled={!owner} onChange={(e) => onChange('spam_list.enabled', e.target.checked)} />}
-        label={`Take part in the ${brand} spam list`}
+        label="Take part in the list"
       />
-      <FormControlLabel
-        control={<Switch checked={takingPart && value?.auto_ban === true} disabled={!owner || !takingPart}
-          onChange={(e) => onChange('spam_list.auto_ban', e.target.checked)} />}
-        label="Remove confirmed spammers automatically"
-      />
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-        Only people a {brand} reviewer has confirmed are removed, and only when this is on. Suspected spammers are
-        shown below and never removed on their own.
-      </Typography>
-      {!owner && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Only the {place} owner can change these switches. You can still report someone and act on the list.
-        </Typography>
-      )}
+      <Box sx={{ display: 'flex', alignItems: 'center' }}>
+        <FormControlLabel sx={{ mr: 0 }}
+          control={<Switch checked={takingPart && value?.auto_ban === true} disabled={!owner || !takingPart}
+            onChange={(e) => onChange('spam_list.auto_ban', e.target.checked)} />}
+          label="Remove confirmed spammers"
+        />
+        <HelpTip title="Remove confirmed spammers automatically">
+          Only people a {brand} reviewer has confirmed are removed, and only when this is on. Suspected spammers are
+          listed below and never removed on their own.
+          {!owner && ` Only the ${place} owner can change these switches. You can still report someone and act on the list.`}
+        </HelpTip>
+      </Box>
       {data?.kill_switch && (
         <Alert severity="warning" sx={{ mt: 1.5 }}>The spam list is paused for maintenance. Nothing is checked or removed for now.</Alert>
       )}
@@ -104,12 +103,16 @@ export default function SpamListCard({
       {data && data.taking_part && (
         <>
           <Divider sx={{ my: 2 }} />
-          <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
-            <Typography variant="subtitle2" fontWeight={600} sx={{ flex: 1 }}>
+          <Stack direction="row" alignItems="center" sx={{ mb: 1 }}>
+            <Typography variant="subtitle2" fontWeight={600} noWrap>
               Flagged members{flagged.length ? ` (${flagged.length})` : ''}
             </Typography>
+            <HelpTip title="Flagged members">
+              {`Someone is flagged after ${data.min_owners} separate ${place} owners ban them for spam within ${data.window_days} days.`}
+            </HelpTip>
+            <Box sx={{ flex: 1 }} />
             {!form && (
-              <Button size="small" variant="outlined" startIcon={<Flag />} onClick={() => setForm({ user_id: '', note: '' })}>
+              <Button size="small" variant="outlined" startIcon={<Flag />} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setForm({ user_id: '', note: '' })}>
                 Report a spammer
               </Button>
             )}
@@ -133,8 +136,7 @@ export default function SpamListCard({
           )}
 
           {flagged.length === 0 ? (
-            <EmptyState icon={<ShieldOutlined />}
-              text={`No flagged members. Someone is flagged after ${data.min_owners} separate ${place} owners ban them for spam within ${data.window_days} days.`} />
+            <EmptyState icon={<ShieldOutlined />} text="No flagged members." />
           ) : (
             <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {flagged.map((f) => (

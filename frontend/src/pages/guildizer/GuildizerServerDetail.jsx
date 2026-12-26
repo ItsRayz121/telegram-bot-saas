@@ -450,7 +450,7 @@ function GuildizerServerDetailInner() {
           <Box sx={{ pt: 3, pb: 4 }}>
             {/* SETTINGS (server-level) */}
             {key === 'Settings/Overview' && <Overview guild={guild} />}
-            {(key === 'Members/Roles' || key === 'Members/XP & Roles') && guild.bot_present && <BotAccessBanner guildId={guildId} />}
+            {(key === 'Members/Roles' || key === 'Members/XP & Roles') && guild.bot_present && <BotAccessBanner guildId={guildId} show="permissions" />}
             {key === 'Members/Roles' && <RoleHub guildId={guildId} onNavigate={(sb) => setSearchParams({ tab: 'Members', sub: sb })} />}
             {key === 'Settings/Commands' && <CommandsTab guildId={guildId} />}
             {key === 'Settings/Team' && <TeamTab guildId={guildId} />}

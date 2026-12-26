@@ -22,7 +22,7 @@ test('speaks of servers and Guildizer, and the auto-ban switch saves at once', a
   document.body.appendChild(el);
   await act(async () => { createRoot(el).render(<DiscordSpamList guildId="9" />); });
   await act(async () => { await Promise.resolve(); });
-  expect(el.textContent).toContain('Take part in the Guildizer spam list');
+  expect(el.textContent).toContain('Take part in the list');
   expect(el.textContent).toContain('Banned for spam by 4 server owners');
   expect(el.textContent).not.toContain('Telegizer');
   const auto = [...el.querySelectorAll('label')].find((l) => l.textContent.includes('Remove confirmed spammers')).querySelector('input');

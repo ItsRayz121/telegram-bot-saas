@@ -4,6 +4,7 @@ import {
   Stack, Switch, TextField, Tooltip, Typography,
 } from '@mui/material';
 import { Refresh, Search } from '@mui/icons-material';
+import HelpTip from './HelpTip';
 
 /**
  * Searchable multi-select for group admins (chips + count + popover list).
@@ -65,6 +66,7 @@ export default function AdminMultiSelect({
     <Box>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.75 }}>
         <Typography variant="subtitle2" fontWeight={600}>{label}</Typography>
+        {helperText && <HelpTip title={label}>{helperText}</HelpTip>}
         <Chip size="small" variant="outlined" label={`${selectedIds.length} selected`} />
         {onRefresh && (
           <Tooltip describeChild title="Refresh admin list (keeps your selection)">
@@ -170,11 +172,6 @@ export default function AdminMultiSelect({
         </Box>
       </Popover>
 
-      {helperText && (
-        <Typography variant="caption" color="text.secondary" display="block" mt={1}>
-          {helperText}
-        </Typography>
-      )}
     </Box>
   );
 }

@@ -42,6 +42,7 @@ import WorkspaceForwarding from './WorkspaceForwarding';
 import WorkspaceAutomations from './WorkspaceAutomations';
 import InviteLinks from '../components/InviteLinks';
 import InviteRewardField from '../components/InviteRewardField';
+import RuleRow, { RuleHead } from '../components/RuleRow';
 import AdminMultiSelect from '../components/AdminMultiSelect';
 import CampaignsEntry from '../components/CampaignsEntry';
 import ForumTopicSelector from '../components/ForumTopicSelector';
@@ -162,19 +163,19 @@ const FEATURE_RULES = {
 };
 
 const AUTOMOD_EXTENDED_RULES = [
-  { key: 'contact_sharing', label: 'Block Contact Sharing' },
-  { key: 'location_sharing', label: 'Block Location Sharing' },
-  { key: 'email_detection', label: 'Block Email Addresses' },
-  { key: 'spoiler_content', label: 'Block Spoiler Content' },
-  { key: 'voice_notes', label: 'Block Voice Notes' },
-  { key: 'video_notes', label: 'Block Video Notes (Circles)' },
-  { key: 'file_attachments', label: 'Block File Attachments' },
-  { key: 'photos', label: 'Block Photos' },
-  { key: 'videos', label: 'Block Videos' },
-  { key: 'gifs', label: 'Block GIFs / Animations' },
-  { key: 'stickers', label: 'Block Stickers' },
-  { key: 'games', label: 'Block Games' },
-  { key: 'bot_mentions', label: 'Block Bot Mentions' },
+  { key: 'contact_sharing', label: 'Shared contacts' },
+  { key: 'location_sharing', label: 'Shared locations' },
+  { key: 'email_detection', label: 'Email addresses' },
+  { key: 'spoiler_content', label: 'Spoilers' },
+  { key: 'voice_notes', label: 'Voice notes' },
+  { key: 'video_notes', label: 'Video circles' },
+  { key: 'file_attachments', label: 'Files' },
+  { key: 'photos', label: 'Photos' },
+  { key: 'videos', label: 'Videos' },
+  { key: 'gifs', label: 'GIFs' },
+  { key: 'stickers', label: 'Stickers' },
+  { key: 'games', label: 'Games' },
+  { key: 'bot_mentions', label: 'Bot mentions' },
 ];
 
 const LANGUAGE_OPTIONS = [
@@ -1560,15 +1561,7 @@ function GroupSettingsInner() {
               id="tg.moderation.smart_moderation" status={!!(am.smart_mod || {}).enabled}
               title="Smart moderation"
               help="Each message is checked in order: fast rules, then hidden or disguised links, then an optional AI relevance check. The AI step only runs when you turn on Layer 3 and AI is available; otherwise moderation stays rule-based."
-              badge={<>
-                  <Chip
-                    label={(am.smart_mod || {}).ai_enabled ? 'AI active' : 'Rule-based · AI optional'}
-                    size="small"
-                    color={(am.smart_mod || {}).ai_enabled ? 'primary' : 'default'}
-                    variant="outlined"
-                  />
-                  <ProBadge />
-              </>}
+              badge={<ProBadge />}
             >
                 <FlowSteps steps={['Rules', 'Hidden links', 'AI check (optional)']} sx={{ mb: 2 }} />
                 {/* Trusted bots & channels — exempt from ALL moderation. Not Pro-gated:
@@ -1719,7 +1712,8 @@ function GroupSettingsInner() {
 
             <CollapsibleCard
               id="tg.moderation.automod.extended_rules" status={AUTOMOD_EXTENDED_RULES.filter(({ key }) => (am[key] || {}).enabled).length}
-              title="Extended Rules — Media & Content"
+              title="Extended rules"
+              help="Media and content the group doesn't allow. Switch a rule on, pick what happens to the message, and choose whether the member also gets a warning."
               badge={<ProBadge />}
             >
                 {/* Global defaults — apply once, inherited by all enabled rules */}
@@ -1781,42 +1775,17 @@ function GroupSettingsInner() {
                   </Button>
                 </Box>
 
-                <Grid container spacing={1}>
-                  {AUTOMOD_EXTENDED_RULES.map(({ key, label }) => {
-                    const rule = am[key] || {};
-                    return (
-                      <Grid item xs={12} key={key}>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', py: 0.5 }}>
-                          <FormControlLabel
-                            sx={{ minWidth: 280 }}
-                            control={<Switch checked={!!rule.enabled}
-                              onChange={(e) => updateSetting(`automod.${key}.enabled`, e.target.checked)} />}
-                            label={label}
-                          />
-                          {rule.enabled && (
-                            <>
-                              <FormControl size="small" sx={{ minWidth: 120 }}>
-                                <InputLabel>Action</InputLabel>
-                                <Select value={rule.action || 'delete'} label="Action"
-                                  onChange={(e) => updateSetting(`automod.${key}.action`, e.target.value)}>
-                                  <MenuItem value="delete">Delete</MenuItem>
-                                  <MenuItem value="warn">Warn</MenuItem>
-                                  <MenuItem value="mute">Mute</MenuItem>
-                                  <MenuItem value="ban">Ban</MenuItem>
-                                </Select>
-                              </FormControl>
-                              <FormControlLabel
-                                control={<Switch checked={!!rule.warn_user}
-                                  onChange={(e) => updateSetting(`automod.${key}.warn_user`, e.target.checked)} />}
-                                label="Warn user"
-                              />
-                            </>
-                          )}
-                        </Box>
-                      </Grid>
-                    );
-                  })}
-                </Grid>
+                <RuleHead warn />
+                {AUTOMOD_EXTENDED_RULES.map(({ key, label }) => {
+                  const rule = am[key] || {};
+                  return (
+                    <RuleRow key={key} name={label} enabled={rule.enabled} actions={['delete', 'warn', 'mute', 'ban']}
+                      action={rule.action || 'delete'} warn={rule.warn_user}
+                      onEnabled={(v) => updateSetting(`automod.${key}.enabled`, v)}
+                      onAction={(v) => updateSetting(`automod.${key}.action`, v)}
+                      onWarn={(v) => updateSetting(`automod.${key}.warn_user`, v)} />
+                  );
+                })}
               <FeatureAlerts items={ruleAlerts(AUTOMOD_EXTENDED_RULES.map((r) => r.key))} fmt={fmtTs} onSeeAll={seeAuditLog} />
             </CollapsibleCard>
 
@@ -1913,16 +1882,13 @@ function GroupSettingsInner() {
             <CollapsibleCard
               id="tg.moderation.protection_activity"
               title="Protection activity"
+              help="What the bot did at join time: restricting or banning new bots, and locking down raids. These don't appear in the normal moderation log."
               action={
                 <Button size="small" onClick={fetchProtectionLog} disabled={protectionLoading}>
                   {protectionLoading ? 'Refreshing…' : 'Refresh'}
                 </Button>
               }
             >
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                What the bot did at <b>join time</b> — restricting/banning new bots and
-                locking down raids. These never appear in the normal moderation log.
-              </Typography>
               {protectionLog.length === 0 ? (
                 <Typography variant="body2" color="text.disabled">
                   {protectionLoading ? 'Loading…' : 'No protection events yet.'}
@@ -2136,7 +2102,8 @@ function GroupSettingsInner() {
                 dmHelp="Telegram only lets the bot message people who have used it before. Everyone else needs the link."
                 linkHelp="Share it where banned people can still see it. It opens a private chat with the bot." />
             </CollapsibleCard>
-            <CollapsibleCard id="tg.moderation.reports_settings" status={!!rep.enabled} title="Reports settings">
+            <CollapsibleCard id="tg.moderation.reports_settings" status={!!rep.enabled} title="Reports settings"
+              help={`Members report a message by replying /report to it. Each report goes to your admins in a private message from ${isOfficial ? '@telegizer_bot' : (groupData?.bot_username ? `@${groupData.bot_username}` : 'your bot')}. An admin who never started the bot can't get messages from it and is skipped.`}>
                 <FormControlLabel
                   control={<Switch checked={!!rep.enabled} onChange={(e) => updateSetting('reports.enabled', e.target.checked)} />}
                   label="Enable /report command"
@@ -2164,19 +2131,11 @@ function GroupSettingsInner() {
                       loading={adminsLoading}
                       requireDm
                       onChange={(ids) => updateSetting('reports.selected_admin_ids', ids)}
-                      helperText="Selected admins receive reports via private DM from @telegizer_bot. They must have started the bot first."
+                      helperText="They get each report in a private message from the bot. An admin has to start the bot once before it can write to them."
                     />
                   </Box>
                 )}
 
-                {rep.notify_admins === 'all' && (
-                  <Alert severity="info" icon={false} sx={{ mt: 2 }}>
-                    <Typography variant="caption">
-                      Reports are sent as private DMs to all admins who have started {isOfficial ? '@telegizer_bot' : (groupData?.bot_username ? `@${groupData.bot_username}` : 'your bot')}.
-                      Admins who have not started the bot are silently skipped.
-                    </Typography>
-                  </Alert>
-                )}
             </CollapsibleCard>
           </>
         )}
@@ -2762,14 +2721,14 @@ function GroupSettingsInner() {
           <>
             {/* The links themselves first; their settings below. */}
             <Box sx={{ mb: 2 }}><InviteLinks botId={botId} groupId={groupId} /></Box>
-            <CollapsibleCard id="tg.community.invite_command_topic" title="Invite command topic" sx={{ mb: 2 }}>
+            <CollapsibleCard id="tg.community.invite_command_topic" title="Invite command topic" sx={{ mb: 2 }}
+              help="Pick a topic and /invitelink works only there. In other topics the bot stays silent.">
                 <ForumTopicSelector
                   botId={botId}
                   groupId={groupId}
                   value={settingsData?.invites?.allowed_topic_id || null}
                   onChange={(id) => updateSetting('invites.allowed_topic_id', id)}
                   label="Allowed topic"
-                  helperText="If set, /invitelink only works in this topic. Other topics: silent ignore."
                 />
             </CollapsibleCard>
             <CollapsibleCard id="tg.community.invite_rewards" title="Invite rewards" sx={{ mb: 2 }}>

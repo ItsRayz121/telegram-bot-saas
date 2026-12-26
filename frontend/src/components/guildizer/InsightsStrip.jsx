@@ -86,7 +86,7 @@ const KINDS = {
 };
 
 /** Server-side summary strip for a Guildizer analytics sub-tab. Read-only. */
-export default function InsightsStrip({ guildId, kind, period, onChangeModel }) {
+export default function InsightsStrip({ guildId, kind, period }) {
   const cfg = KINDS[kind];
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
@@ -114,8 +114,11 @@ export default function InsightsStrip({ guildId, kind, period, onChangeModel }) 
     return <Alert severity="warning" sx={{ mb: 1.5 }}>Could not load the summary.</Alert>;
   }
   return (
-    <Box sx={{ mb: 2 }}>
-      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fit, minmax(140px, 1fr))' } }}>
+    // The AI tab continues with cards that bring their own gap; adding ours made one gap bigger.
+    <Box sx={{ mb: kind === 'ai' ? 0 : 1.5 }}>
+      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fit, minmax(140px, 1fr))' },
+        // An odd last tile fills its row on a phone instead of leaving a hole.
+        '& > :last-child:nth-of-type(odd)': { gridColumn: { xs: '1 / -1', sm: 'auto' } } }}>
         {tiles.map(([label, value, hint]) => <Tile key={label} label={label} value={value} hint={hint} />)}
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, mt: 0.75 }}>
@@ -130,7 +133,6 @@ export default function InsightsStrip({ guildId, kind, period, onChangeModel }) 
         {cfg.models && (
           <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
             <Typography variant="caption" color="text.secondary" noWrap>Model: {cfg.models(data)}</Typography>
-            {onChangeModel && <Button size="small" onClick={onChangeModel} sx={{ minWidth: 0, py: 0 }}>Change model</Button>}
           </Box>
         )}
         {data.note && <HelpTip kind="info" title="About these numbers">{data.note}</HelpTip>}

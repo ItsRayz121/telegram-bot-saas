@@ -33,14 +33,6 @@ export default function AnalyticsTab({ guildId, server = null }) {
   const t = data.totals;
   return (
     <Grid container spacing={2}>
-      <Grid item xs={12} sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <ToggleButtonGroup size="small" exclusive value={days} onChange={(_, v) => v && setDays(v)}>
-          <ToggleButton value={7}>7d</ToggleButton>
-          <ToggleButton value={14}>14d</ToggleButton>
-          <ToggleButton value={30}>30d</ToggleButton>
-        </ToggleButtonGroup>
-      </Grid>
-
       {server && (
         <Grid item xs={12}>
           <Card variant="outlined" sx={{ borderRadius: 2 }}>
@@ -55,6 +47,14 @@ export default function AnalyticsTab({ guildId, server = null }) {
           </Card>
         </Grid>
       )}
+
+      <Grid item xs={12} sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <ToggleButtonGroup size="small" exclusive value={days} onChange={(_, v) => v && setDays(v)}>
+          <ToggleButton value={7}>7d</ToggleButton>
+          <ToggleButton value={14}>14d</ToggleButton>
+          <ToggleButton value={30}>30d</ToggleButton>
+        </ToggleButtonGroup>
+      </Grid>
 
       <StatCard label="Messages" value={t.messages} />
       <StatCard label="Joins" value={t.joins} />

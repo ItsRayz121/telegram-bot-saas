@@ -35,17 +35,13 @@ test('lists and notes sit behind info icons, not as lines of text', async () => 
   done();
 });
 
-test('AI summary offers a model change', async () => {
+test('AI summary names the model in use', async () => {
   guildizerApi.get.mockResolvedValue({ data: {
     requests: 2, tokens_in: 165, tokens_out: 148, moderation_decisions: 0, moderation_removals: 0, moderation_no_action: 0,
     by_model: [{ model: 'gpt-4o-mini', requests: 2 }], series: [],
   } });
-  const onChangeModel = vi.fn();
-  const { el, done } = await mount(<InsightsStrip guildId="1" kind="ai" onChangeModel={onChangeModel} />);
+  const { el, done } = await mount(<InsightsStrip guildId="1" kind="ai" />);
   expect(el.textContent).toContain('gpt-4o-mini');
-  const btn = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Change model');
-  act(() => { btn.click(); });
-  expect(onChangeModel).toHaveBeenCalled();
   done();
 });
 

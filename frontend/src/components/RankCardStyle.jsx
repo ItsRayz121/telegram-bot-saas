@@ -1,5 +1,6 @@
 import React from 'react';
 import { Box, Button, Typography } from '@mui/material';
+import BotAvatar, { useBotIdentity } from './BotAvatar';
 
 const PRESETS = [
   { name: 'Clean', start: '#ffffff', end: '#ffffff', accent: '#2563eb' },
@@ -35,6 +36,7 @@ function Swatch({ label, value, onChange }) {
 }
 
 export default function RankCardStyle({ rankCard = {}, updateSetting }) {
+  const bot = useBotIdentity();
   const start = rankCard.bg_color_start || '#ffffff';
   const end = rankCard.bg_color_end || start;
   const accent = rankCard.accent_color || '#2563eb';
@@ -69,7 +71,7 @@ export default function RankCardStyle({ rankCard = {}, updateSetting }) {
 
       {/* Approximate preview; the bot renders the real image with the same colors. */}
       <Box aria-label="Rank card preview" sx={{ borderRadius: 2, p: 1.5, background: `linear-gradient(135deg, ${start}, ${end})`, border: '1px solid', borderColor: 'divider', display: 'flex', gap: 1.25, alignItems: 'center' }}>
-        <Box sx={{ width: 44, height: 44, borderRadius: '50%', flexShrink: 0, border: `2px solid ${accent}`, bgcolor: track }} />
+        <BotAvatar name={bot.name || 'Telegizer'} src={bot.avatar} size={44} sx={{ border: `2px solid ${accent}` }} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <Typography variant="body2" fontWeight={700} sx={{ color: text }} noWrap>Member</Typography>

@@ -262,19 +262,18 @@ export function AuditLogSubtab({ guildId }) {
   return (
     <>
       <InsightsStrip guildId={guildId} kind="audit" />
-      <EventFeed guildId={guildId} title="Audit log" limit={150}
-        help="Moderation actions (bans, kicks, mutes, warnings, purges and AutoMod removals) the bot logged in this server. Tap a row for the full detail."
-        showActions />
+      <GuildizerCollapsibleCard id="analytics.audit.log" title="Audit log" defaultOpen sx={{ mt: 0 }}
+        help="Moderation actions (bans, kicks, mutes, warnings, purges and AutoMod removals) the bot logged in this server. Tap a row for the full detail.">
+        <EventFeed guildId={guildId} title="Audit log" limit={150} bare showActions />
+      </GuildizerCollapsibleCard>
     </>
   );
 }
 
 export function AIActivitySubtab({ guildId }) {
-  const [, setParams] = useSearchParams();
   return (
     <Stack spacing={0}>
-      <InsightsStrip guildId={guildId} kind="ai"
-        onChangeModel={() => setParams({ tab: 'AI & Integrations', sub: 'Knowledge Base', focus: 'ai.platform_ai' })} />
+      <InsightsStrip guildId={guildId} kind="ai" />
       <AIStatusPanel guildId={guildId} />
       <GuildizerCollapsibleCard id="analytics.ai_activity" title="AI activity" defaultOpen>
         <EventFeed guildId={guildId} title="AI activity" limit={200} bare
