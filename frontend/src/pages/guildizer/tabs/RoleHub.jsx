@@ -5,7 +5,7 @@ import {
 } from '@mui/material';
 import { Refresh, Search, Add, Lock, Close } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
-import { MemberDrawer } from './RoleDirectory';
+import { RoleMembersTable } from './RoleDirectory';
 import RoleApplications from './RoleApplications';
 import ApprovalQueue from './ApprovalQueue';
 import RoleHistory from './RoleHistory';
@@ -79,7 +79,7 @@ export function CreateRoleDialog({ guildId, open, onClose, onCreated }) {
 
 function WiredChips({ usage }) {
   return (
-    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+    <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
       {usage.self_role_menus.length > 0 && <Chip size="small" variant="outlined" color="primary" label={`Self-select · ${usage.self_role_menus.length} menu${usage.self_role_menus.length > 1 ? 's' : ''}`} />}
       {usage.auto_role && <Chip size="small" variant="outlined" color="success" label="Auto on join" />}
       {usage.level_rewards.length > 0 && <Chip size="small" variant="outlined" color="info" label={`Level ${[...usage.level_rewards].sort((a, b) => a - b).join(', ')}`} />}
@@ -94,12 +94,12 @@ export default function RoleHub({ guildId, onNavigate }) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
   const [sel, setSel] = useState(null);
-  const [members, setMembers] = useState(null);
+  const [showMembers, setShowMembers] = useState(false);
   const [creating, setCreating] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const detailRef = useRef(null);
   // Tap a role to open its details under the grid; tap it again to close them.
-  const pick = (r) => setSel((cur) => (cur?.id === r.id ? null : r));
+  const pick = (r) => { setShowMembers(false); setSel((cur) => (cur?.id === r.id ? null : r)); };
   useEffect(() => {
     if (sel && detailRef.current?.scrollIntoView) detailRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [sel]);
@@ -137,11 +137,15 @@ export default function RoleHub({ guildId, onNavigate }) {
         </span></Tooltip>
       </Stack>
       {/* Each filter is its own bordered pill, so a wrapped one still looks like a button. */}
-      <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_, v) => v && setFilter(v)}
-        sx={{ mb: 1.5, flexWrap: 'wrap', gap: 0.75, '& .MuiToggleButton-root': {
-          textTransform: 'none', px: 1.25, py: 0.4, border: '1px solid !important', borderColor: 'divider', borderRadius: '999px !important', m: '0 !important',
-          '&.Mui-selected': { borderColor: 'primary.main' },
-        } }}>
+      <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_, v) => v && setFilter(v)} aria-label="Filter roles"
+        sx={{ mb: 1.5, display: 'grid', gap: 0.75, width: 'fit-content', maxWidth: '100%',
+          // Phones: the long filter runs under the first three, so both rows end at the same edge.
+          gridTemplateColumns: { xs: 'repeat(4, auto)', sm: 'repeat(5, auto)' },
+          '& .MuiToggleButton-root:last-of-type': { gridColumn: { xs: '1 / span 3', sm: 'auto' } },
+          '& .MuiToggleButton-root': {
+            textTransform: 'none', px: { xs: 1, sm: 1.25 }, py: 0.4, border: '1px solid !important', borderColor: 'divider', borderRadius: '999px !important', m: '0 !important', whiteSpace: 'nowrap', fontSize: '0.8125rem',
+            '&.Mui-selected': { borderColor: 'primary.main' },
+          } }}>
         {FILTERS.map(([v, l]) => <ToggleButton key={v} value={v}>{l}</ToggleButton>)}
       </ToggleButtonGroup>
       {data.status === 'unavailable' && <Alert severity="warning" sx={{ mb: 1.5 }}>Member counts unavailable — Discord wouldn&apos;t list members.</Alert>}
@@ -197,8 +201,13 @@ export default function RoleHub({ guildId, onNavigate }) {
             <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{sel.name}</Typography>
             <IconButton size="small" aria-label="Close role details" onClick={() => setSel(null)}><Close fontSize="small" /></IconButton>
           </Stack>
-          <Typography variant="body2" color="text.secondary" mb={1}>{fmt(sel.member_count)} members · ID {sel.id}</Typography>
-          <WiredChips usage={sel.usage} />
+          <Typography variant="body2" color="text.secondary" noWrap mb={1}>{fmt(sel.member_count)} members · ID {sel.id}</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+            <WiredChips usage={sel.usage} />
+            {sel.usage.self_role_menus.length > 0 && (
+              <Typography variant="caption" color="text.secondary" noWrap title={sel.usage.self_role_menus.join(', ')} sx={{ minWidth: 0 }}>{sel.usage.self_role_menus.join(', ')}</Typography>
+            )}
+          </Box>
           {!sel.usage.self_role_menus.length && !sel.usage.auto_role && !sel.usage.level_rewards.length && (
             <Typography variant="body2" color="text.secondary">Guildizer doesn&apos;t hand this role out. Staff can still give it in Discord.</Typography>
           )}
@@ -208,18 +217,20 @@ export default function RoleHub({ guildId, onNavigate }) {
               {sel.usage.unlocks.map((u) => <Typography key={u} variant="body2">• {u}</Typography>)}
             </Box>
           )}
-          {sel.usage.self_role_menus.length > 0 && <Typography variant="caption" color="text.secondary" display="block" mt={1}>Menus: {sel.usage.self_role_menus.join(', ')}</Typography>}
           {!sel.assignable && (
             <Typography variant="caption" color="warning.light" display="block" mt={1}>
               {sel.managed ? 'Integration role: managed by Discord or its app.' : 'Has moderation or management permissions, so Guildizer never gives it out automatically.'}
             </Typography>
           )}
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap mt={1.5}>
-            <Button size="small" variant="contained" onClick={() => setMembers(sel)}>View members</Button>
+          <Box sx={{ display: 'flex', gap: 0.75, mt: 1.5, '& .MuiButton-root': { flex: { xs: '1 1 auto', sm: '0 0 auto' }, minWidth: 0, px: { xs: 0.75, sm: 1.5 }, whiteSpace: 'nowrap', fontSize: { xs: '0.75rem', sm: '0.8125rem' } } }}>
+            <Button size="small" variant="contained" aria-expanded={showMembers} onClick={() => setShowMembers((v) => !v)}>{showMembers ? 'Hide members' : 'View members'}</Button>
             <Button size="small" variant="outlined" onClick={() => onNavigate?.('Self-roles')}>Self-roles</Button>
             <Button size="small" variant="outlined" onClick={() => onNavigate?.('Welcome')}>Auto-roles</Button>
-            <Button size="small" variant="outlined" onClick={() => onNavigate?.('XP & Roles')}>Level rewards</Button>
-          </Stack>
+            <Button size="small" variant="outlined" aria-label="Level rewards" onClick={() => onNavigate?.('XP & Roles')}>
+              Level<Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>&nbsp;rewards</Box>
+            </Button>
+          </Box>
+          {showMembers && <RoleMembersTable key={sel.id} guildId={guildId} role={sel} />}
         </Box>
       )}
 
@@ -243,7 +254,6 @@ export default function RoleHub({ guildId, onNavigate }) {
         <RoleHistory guildId={guildId} />
       </GuildizerCollapsibleCard>
 
-      {members && <MemberDrawer guildId={guildId} role={members} onClose={() => setMembers(null)} />}
       <CreateRoleDialog guildId={guildId} open={creating} onClose={() => setCreating(false)} onCreated={() => load(true)} />
     </Box>
   );

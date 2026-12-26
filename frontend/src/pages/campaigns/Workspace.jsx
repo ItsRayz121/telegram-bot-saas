@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert, Badge, Box, Button, Chip, Container, Divider, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Tab, Tabs, Tooltip, Typography,
 } from '@mui/material';
-import { Add, ArrowBack, ArrowDropDown, Build, Download, Link as LinkIcon, Autorenew } from '@mui/icons-material';
+import { Add, ArrowBack, ArrowDropDown, Download, Link as LinkIcon, Autorenew, Refresh } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import { downloadCsv, exportFilename, fetchAllPages } from '../../utils/csvExport';
 import { useWorkspace, usePolled, TYPE_LABEL, STATUS_LABEL } from './common';
@@ -14,12 +14,14 @@ import Queue from './Queue';
 import Detail from './Detail';
 import Create from './Create';
 import RaidAutoDialog from '../../components/RaidAutoDialog';
+import HelpTip from '../../components/HelpTip';
 
 const X_LABEL = { live: 'Connected and working', rejected: 'Connected, but X rejected the key', disabled: 'Not connected' };
 
 function Shell({ view, children }) {
   const ws = useWorkspace();
   const navigate = useNavigate();
+  const location = useLocation();
   const [createAnchor, setCreateAnchor] = useState(null);
   const [toolsAnchor, setToolsAnchor] = useState(null);
   const [keyOpen, setKeyOpen] = useState(false);
@@ -72,31 +74,29 @@ function Shell({ view, children }) {
     { value: 'list', label: 'Campaigns', to: ws.paths.list },
     { value: 'review', label: 'Review queue', to: ws.paths.review },
   ];
+  // A campaign goes back to the list it was opened from (with its filters); the other views go back to the group.
+  const back = view === 'detail'
+    ? { to: location.state?.from || ws.paths.list, label: 'Back to campaigns' }
+    : { to: ws.paths.group, label: `Back to ${ws.groupName || ws.noun} dashboard` };
+  const tier = String(ws.tier || 'free');
+  const planName = ws.planName || `${tier.charAt(0).toUpperCase()}${tier.slice(1)}`;
   const tabValue = tabs.some((t) => t.value === view) ? view : false;
 
   return (
-    <Container maxWidth="xl" sx={{ py: { xs: 2, md: 3 }, px: { xs: 2, sm: 3 } }}>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flexWrap: 'wrap', mb: 1 }}>
-        <Tooltip title={`Back to ${ws.groupName || ws.noun} dashboard`}>
-          <IconButton component={RouterLink} to={ws.paths.group} aria-label={`Back to ${ws.groupName || ws.noun} dashboard`} size="small" sx={{ mt: 0.5 }}>
+    <Container maxWidth="xl" sx={{ py: { xs: 1, md: 2 }, px: { xs: 1.5, sm: 3 } }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+        <Tooltip title={back.label}>
+          <IconButton component={RouterLink} to={back.to} aria-label={back.label} size="small" edge="start">
             <ArrowBack />
           </IconButton>
         </Tooltip>
-        <Box sx={{ flex: '1 1 240px', minWidth: 0 }}>
-          <Typography variant="h5" component="h1" fontWeight={600} sx={{ lineHeight: 1.2 }}>Campaigns</Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 0.5 }}>
-            <Chip size="small" color="primary" variant="outlined" label={ws.groupName || `Loading ${ws.noun}…`} sx={{ maxWidth: '100%' }} />
-            <Typography variant="caption" color="text.secondary">All data on these pages belongs to this {ws.noun} only · times in {ws.tz}</Typography>
-          </Box>
-        </Box>
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          <Button variant="outlined" size="small" startIcon={<Build />} endIcon={<ArrowDropDown />} onClick={openTools} disabled={exporting}>
-            Tools
-          </Button>
-          <Button variant="contained" size="small" startIcon={<Add />} endIcon={<ArrowDropDown />} onClick={(e) => setCreateAnchor(e.currentTarget)} disabled={ws.isViewer}>
-            New campaign
-          </Button>
-        </Box>
+        <Typography variant="h5" component="h1" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0, lineHeight: 1.2, fontSize: { xs: '1.125rem', sm: '1.5rem' } }}>Campaigns</Typography>
+        <Button variant="outlined" size="small" endIcon={<ArrowDropDown />} onClick={openTools} disabled={exporting} sx={{ flexShrink: 0 }}>
+          Tools
+        </Button>
+        <Button variant="contained" size="small" startIcon={<Add />} onClick={(e) => setCreateAnchor(e.currentTarget)} disabled={ws.isViewer} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+          New campaign
+        </Button>
         <Menu anchorEl={createAnchor} open={!!createAnchor} onClose={() => setCreateAnchor(null)}>
           {ws.ui.TYPES.map((t) => (
             <MenuItem key={t.value} onClick={() => { setCreateAnchor(null); navigate(ws.paths.create(t.value)); }}>
@@ -122,11 +122,24 @@ function Shell({ view, children }) {
           </MenuItem>
         </Menu>
       </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, mt: 0.5 }}>
+        <Chip size="small" variant="outlined" label={ws.groupName || `Loading ${ws.noun}…`} sx={{ minWidth: 0 }} />
+        {ws.tier && <Chip size="small" variant="outlined" color={ws.isPaid ? 'primary' : 'default'} label={planName} sx={{ flexShrink: 0 }} />}
+        <HelpTip title="About these pages">
+          <Typography variant="body2" color="text.secondary">{ws.planNote(ws.isPaid, ws.tier)}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            Everything here belongs to this {ws.noun} only, with times in {ws.tz}. Numbers update about once a minute while the page is open.
+          </Typography>
+        </HelpTip>
+        <Tooltip describeChild title="Refresh the numbers">
+          <span><IconButton size="small" aria-label="Refresh" onClick={ws.bump} disabled={!ws.ready}><Refresh fontSize="small" /></IconButton></span>
+        </Tooltip>
+      </Box>
 
-      {ws.isViewer && <Alert severity="info" sx={{ mb: 1.5 }}>You have view-only access to this {ws.noun}. You can read campaigns and submissions, but not change or review them.</Alert>}
+      {ws.isViewer && <Alert severity="info" sx={{ mt: 1 }}>You have view-only access to this {ws.noun}. You can read campaigns and submissions, but not change or review them.</Alert>}
 
       <Tabs value={tabValue} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label="Campaign workspace sections"
-        sx={{ borderBottom: 1, borderColor: 'divider', mb: 2.5, minHeight: 44 }}>
+        sx={{ borderBottom: 1, borderColor: 'divider', mb: 1.5, minHeight: 40, '& .MuiTab-root': { minHeight: 40, py: 0.5 } }}>
         {tabs.map((t) => (
           <Tab key={t.value} value={t.value} component={RouterLink} to={t.to} sx={{ textTransform: 'none', fontWeight: 600 }}
             label={t.value === 'review' && pending ? (
@@ -136,10 +149,6 @@ function Shell({ view, children }) {
             ) : t.label} />
         ))}
       </Tabs>
-
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-        {ws.planNote(ws.isPaid, ws.tier)}
-      </Typography>
 
       {children}
 

@@ -22,8 +22,8 @@ const CAT = {
 };
 const fmt = (n) => (n == null ? '—' : n.toLocaleString());
 
-export function MemberDrawer({ guildId, role, onClose, onManage }) {
-  const mobile = useMediaQuery('(max-width:600px)');
+// Search + paging of one role's holders, shared by the drawer and the in-place table.
+function useRoleMembers(guildId, role) {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(null);
@@ -55,6 +55,60 @@ export function MemberDrawer({ guildId, role, onClose, onManage }) {
     const t = setTimeout(() => load(1, q.trim(), false), q ? 300 : 0);
     return () => clearTimeout(t);
   }, [q, load]);
+
+  return { q, setQ, rows, total, page, status, loading, err, load };
+}
+
+const memberCols = { xs: '32px minmax(0, 1fr)', sm: '32px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 190px)' };
+const wideOnly = { display: { xs: 'none', sm: 'block' } };
+
+/** The people who hold a role, as a table that opens under it. */
+export function RoleMembersTable({ guildId, role }) {
+  const { q, setQ, rows, total, page, status, loading, err, load } = useRoleMembers(guildId, role);
+  return (
+    <Box role="region" aria-label={`Members with the ${role.name} role`} sx={{ mt: 1.5 }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+        <TextField size="small" placeholder="Search name or ID" value={q} onChange={(e) => setQ(e.target.value)} sx={{ flex: 1, minWidth: 0 }}
+          InputProps={{ startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }}
+          inputProps={{ 'aria-label': 'Search members in this role' }} />
+        <Chip size="small" variant="outlined" label={total == null ? '…' : `${fmt(total)}${status === 'partial' ? '+' : ''} member${total === 1 ? '' : 's'}`}
+          title={status === 'partial' ? 'The list may be incomplete: this is a very large server' : undefined} />
+      </Stack>
+      {err && <Alert severity="warning" action={<Button size="small" onClick={() => load(1, q.trim(), false)}>Retry</Button>}>{err}</Alert>}
+      {!err && !loading && rows.length === 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ py: 1.5 }}>{q ? 'No one matches that search.' : 'Nobody holds this role.'}</Typography>
+      )}
+      {rows.length > 0 && (
+        <Box role="table" tabIndex={0} aria-label="Members" sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden auto', maxHeight: 420 }}>
+          <Box role="row" sx={{ display: 'grid', gridTemplateColumns: memberCols, columnGap: 1.25, px: 1.25, py: 0.75, bgcolor: 'action.hover', '& > *': { fontSize: '0.75rem', fontWeight: 600, color: 'text.secondary' } }}>
+            <Box role="columnheader" aria-label="Picture" /><Box role="columnheader">Name</Box>
+            <Box role="columnheader" sx={wideOnly}>Username</Box>
+            <Box role="columnheader" sx={wideOnly}>ID</Box>
+          </Box>
+          {rows.map((m) => (
+            <Box role="row" key={m.id} sx={{ display: 'grid', gridTemplateColumns: memberCols, columnGap: 1.25, alignItems: 'center', px: 1.25, py: 0.75, borderTop: 1, borderColor: 'divider' }}>
+              <Box role="cell"><Avatar src={m.avatar_url} alt="" sx={{ width: 32, height: 32 }} /></Box>
+              <Box role="cell" sx={{ minWidth: 0 }}>
+                <Typography variant="body2" fontWeight={600} noWrap>{m.display}{m.bot && <Chip size="small" label="BOT" sx={{ ml: 0.75, height: 16, fontSize: 10 }} />}</Typography>
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: { xs: 'block', sm: 'none' } }}>@{m.username} · {m.id}</Typography>
+              </Box>
+              <Box role="cell" sx={{ ...wideOnly, minWidth: 0 }}><Typography variant="body2" color="text.secondary" noWrap>@{m.username}</Typography></Box>
+              <Box role="cell" sx={{ ...wideOnly, minWidth: 0 }}><Typography variant="caption" color="text.secondary" noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{m.id}</Typography></Box>
+            </Box>
+          ))}
+        </Box>
+      )}
+      {loading && <Box sx={{ textAlign: 'center', py: 1.5 }}><CircularProgress size={20} /></Box>}
+      {!loading && total != null && rows.length < total && (
+        <Button fullWidth size="small" onClick={() => load(page + 1, q.trim(), true)}>Load more ({fmt(total - rows.length)} left)</Button>
+      )}
+    </Box>
+  );
+}
+
+export function MemberDrawer({ guildId, role, onClose, onManage }) {
+  const mobile = useMediaQuery('(max-width:600px)');
+  const { q, setQ, rows, total, page, status, loading, err, load } = useRoleMembers(guildId, role);
 
   return (
     <Drawer anchor="right" open onClose={onClose}

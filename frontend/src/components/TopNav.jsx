@@ -132,7 +132,7 @@ export default function TopNav({ title, subtitle, actions, breadcrumb, hasSideba
 
   return (
     <AppBar position="sticky" elevation={0}>
-      <Toolbar sx={{ gap: 1, rowGap: 0.5, flexWrap: 'wrap', minHeight: { xs: 56, sm: 56 }, py: { xs: 0.5, sm: 0 } }}>
+      <Toolbar sx={{ gap: 1, rowGap: 0.5, flexWrap: { xs: 'nowrap', md: 'wrap' }, minHeight: { xs: 48, sm: 56 } }}>
 
         {/* Logo — hidden on mobile (AppLayout's mobile bar already shows it),
             so this row reads as a focused page action/context bar, not a
@@ -179,7 +179,7 @@ export default function TopNav({ title, subtitle, actions, breadcrumb, hasSideba
         {hasSidebar && (
           <UniversalSearchBar
             placeholder="Search…"
-            sx={{ flexGrow: { xs: 1, md: 0 }, flexShrink: 1, width: { xs: 'auto', sm: 200, md: 260 }, minWidth: { xs: 72, sm: 160 }, mr: 1 }}
+            sx={{ flexGrow: { xs: 1, md: 0 }, flexShrink: 1, flexBasis: { xs: 0, sm: 'auto' }, width: { xs: 'auto', sm: 200, md: 260 }, minWidth: { xs: 64, sm: 160 }, maxWidth: { xs: 220, sm: 'none' }, mr: { xs: 'auto', sm: 1 } }}
           />
         )}
 
@@ -250,7 +250,7 @@ export default function TopNav({ title, subtitle, actions, breadcrumb, hasSideba
       {(title || breadcrumb) && (
         <Box
           sx={{
-            px: 2, pb: 1,
+            px: 2, py: 0.25, minHeight: 28,
             display: 'flex', alignItems: 'center', gap: 1,
             borderTop: `1px solid ${PALETTE.border1}`,
           }}

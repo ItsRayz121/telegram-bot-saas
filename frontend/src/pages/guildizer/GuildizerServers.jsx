@@ -13,6 +13,7 @@ import {
   Groups, Shield, Lock, Search, Close,
   Delete, Code,
 } from '@mui/icons-material';
+import BotCard from '../../components/BotCard';
 import HelpTip from '../../components/HelpTip';
 import AppPlatformSwitch from '../../components/AppPlatformSwitch';
 import guildizerApi, {
@@ -200,6 +201,13 @@ export default function GuildizerServers() {
         <Forum color="primary" />
         <Typography variant="h5" fontWeight={600}>Discord</Typography>
         <HelpTip title="Discord">Manage your Discord servers with Guildizer: moderation, leveling, campaigns and more.</HelpTip>
+        <Box sx={{ flex: 1 }} />
+        {state.connected && isAdmin && (
+          <Tooltip title="Admin"><IconButton size="small" aria-label="Admin" onClick={() => navigate('/guildizer/admin')}><AdminPanelSettings fontSize="small" /></IconButton></Tooltip>
+        )}
+        {state.connected && (
+          <Button size="small" startIcon={<Redeem />} onClick={() => setRedeemOpen(true)} sx={{ flexShrink: 0 }}>Redeem code</Button>
+        )}
       </Box>
 
       {error && <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
@@ -225,26 +233,6 @@ export default function GuildizerServers() {
         onManage={() => navigate('/guildizer/servers')}
         onConnect={connect}
       />
-
-      {/* Secondary controls row — only meaningful once connected (all auth-gated). */}
-      {state.connected && (
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-          {isAdmin && (
-            <Button size="small" variant="outlined" startIcon={<AdminPanelSettings />} onClick={() => navigate('/guildizer/admin')}>
-              Admin
-            </Button>
-          )}
-          {SHOW_SERVER_EXTRAS && (
-            <Button size="small" variant="outlined" startIcon={<CardGiftcard />} onClick={() => navigate('/guildizer/referrals')}>
-              Invite friends
-            </Button>
-          )}
-          <Button size="small" variant="outlined" startIcon={<Redeem />} onClick={() => setRedeemOpen(true)}>
-            Redeem code
-          </Button>
-          {SHOW_SERVER_EXTRAS && <NotificationsBell />}
-        </Box>
-      )}
 
       {/* Soft, frequency-capped prompt to enable web push for Guildizer. */}
       {SHOW_SERVER_EXTRAS && state.connected && (
@@ -325,55 +313,20 @@ function ConnectBanner({ onConnect }) {
 // action buttons funnel into the Discord connect flow.
 function OfficialBotCard({ connected, installedCount, inviteUrl, fullAccess, onManage, onConnect }) {
   return (
-    <Card
-      sx={{
-        mb: 2,
-        border: '1px solid',
-        borderColor: 'rgba(88,101,242,0.3)',
-        background: '#18191c',
-        boxShadow: '0 4px 24px rgba(0,0,0,0.4)',
-        transition: 'box-shadow 0.2s ease',
-        '&:hover': { boxShadow: 'none' },
-      }}
-    >
-      <CardContent sx={{ pb: 0 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-          <Avatar
-            sx={{
-              mr: 1.5, width: 40, height: 40,
-              background: '#5865f2',
-              boxShadow: 'none',
-            }}
-          >
-            <SmartToy fontSize="small" />
-          </Avatar>
-          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-            <Typography variant="subtitle1" fontWeight={600} letterSpacing="-0.01em">Official Guildizer bot</Typography>
-            <Typography variant="body2" color="text.secondary" noWrap>@Guildizer · Shared · Always Active</Typography>
-          </Box>
-          <Chip label="Active" color="success" size="small" sx={{ boxShadow: 'none' }} />
-        </Box>
-        <Typography variant="caption" color="text.disabled">
-          {connected
-            ? `${installedCount} server${installedCount !== 1 ? 's' : ''} linked · Free for all verified users`
-            : 'Free for all verified users · Connect Discord to link your servers'}
-        </Typography>
-      </CardContent>
-      <CardActions sx={{ px: 2, pb: 2, pt: 1, gap: 1 }}>
-        {connected && inviteUrl ? (
-          <AddGuildizerButton size="small" variant="contained" href={inviteUrl} fullAccess={fullAccess} startIcon={<Add />}>
-            Add to server
-          </AddGuildizerButton>
-        ) : (
-          <Button size="small" variant="contained" startIcon={<Add />} onClick={onConnect}>
-            Add to server
-          </Button>
-        )}
-        <Button size="small" startIcon={<Groups />} onClick={connected ? onManage : onConnect}>
-          Manage servers{connected ? ` (${installedCount})` : ''}
-        </Button>
-      </CardActions>
-    </Card>
+    <BotCard
+      name="@Guildizer" brand="guildizer" status={{ label: 'Active', color: 'success' }} sx={{ height: 'auto', mb: 2 }}
+      meta={['Official bot', connected ? `${installedCount} server${installedCount !== 1 ? 's' : ''}` : 'connect Discord to link servers', 'free']}
+      actions={(
+        <>
+          {connected && inviteUrl ? (
+            <AddGuildizerButton size="small" variant="contained" href={inviteUrl} fullAccess={fullAccess} startIcon={<Add />}>Add to server</AddGuildizerButton>
+          ) : (
+            <Button size="small" variant="contained" startIcon={<Add />} onClick={onConnect}>Add to server</Button>
+          )}
+          <Button size="small" variant="outlined" onClick={connected ? onManage : onConnect}>Manage servers</Button>
+        </>
+      )}
+    />
   );
 }
 
@@ -602,59 +555,28 @@ function CommunityBotCard({ bot, navigate, onChanged }) {
   };
 
   return (
-    <Card
-      sx={{
-        flex: 1, display: 'flex', flexDirection: 'column',
-        transition: 'transform 0.2s cubic-bezier(0.22,1,0.36,1), box-shadow 0.2s ease, border-color 0.2s',
-        '&:hover': {
-          transform: 'none',
-          boxShadow: 'none',
-          borderColor: '#3a3b41',
-        },
-      }}
+    <BotCard
+      name={`@${bot.bot_username}`} avatar={bot.avatar_url} status={status} sx={{ flex: 1 }}
+      meta={[
+        `${serverCount} server${serverCount !== 1 ? 's' : ''}`,
+        bot.last_online_at ? `online ${_relativeTime(bot.last_online_at)}` : 'not online yet',
+      ]}
+      actions={(
+        <>
+          <Button size="small" variant="contained" onClick={() => navigate(`/guildizer/bots/${bot.id}`)}>Servers</Button>
+          <Button size="small" variant="outlined" onClick={() => navigate('/guildizer/bots')}>Manage</Button>
+          <Tooltip describeChild title="Disconnect bot">
+            <span>
+              <IconButton aria-label="Disconnect bot" size="small" onClick={disconnect} disabled={busy}>
+                <Delete fontSize="small" color="error" />
+              </IconButton>
+            </span>
+          </Tooltip>
+        </>
+      )}
     >
-      <CardContent sx={{ flex: 1, pb: 1 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-          <Avatar
-            src={bot.avatar_url || undefined}
-            sx={{
-              mr: 1.5, width: 38, height: 38, flexShrink: 0,
-              background: '#5865f2',
-              boxShadow: 'none',
-            }}
-          >
-            <SmartToy sx={{ fontSize: 18 }} />
-          </Avatar>
-          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-            <Typography variant="subtitle2" fontWeight={600} noWrap>@{bot.bot_username}</Typography>
-            <Typography variant="caption" color="text.secondary" noWrap>
-              {bot.last_online_at ? `last online ${_relativeTime(bot.last_online_at)}` : 'not seen online yet'}
-            </Typography>
-          </Box>
-          <Chip label={status.label} color={status.color} size="small" variant="outlined" />
-        </Box>
-        <Typography variant="caption" color="text.disabled">
-          {serverCount} server{serverCount !== 1 ? 's' : ''}
-        </Typography>
-        {!bot.intents_ok && (
-          <Typography variant="caption" color="warning.main" display="block" mt={0.5}>
-            Enable both privileged intents — open Manage to fix.
-          </Typography>
-        )}
-      </CardContent>
-      <CardActions sx={{ px: 1.5, pb: 1.5, pt: 0, gap: 0.5, flexWrap: 'wrap' }}>
-        <Button size="small" startIcon={<Settings />} onClick={() => navigate(`/guildizer/bots/${bot.id}`)}>Manage</Button>
-        <Button size="small" startIcon={<BarChart />} onClick={() => navigate(`/guildizer/bots/${bot.id}`)}>Servers</Button>
-        <Box sx={{ flexGrow: 1 }} />
-        <Tooltip describeChild title="Disconnect bot">
-          <span>
-            <IconButton aria-label="Disconnect bot" size="small" onClick={disconnect} disabled={busy}>
-              <Delete fontSize="small" color="error" />
-            </IconButton>
-          </span>
-        </Tooltip>
-      </CardActions>
-    </Card>
+      {!bot.intents_ok && <Typography variant="caption" color="warning.main">Turn on both privileged intents: open Manage to fix.</Typography>}
+    </BotCard>
   );
 }
 

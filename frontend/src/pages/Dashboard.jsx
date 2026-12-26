@@ -25,6 +25,7 @@ import NotificationBell from '../components/NotificationBell';
 import PushNudge from '../components/PushNudge';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import BotCard from '../components/BotCard';
 import { bots, auth, billing, referrals as referralsApi, telegramAccount, telegramGroups as telegramGroupsApi } from '../services/api';
 import { guildizerLogout } from '../services/guildizerApi';
 
@@ -417,52 +418,23 @@ function OfficialBotSection({ user, navigate, officialGroupCount }) {
   const botUsername = process.env.REACT_APP_TELEGRAM_BOT_USERNAME || 'telegizer_bot';
   const addGroupUrl = `https://t.me/${botUsername}?startgroup=setup`;
   return (
-    <Card
-      sx={{
-        mb: 2,
-      }}
+    <BotCard
+      name={`@${botUsername}`} brand="telegizer" status={{ label: 'Active', color: 'success' }} sx={{ height: 'auto', mb: 2 }}
+      meta={['Official bot', `${officialGroupCount} group${officialGroupCount !== 1 ? 's' : ''}`, 'free']}
+      actions={(
+        <>
+          <Button size="small" variant="contained" href={addGroupUrl} target="_blank" rel="noopener noreferrer" startIcon={<Add />}>Add to group</Button>
+          <Button size="small" variant="outlined" onClick={() => navigate('/groups?bot_type=official')}>Manage groups</Button>
+        </>
+      )}
     >
-      <CardContent sx={{ pb: 0 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-          <Avatar
-            sx={{
-              mr: 1.5, width: 40, height: 40,
-              background: '#27282d',
-              boxShadow: 'none',
-            }}
-          >
-            <SmartToy fontSize="small" />
-          </Avatar>
-          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-            <Typography variant="subtitle1" fontWeight={600} letterSpacing="-0.01em">Official Telegizer bot</Typography>
-            <Typography variant="body2" color="text.secondary" noWrap>@{botUsername} · Shared · Always Active</Typography>
-          </Box>
-          <Chip label="Active" color="success" size="small" sx={{ boxShadow: 'none' }} />
-        </Box>
-        {!user?.telegram_connected && (
-          <Alert severity="info" sx={{ mb: 1, py: 0.5 }} icon={<Telegram fontSize="small" />}>
-            <Typography variant="caption">
-              <Button size="small" sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline', textTransform: 'none', fontWeight: 600 }}
-                onClick={() => navigate('/settings')}>Connect Telegram</Button>
-              {' '}to link groups automatically without codes.
-            </Typography>
-          </Alert>
-        )}
-        <Typography variant="caption" color="text.disabled">
-          {officialGroupCount} group{officialGroupCount !== 1 ? 's' : ''} linked · Free for all verified users
-        </Typography>
-      </CardContent>
-      <CardActions sx={{ px: 2, pb: 2, pt: 1, gap: 1, flexWrap: 'wrap' }}>
-        <Button size="small" variant="contained" component="a" href={addGroupUrl} target="_blank" rel="noopener noreferrer"
-          startIcon={<Add />} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
-          Add to group
-        </Button>
-        <Button size="small" startIcon={<Groups />} onClick={() => navigate('/groups?bot_type=official')}
-          sx={{ whiteSpace: 'nowrap', flexShrink: 0, ml: '0 !important' }}>
-          Manage groups ({officialGroupCount})
-        </Button>
-      </CardActions>
-    </Card>
+      {!user?.telegram_connected && (
+        <Alert severity="info" sx={{ py: 0 }} icon={<Telegram fontSize="small" />}
+          action={<Button size="small" color="inherit" onClick={() => navigate('/settings')}>Connect</Button>}>
+          Connect Telegram to link groups without codes.
+        </Alert>
+      )}
+    </BotCard>
   );
 }
 
@@ -1009,58 +981,31 @@ export default function Dashboard() {
               const colSm = filteredBots.length === 1 ? 12 : 6;
               return (
                 <Grid item xs={12} sm={colSm} md={colMd} key={bot.id} sx={{ display: 'flex' }}>
-                  <Card
-                    sx={{
-                      flex: 1, display: 'flex', flexDirection: 'column',
-                      cursor: 'pointer',
-                      transition: 'transform 0.2s cubic-bezier(0.22,1,0.36,1), box-shadow 0.2s ease, border-color 0.2s',
-                      '&:hover': {
-                        transform: 'none',
-                        boxShadow: 'none',
-                        borderColor: '#3a3b41',
-                      },
-                    }}
-                  >
-                    <CardContent sx={{ flex: 1, pb: 1 }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-                        <Avatar
-                          sx={{
-                            mr: 1.5, width: 38, height: 38, flexShrink: 0,
-                            background: '#27282d',
-                            boxShadow: 'none',
-                          }}
-                        >
-                          <SmartToy sx={{ fontSize: 18 }} />
-                        </Avatar>
-                        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                          <Typography variant="subtitle2" fontWeight={600} noWrap>{bot.bot_name}</Typography>
-                          <Typography variant="caption" color="text.secondary" noWrap>@{bot.bot_username}</Typography>
-                        </Box>
-                        <Tooltip title={`Health: ${HEALTH_LABELS[health]}`}>
-                          <Chip label={HEALTH_LABELS[health]} color={HEALTH_COLORS[health]} size="small" />
+                  <BotCard
+                    name={bot.bot_name || `@${bot.bot_username}`} avatar={bot.avatar_url} sx={{ flex: 1 }}
+                    status={{ label: HEALTH_LABELS[health], color: HEALTH_COLORS[health] }}
+                    meta={[
+                      `${bot.group_count ?? 0} group${bot.group_count !== 1 ? 's' : ''}`,
+                      bot.last_active && `active ${_relativeTime(bot.last_active)}`,
+                      `@${bot.bot_username}`,
+                    ]}
+                    actions={(
+                      <>
+                        <Button size="small" variant="contained" onClick={() => navigate(`/bot/${bot.id}`)}>Groups</Button>
+                        <Button size="small" variant="outlined" onClick={() => navigate(`/analytics/${bot.id}`)}>Analytics</Button>
+                        <Tooltip title={bot.is_active ? 'Stop bot' : 'Start bot'}>
+                          <IconButton size="small" aria-label={bot.is_active ? 'Stop bot' : 'Start bot'} onClick={() => handleToggle(bot)}>
+                            <PowerSettingsNew fontSize="small" color={bot.is_active ? 'success' : 'disabled'} />
+                          </IconButton>
                         </Tooltip>
-                      </Box>
-                      <Typography variant="caption" color="text.disabled">
-                        {bot.group_count ?? 0} group{bot.group_count !== 1 ? 's' : ''}
-                        {bot.last_active && <> · last active {_relativeTime(bot.last_active)}</>}
-                      </Typography>
-                    </CardContent>
-                    <CardActions sx={{ px: 1.5, pb: 1.5, pt: 0, gap: 0.5, flexWrap: 'wrap' }}>
-                      <Button size="small" startIcon={<Settings />} onClick={() => navigate(`/bot/${bot.id}`)}>Groups</Button>
-                      <Button size="small" startIcon={<BarChart />} onClick={() => navigate(`/analytics/${bot.id}`)}>Analytics</Button>
-                      <Box sx={{ flexGrow: 1 }} />
-                      <Tooltip title={bot.is_active ? 'Stop bot' : 'Start bot'}>
-                        <IconButton size="small" onClick={() => handleToggle(bot)}>
-                          <PowerSettingsNew fontSize="small" color={bot.is_active ? 'success' : 'disabled'} />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Delete bot">
-                        <IconButton size="small" onClick={() => { setSelectedBot(bot); setDeleteOpen(true); }}>
-                          <Delete fontSize="small" color="error" />
-                        </IconButton>
-                      </Tooltip>
-                    </CardActions>
-                  </Card>
+                        <Tooltip title="Delete bot">
+                          <IconButton size="small" aria-label="Delete bot" onClick={() => { setSelectedBot(bot); setDeleteOpen(true); }}>
+                            <Delete fontSize="small" color="error" />
+                          </IconButton>
+                        </Tooltip>
+                      </>
+                    )}
+                  />
                 </Grid>
               );
             })}

@@ -138,7 +138,7 @@ export function Panel({ title, subtitle, action, children, sx, collapseId, defau
         id={collapseId} title={title} help={subtitle || null} helpKind="info"
         action={action} defaultOpen={defaultOpen}
         // minWidth 0: as a grid item it must be allowed to shrink, or a wide chart pushes it off-screen.
-        sx={{ mt: 0, mb: 2, minWidth: 0, '&.Mui-expanded': { mt: 0 }, ...sx }}
+        sx={{ mt: 0, mb: 2, minWidth: 0, '&.Mui-expanded': { mt: 0, mb: sx?.mb ?? 2 }, ...sx }}
       >
         {children}
       </CollapsibleCard>

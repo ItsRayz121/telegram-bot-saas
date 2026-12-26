@@ -109,6 +109,7 @@ export function GuildizerWorkspaceProvider({ children }) {
     // Discord has no member drawer; the Members table (Analytics) is searchable by user id.
     memberPath: (userId) => (userId ? `/guildizer/servers/${guildId}?tab=Analytics&sub=Members&search=${encodeURIComponent(userId)}` : null),
     postUrl: (c) => (c.message_id && c.channel_id ? `https://discord.com/channels/${guildId}/${c.channel_id}/${c.message_id}` : null),
+    planName: isPaid ? planLabel(g?.plan && g.plan !== 'free' ? g.plan : 'pro') : 'Free',
     planNote: (paid) => (paid
       ? `${planLabel(g?.plan && g.plan !== 'free' ? g.plan : 'pro')} plan: multiple active campaigns, up to 25 tasks per campaign, X auto-verify, leaderboards and bulk export are available.`
       : 'Free plan: 1 active campaign, up to 3 tasks per campaign, manual/honor proof. Pro adds multiple campaigns, up to 25 tasks, X auto-verify, advanced fields, leaderboards and bulk export.'),

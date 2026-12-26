@@ -8,10 +8,13 @@ import {
   Menu, MenuItem, ListItemIcon, Skeleton, Tooltip,
 } from '@mui/material';
 import {
-  SmartToy, Add, OpenInNew, Refresh, Delete, ArrowBack, Key, Search, Dns,
-  BarChart, PowerSettingsNew, PlayArrow, MoreVert, CheckCircle, Cancel,
+  SmartToy, Add, OpenInNew, Refresh, Delete, ArrowBack, Key, Search,
+  PowerSettingsNew, PlayArrow, MoreVert, CheckCircle, Cancel,
 } from '@mui/icons-material';
 import { toast } from 'react-toastify';
+import BotCard from '../../components/BotCard';
+import HelpTip from '../../components/HelpTip';
+import AddGuildizerButton from './AddGuildizerButton';
 import guildizerApi from '../../services/guildizerApi';
 import { ServerCard, PermissionsDialog } from './GuildizerServers';
 
@@ -23,15 +26,6 @@ const STATUS_CHIP = {
   error: { color: 'error', label: 'Needs attention' },
   disabled: { color: 'default', label: 'Stopped' },
   paused: { color: 'warning', label: 'Paused: Pro ended' },
-};
-
-const cardHover = {
-  transition: 'transform 0.2s cubic-bezier(0.22,1,0.36,1), box-shadow 0.2s ease, border-color 0.2s',
-  '&:hover': {
-    transform: 'none',
-    boxShadow: 'none',
-    borderColor: 'rgba(88,101,242,0.28)',
-  },
 };
 
 const errMessage = (e, fallback) => e?.response?.data?.message || fallback;
@@ -66,6 +60,7 @@ export default function GuildizerBots() {
   const [loading, setLoading] = useState(true);
   const [bots, setBots] = useState([]);
   const [guilds, setGuilds] = useState([]);
+  const [invite, setInvite] = useState({ url: null, fullAccess: true });
   const [entitled, setEntitled] = useState(true);
   const [error, setError] = useState(null);
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -79,6 +74,7 @@ export default function GuildizerBots() {
       setBots(botData.bots);
       setEntitled(botData.entitled !== false);
       setGuilds(guildData.guilds);
+      setInvite({ url: guildData.invite_url || null, fullAccess: guildData.full_access_invite !== false });
       setError(null);
     } catch (e) {
       if (e?.response?.status === 401) navigate('/guildizer');
@@ -100,8 +96,8 @@ export default function GuildizerBots() {
   const bot = botId ? bots.find((b) => String(b.id) === String(botId)) : null;
 
   return (
-    <Box sx={{ maxWidth: 1100, mx: 'auto', px: { xs: 2, md: 3 }, py: 3 }}>
-      {!botId && <AppPlatformSwitch section="bots" active="discord" />}
+    <Box sx={{ maxWidth: 1100, mx: 'auto', px: { xs: 2, md: 3 }, py: { xs: 1.5, md: 2.5 } }}>
+      {!botId && <AppPlatformSwitch section="bots" active="discord" sx={{ mb: 1.5 }} />}
       {loading ? <BotsSkeleton /> : error && bots.length === 0 ? (
         <Alert severity="warning" action={<Button color="inherit" size="small" onClick={() => { setLoading(true); reload(); }}>Retry</Button>}>
           {error}
@@ -116,7 +112,7 @@ export default function GuildizerBots() {
         )
       ) : (
         <BotsList
-          bots={bots} entitled={entitled} onChanged={reload} navigate={navigate}
+          bots={bots} guilds={guilds} invite={invite} entitled={entitled} onChanged={reload} navigate={navigate}
           onAdd={() => setWizardOpen(true)}
         />
       )}
@@ -162,7 +158,7 @@ function ConfirmDialog({ open, title, children, confirmLabel, busy, onConfirm, o
 }
 
 // ── Bot list ─────────────────────────────────────────────────────────────────
-function BotsList({ bots, entitled, onChanged, navigate, onAdd }) {
+function BotsList({ bots, guilds, invite, entitled, onChanged, navigate, onAdd }) {
   const [query, setQuery] = useState('');
   const atLimit = bots.length >= MAX_CUSTOM_BOTS;
   const shown = useMemo(() => {
@@ -172,24 +168,26 @@ function BotsList({ bots, entitled, onChanged, navigate, onAdd }) {
 
   return (
     <>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5 }}>
-        <IconButton aria-label="Back to Discord" size="small" onClick={() => navigate('/guildizer')}><ArrowBack /></IconButton>
-        <SmartToy color="primary" />
-        <Typography variant="h5" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>My bots</Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+        <Typography variant="h5" component="h1" fontWeight={600} noWrap>My bots</Typography>
+        <IconButton size="small" aria-label="Refresh" onClick={() => onChanged()}><Refresh fontSize="small" /></IconButton>
+        <Box sx={{ flex: 1 }} />
         <Tooltip describeChild title={atLimit ? `You can connect up to ${MAX_CUSTOM_BOTS} bots` : ''}>
           <span>
             <Button variant="contained" size="small" startIcon={<Add />} onClick={onAdd} disabled={atLimit} sx={{ flexShrink: 0 }}>
-              Add bot
+              Connect bot
             </Button>
           </span>
         </Tooltip>
       </Box>
-      <Typography variant="body2" color="text.secondary" mb={2}>
-        {bots.length} of {MAX_CUSTOM_BOTS} bots connected
-        {!entitled && ' · Custom bots need a Pro server'}
+
+      <OfficialGuildizerCard guilds={guilds} invite={invite} navigate={navigate} />
+
+      <Typography variant="subtitle2" component="h2" color="text.secondary" sx={{ mb: 1 }}>
+        Custom bots · {bots.length} of {MAX_CUSTOM_BOTS} used{!entitled && ' · needs a Pro server'}
       </Typography>
 
-      {bots.length > 0 && (
+      {bots.length > 3 && (
         <TextField
           size="small" fullWidth placeholder="Search bots" value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -210,11 +208,45 @@ function BotsList({ bots, entitled, onChanged, navigate, onAdd }) {
       ) : (
         <Grid container spacing={2}>
           {shown.map((bot) => (
-            <BotCard key={bot.id} bot={bot} navigate={navigate} onChanged={onChanged} />
+            <CustomBotCard key={bot.id} bot={bot} navigate={navigate} onChanged={onChanged} />
           ))}
         </Grid>
       )}
     </>
+  );
+}
+
+/** Our shared bot, with the same numbers the Telegram page shows for @telegizer_bot. */
+export function OfficialGuildizerCard({ guilds, invite, navigate }) {
+  const own = (guilds || []).filter((g) => g.bot_present && !g.custom_bot_id);
+  const missing = own.filter((g) => (g.missing_permissions || []).length > 0).length;
+  const removed = (guilds || []).filter((g) => !g.bot_present && g.bot_removed_at && !g.custom_bot_id).length;
+  return (
+    <BotCard
+      name="@Guildizer" brand="guildizer" status={{ label: 'Always active', color: 'success' }}
+      meta={['Official Guildizer bot', 'Shared']}
+      help={(
+        <HelpTip title="Official Guildizer bot">
+          One shared bot for all the servers you add it to. “Limited” means it is missing a permission in that server.
+        </HelpTip>
+      )}
+      stats={[
+        ['Servers', own.length],
+        ['Full access', own.length - missing],
+        ['Limited', missing, missing ? 'warning.main' : undefined],
+        ['Removed', removed, removed ? 'error.main' : undefined],
+      ]}
+      sx={{ height: 'auto', mb: 2.5 }}
+      actions={(
+        <>
+          <Button variant="contained" size="small" onClick={() => navigate('/guildizer/servers')}>Servers</Button>
+          {own.length === 1 && (
+            <Button variant="outlined" size="small" onClick={() => navigate(`/guildizer/servers/${own[0].id}?tab=Analytics&sub=Overview`)}>Analytics</Button>
+          )}
+          <AddGuildizerButton variant="outlined" size="small" href={invite?.url} fullAccess={invite?.fullAccess}>Add server</AddGuildizerButton>
+        </>
+      )}
+    />
   );
 }
 
@@ -255,7 +287,7 @@ function IntentRow({ ok, label }) {
   );
 }
 
-function BotCard({ bot, navigate, onChanged }) {
+function CustomBotCard({ bot, navigate, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [tokenDialog, setTokenDialog] = useState(false);
@@ -294,76 +326,43 @@ function BotCard({ bot, navigate, onChanged }) {
 
   return (
     <Grid item xs={12} md={6}>
-      <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column', ...cardHover }}>
-        <CardContent sx={{ flex: 1, pb: 1 }}>
-          <Stack direction="row" spacing={1.5} alignItems="center" mb={1.25}>
-            <Avatar
-              src={bot.avatar_url || undefined} variant="rounded"
-              sx={{ width: 44, height: 44, background: '#5865f2' }}
-            >
-              <SmartToy />
-            </Avatar>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography fontWeight={600} noWrap>@{bot.bot_username}</Typography>
-              <Typography variant="caption" color="text.secondary" noWrap display="block" sx={{ fontFamily: 'monospace' }}>
-                ID: {bot.bot_user_id}
-              </Typography>
-            </Box>
-            <Chip size="small" variant="outlined" color={status.color} label={status.label} />
-          </Stack>
-
-          <Typography variant="body2" color="text.secondary">
-            {servers.length} server{servers.length !== 1 ? 's' : ''}
-            {bot.last_online_at && ` · last online ${relativeTime(bot.last_online_at)}`}
+      <BotCard
+        name={`@${bot.bot_username}`} avatar={bot.avatar_url} status={status}
+        meta={[
+          `${servers.length} server${servers.length !== 1 ? 's' : ''}`,
+          bot.last_online_at ? `online ${relativeTime(bot.last_online_at)}` : 'not online yet',
+        ]}
+        actions={(
+          <>
+            <Button size="small" variant="contained" onClick={() => navigate(`/guildizer/bots/${bot.id}`)} disabled={busy}>Servers</Button>
+            <Button size="small" variant="outlined" disabled={busy || servers.length === 0} onClick={() => navigate(analyticsTarget)}>Analytics</Button>
+            <Button size="small" variant="outlined" onClick={() => openBotInvite(bot)} disabled={busy}>Add server</Button>
+            <Tooltip title={power.label}>
+              <span>
+                <IconButton size="small" aria-label={`${power.label} @${bot.bot_username}`} color={bot.status === 'active' ? 'success' : 'default'} onClick={togglePower} disabled={busy}>
+                  {React.cloneElement(power.icon, { fontSize: 'small' })}
+                </IconButton>
+              </span>
+            </Tooltip>
+            <IconButton size="small" aria-label="More bot actions" onClick={(e) => setMenuAnchor(e.currentTarget)} disabled={busy}>
+              <MoreVert fontSize="small" />
+            </IconButton>
+          </>
+        )}
+      >
+        {bot.status === 'paused' && (
+          <Typography variant="caption" color="warning.main">Switched off because Pro ended. Renew Pro, then press Reactivate.</Typography>
+        )}
+        {bot.status === 'error' && bot.error_detail && (
+          <Typography variant="caption" color="error.main">{bot.error_detail}</Typography>
+        )}
+        {bot.status !== 'error' && !bot.intents_ok && (
+          <Typography variant="caption" color="warning.main">
+            Enable both privileged intents in the{' '}
+            <Link href={`https://discord.com/developers/applications/${bot.application_id}/bot`} target="_blank" rel="noreferrer">Developer portal</Link>.
           </Typography>
-          {bot.status === 'paused' && (
-            <Typography variant="caption" color="warning.main" display="block" mt={0.5}>
-              Switched off because Pro ended. Renew Pro, then Reactivate.
-            </Typography>
-          )}
-          {bot.status === 'error' && bot.error_detail && (
-            <Typography variant="caption" color="error.main" display="block" mt={0.5}>{bot.error_detail}</Typography>
-          )}
-          {bot.status !== 'error' && !bot.intents_ok && (
-            <Typography variant="caption" color="warning.main" display="block" mt={0.5}>
-              Enable both privileged intents in the{' '}
-              <Link href={`https://discord.com/developers/applications/${bot.application_id}/bot`} target="_blank" rel="noreferrer">Developer portal</Link>.
-            </Typography>
-          )}
-        </CardContent>
-
-        <Box sx={{ px: 1.5, pb: 1.5, display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
-          <Button size="small" variant="contained" startIcon={<Dns />} onClick={() => navigate(`/guildizer/bots/${bot.id}`)} disabled={busy}>
-            Servers
-          </Button>
-          <Button
-            size="small" variant="outlined" startIcon={<BarChart />} disabled={busy || servers.length === 0}
-            onClick={() => navigate(analyticsTarget)}
-          >
-            Analytics
-          </Button>
-          <Button size="small" variant="outlined" startIcon={<OpenInNew />} onClick={() => openBotInvite(bot)} disabled={busy}>
-            Add server
-          </Button>
-          <Box sx={{ flexGrow: 1 }} />
-          <Button
-            size="small" color="success" variant="outlined" startIcon={power.icon}
-            onClick={togglePower} disabled={busy}
-          >
-            {power.label}
-          </Button>
-          <Tooltip describeChild title="Delete bot">
-            <span>
-              <IconButton size="small" color="error" aria-label={`Delete @${bot.bot_username}`} onClick={() => setConfirmDelete(true)} disabled={busy}>
-                <Delete fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <IconButton size="small" aria-label="More bot actions" onClick={(e) => setMenuAnchor(e.currentTarget)} disabled={busy}>
-            <MoreVert fontSize="small" />
-          </IconButton>
-        </Box>
-      </Card>
+        )}
+      </BotCard>
 
       <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
         <MenuItem onClick={() => { setMenuAnchor(null); run(async () => { await guildizerApi.post(`/api/custom-bots/${bot.id}/recheck`); toast.success('Re-checked'); }, 'Re-check failed'); }}>
@@ -371,6 +370,9 @@ function BotCard({ bot, navigate, onChanged }) {
         </MenuItem>
         <MenuItem onClick={() => { setMenuAnchor(null); setTokenDialog(true); }}>
           <ListItemIcon><Key fontSize="small" /></ListItemIcon>Replace token
+        </MenuItem>
+        <MenuItem onClick={() => { setMenuAnchor(null); setConfirmDelete(true); }} sx={{ color: 'error.main' }}>
+          <ListItemIcon><Delete fontSize="small" color="error" /></ListItemIcon>Delete bot
         </MenuItem>
       </Menu>
 

@@ -20,6 +20,7 @@ import {
   TableSortLabel, IconButton, Tooltip, Typography, TextField, MenuItem, Link, Collapse,
   Dialog, DialogTitle, DialogContent, DialogActions, Button, InputAdornment,
 } from '@mui/material';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { darken, getContrastRatio } from '@mui/material/styles';
 import CheckCircle from '@mui/icons-material/CheckCircle';
 import Cancel from '@mui/icons-material/Cancel';
@@ -36,6 +37,11 @@ const fmtDate = (iso) => {
   if (!iso) return '—';
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString();
+};
+
+const shortDate = (iso) => {
+  const d = new Date(iso || NaN);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
 
 const cellSx = { py: 0.5, px: 1, fontSize: '0.78rem', lineHeight: 1.25, borderColor: 'divider', whiteSpace: 'nowrap' };
@@ -60,6 +66,77 @@ export function StatusBadge({ status, xp }) {
       {status === 'verified' && xp > 0 && (
         <Typography component="span" sx={{ fontSize: '0.74rem', fontWeight: 600, color: 'success.main' }}>+{xp} XP</Typography>
       )}
+    </Box>
+  );
+}
+
+const auditLine = (r) => [
+  r.reviewedAt && `Reviewed by ${r.reviewedBy || '—'}`,
+  r.notifyStatus === 'sent' && 'User notified',
+  r.notifyStatus === 'failed' && `Notify failed${r.notifyError ? `: ${r.notifyError}` : ''}`,
+  r.status === 'rejected' && r.reviewReason && `Reason: ${r.reviewReason}`,
+].filter(Boolean).join(' · ');
+
+function RowDetail({ r, renderDetail }) {
+  const audit = auditLine(r);
+  return (
+    <>
+      {audit && <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>{audit}</Typography>}
+      {r.flagged && <Typography variant="caption" color="warning.main" display="block" sx={{ mb: 1 }}>{r.flagReason || 'Flagged for review'}</Typography>}
+      {renderDetail ? renderDetail(r) : null}
+    </>
+  );
+}
+
+function ReviewButtons({ r, onApprove, onReject, size = 19, p = 0.25 }) {
+  return (
+    <>
+      <Tooltip describeChild title={r.status === 'verified' ? 'Approved' : 'Approve'}>
+        <span><IconButton size="small" color="success" sx={{ p }} disabled={r.status === 'verified'}
+          aria-label={r.status === 'verified' ? 'Approved' : 'Approve submission'}
+          onClick={() => onApprove(r)}><CheckCircle sx={{ fontSize: size }} /></IconButton></span>
+      </Tooltip>
+      <Tooltip describeChild title={r.status === 'rejected' ? 'Rejected' : 'Reject'}>
+        <span><IconButton size="small" color="error" sx={{ p }} disabled={r.status === 'rejected'}
+          aria-label={r.status === 'rejected' ? 'Rejected' : 'Reject submission'}
+          onClick={() => onReject(r)}><Cancel sx={{ fontSize: size }} /></IconButton></span>
+      </Tooltip>
+    </>
+  );
+}
+
+/** Phone layout: two short lines per submission, nothing to scroll sideways. Tap a row for the proof. */
+function PhoneRows({ rows, emptyText, showTask, open, setOpen, onApprove, onReject, renderDetail }) {
+  if (!rows.length) return <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{emptyText}</Typography>;
+  return (
+    <Box component="ul" aria-label="Submissions" sx={{ listStyle: 'none', m: 0, p: 0, border: 1, borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden' }}>
+      {rows.map((r, i) => {
+        const isOpen = !!open[r.id];
+        return (
+          <Box component="li" key={r.id} sx={{ borderTop: i ? '1px solid' : 'none', borderColor: 'divider' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 1, pr: 0.5, py: 0.5 }}>
+              <Box component="button" type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [r.id]: !o[r.id] }))}
+                sx={{ all: 'unset', boxSizing: 'border-box', flex: 1, minWidth: 0, cursor: 'pointer', py: 0.25, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', borderRadius: 1 } }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                  <Typography noWrap sx={{ fontSize: '0.84rem', fontWeight: 600, minWidth: 0 }}>{r.userName || `User ${r.userId}`}</Typography>
+                  <Box sx={{ flexShrink: 0 }}><StatusBadge status={r.status} xp={r.xp} /></Box>
+                  {r.flagged && <WarningAmber titleAccess={r.flagReason || 'Flagged for review'} sx={{ fontSize: 14, color: 'warning.main', flexShrink: 0 }} />}
+                </Box>
+                <Typography noWrap sx={{ fontSize: '0.73rem', color: 'text.secondary', lineHeight: 1.4 }}>
+                  {[shortDate(r.createdAt), showTask && r.taskTitle !== '—' && r.taskTitle, (r.proofUrl || r.proofText || '').replace(/^https?:\/\/(www\.)?/, '')].filter(Boolean).join(' · ')}
+                </Typography>
+              </Box>
+              <ReviewButtons r={r} onApprove={onApprove} onReject={onReject} size={22} p={0.75} />
+            </Box>
+            <Collapse in={isOpen} unmountOnExit>
+              <Box sx={{ px: 1.25, py: 1, bgcolor: 'action.hover' }}>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>ID: {r.userId}</Typography>
+                <RowDetail r={r} renderDetail={renderDetail} />
+              </Box>
+            </Collapse>
+          </Box>
+        );
+      })}
     </Box>
   );
 }
@@ -110,6 +187,7 @@ export default function CompactSubmissionsTable({
     <TableSortLabel active={sort.key === k} direction={sort.key === k ? sort.dir : 'asc'} onClick={() => toggleSort(k)}
       sx={{ fontSize: 'inherit', fontWeight: 'inherit', letterSpacing: 'inherit' }}>{children}</TableSortLabel>
   );
+  const phone = useMediaQuery('(max-width:899.95px)');
   const colCount = 6 + (showTask ? 0 : -1) + 1; // + expander
 
   const headSx = { ...cellSx, py: 0.75, fontWeight: 600, fontSize: '0.75rem', letterSpacing: 0, color: 'text.secondary', bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' };
@@ -117,13 +195,13 @@ export default function CompactSubmissionsTable({
   return (
     <Box>
       {/* single slim toolbar line — search + two filters */}
-      <Box sx={{ display: 'flex', gap: 1, mb: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField size="small" placeholder="Search user, ID, task, link…" value={search}
+      <Box sx={{ display: { xs: 'grid', md: 'flex' }, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1, mb: 1, alignItems: 'center' }}>
+        <TextField size="small" placeholder="Search…" inputProps={{ 'aria-label': 'Search submissions by user, ID, task or link' }} value={search}
           onChange={(e) => { setSearch(e.target.value); setPage(0); }}
           InputProps={{ startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }}
-          sx={{ minWidth: 220, '& .MuiInputBase-root': { height: 32, fontSize: '0.8rem' } }} />
+          sx={{ minWidth: { md: 220 }, '& .MuiInputBase-root': { height: 32, fontSize: '0.8rem' } }} />
         <TextField select size="small" value={statusF} SelectProps={{ SelectDisplayProps: { 'aria-labelledby': undefined, 'aria-label': 'Filter by status' } }} onChange={(e) => { setStatusF(e.target.value); setPage(0); }}
-          sx={{ minWidth: 120, '& .MuiInputBase-root': { height: 32, fontSize: '0.8rem' } }}>
+          sx={{ minWidth: { md: 120 }, '& .MuiInputBase-root': { height: 32, fontSize: '0.8rem' } }}>
           <MenuItem value="all">All statuses</MenuItem>
           <MenuItem value="pending">Pending</MenuItem>
           <MenuItem value="verified">Verified</MenuItem>
@@ -131,26 +209,30 @@ export default function CompactSubmissionsTable({
         </TextField>
         {showTask && tasks.length > 1 && (
           <TextField select size="small" value={taskF} SelectProps={{ SelectDisplayProps: { 'aria-labelledby': undefined, 'aria-label': 'Filter by task' } }} onChange={(e) => { setTaskF(e.target.value); setPage(0); }}
-            sx={{ minWidth: 150, maxWidth: 260, '& .MuiInputBase-root': { height: 32, fontSize: '0.8rem' } }}>
+            sx={{ minWidth: { md: 150 }, maxWidth: { md: 260 }, '& .MuiInputBase-root': { height: 32, fontSize: '0.8rem' } }}>
             <MenuItem value="all">All tasks</MenuItem>
             {tasks.map((t) => <MenuItem key={t} value={t}>{t}</MenuItem>)}
           </TextField>
         )}
-        <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
+        <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto', gridColumn: { xs: showTask && tasks.length > 1 ? 'auto' : 'span 2', md: 'auto' } }}>
           {view.length === rows.length ? `${rows.length} submissions` : `${view.length} of ${rows.length}`}
         </Typography>
       </Box>
 
+      {phone ? (
+        <PhoneRows rows={pageRows} emptyText={rows.length === 0 ? emptyText : 'No submissions match these filters.'}
+          showTask={showTask} open={open} setOpen={setOpen} onApprove={setConfirm} onReject={onReject} renderDetail={renderDetail} />
+      ) : (
       <TableContainer sx={{ border: 1, borderColor: 'divider', borderRadius: 1, maxHeight: 'calc(100vh - 260px)', minHeight: 120 }}>
-        <Table size="small" stickyHeader sx={{ tableLayout: 'fixed', minWidth: showTask ? 980 : 760 }}>
+        <Table size="small" stickyHeader sx={{ tableLayout: 'fixed' }}>
           <TableHead>
             <TableRow>
               <TableCell sx={{ ...headSx, width: 28, px: 0.5 }} />
               <TableCell sx={{ ...headSx, width: 150 }}><SortHead k="user">User</SortHead></TableCell>
               {showTask && <TableCell sx={{ ...headSx, width: '30%' }}><SortHead k="task">Task</SortHead></TableCell>}
               <TableCell sx={headSx}>Proof</TableCell>
-              <TableCell sx={{ ...headSx, width: 168 }}><SortHead k="status">Status</SortHead>{' · '}<SortHead k="xp">XP</SortHead></TableCell>
-              <TableCell sx={{ ...headSx, width: 158 }}><SortHead k="date">Submitted</SortHead></TableCell>
+              <TableCell sx={{ ...headSx, width: 148 }}><SortHead k="status">Status</SortHead>{' · '}<SortHead k="xp">XP</SortHead></TableCell>
+              <TableCell sx={{ ...headSx, width: 120 }}><SortHead k="date">Submitted</SortHead></TableCell>
               <TableCell sx={{ ...headSx, width: 76 }} align="right">Review</TableCell>
             </TableRow>
           </TableHead>
@@ -162,12 +244,7 @@ export default function CompactSubmissionsTable({
             )}
             {pageRows.map((r) => {
               const isOpen = !!open[r.id];
-              const audit = [
-                r.reviewedAt && `Reviewed by ${r.reviewedBy || '—'}`,
-                r.notifyStatus === 'sent' && 'User notified',
-                r.notifyStatus === 'failed' && `Notify failed${r.notifyError ? `: ${r.notifyError}` : ''}`,
-                r.status === 'rejected' && r.reviewReason && `Reason: ${r.reviewReason}`,
-              ].filter(Boolean).join(' · ');
+              const audit = auditLine(r);
               return (
                 <React.Fragment key={r.id}>
                   <TableRow hover sx={{ height: 40, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
@@ -218,27 +295,16 @@ export default function CompactSubmissionsTable({
                         <span><StatusBadge status={r.status} xp={r.xp} /></span>
                       </Tooltip>
                     </TableCell>
-                    <TableCell sx={cellSx}>{fmtDate(r.createdAt)}</TableCell>
+                    <TableCell sx={cellSx} title={fmtDate(r.createdAt)}>{shortDate(r.createdAt)}</TableCell>
                     <TableCell sx={{ ...cellSx, px: 0.5 }} align="right" onClick={(e) => e.stopPropagation()}>
-                      <Tooltip describeChild title={r.status === 'verified' ? 'Approved' : 'Approve'}>
-                        <span><IconButton size="small" color="success" sx={{ p: 0.25 }} disabled={r.status === 'verified'}
-                          aria-label={r.status === 'verified' ? 'Approved' : 'Approve submission'}
-                          onClick={() => setConfirm(r)}><CheckCircle sx={{ fontSize: 19 }} /></IconButton></span>
-                      </Tooltip>
-                      <Tooltip describeChild title={r.status === 'rejected' ? 'Rejected' : 'Reject'}>
-                        <span><IconButton size="small" color="error" sx={{ p: 0.25 }} disabled={r.status === 'rejected'}
-                          aria-label={r.status === 'rejected' ? 'Rejected' : 'Reject submission'}
-                          onClick={() => onReject(r)}><Cancel sx={{ fontSize: 19 }} /></IconButton></span>
-                      </Tooltip>
+                      <ReviewButtons r={r} onApprove={setConfirm} onReject={onReject} />
                     </TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell colSpan={colCount} sx={{ p: 0, border: isOpen ? undefined : 0 }}>
                       <Collapse in={isOpen} unmountOnExit>
                         <Box sx={{ px: 2, py: 1.25, bgcolor: 'action.hover', whiteSpace: 'normal' }}>
-                          {audit && <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>{audit}</Typography>}
-                          {r.flagged && <Typography variant="caption" color="warning.main" display="block" sx={{ mb: 1 }}>{r.flagReason || 'Flagged for review'}</Typography>}
-                          {renderDetail ? renderDetail(r) : null}
+                          <RowDetail r={r} renderDetail={renderDetail} />
                         </Box>
                       </Collapse>
                     </TableCell>
@@ -249,6 +315,7 @@ export default function CompactSubmissionsTable({
           </TableBody>
         </Table>
       </TableContainer>
+      )}
       <TablePagination component="div" count={view.length} page={curPage} rowsPerPage={pageSize}
         rowsPerPageOptions={[25, 50, 100]} onPageChange={(_, p) => setPage(p)}
         onRowsPerPageChange={(e) => { setPageSize(Number(e.target.value)); setPage(0); }}

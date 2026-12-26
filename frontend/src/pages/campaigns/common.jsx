@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Box, Chip, LinearProgress, Typography } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
+import { Box, Button, Chip, LinearProgress, Paper, Typography } from '@mui/material';
+import { FactRow } from '../../components/KeyValueTable';
 
 // ── labels (never show raw enum values) ───────────────────────────────────────
 export const STATUS_LABEL = { draft: 'Draft', active: 'Active', paused: 'Paused', closed: 'Closed', archived: 'Archived' };
@@ -80,14 +82,12 @@ export function usePolled(fetcher, deps, { intervalMs = 60000, enabled = true } 
   return { ...state, reload: () => load(false) };
 }
 
-export function Freshness({ at, error, stale, intervalMs = 60000, tz }) {
-  if (!at && !error) return null;
-  const secs = Math.round(intervalMs / 1000);
+/** Silent while the numbers are current (the header has Refresh); speaks up only when a refresh failed. */
+export function Freshness({ at, stale, tz }) {
+  if (!stale) return null;
   return (
-    <Typography variant="caption" color={stale ? 'warning.main' : 'text.secondary'} role="status">
-      {stale
-        ? `Couldn't refresh - showing data from ${at ? fmtTime(at.toISOString(), tz, { year: undefined }) : 'earlier'}.`
-        : at ? `Updated ${fmtTime(at.toISOString(), tz, { year: undefined })} · refreshes about every ${secs}s while open` : error}
+    <Typography variant="caption" color="warning.main" role="status" sx={{ display: 'block', mb: 1 }}>
+      Couldn't refresh. Showing data from {at ? fmtTime(at.toISOString(), tz, { year: undefined }) : 'earlier'}.
     </Typography>
   );
 }
@@ -124,4 +124,28 @@ export function ProgressBlock({ progress }) {
   });
   if (!rows.length) return null;
   return <Box sx={{ display: 'grid', gap: 0.75 }}>{rows}</Box>;
+}
+
+/** One campaign as a small table: title, type and status, deadline, then the counts. */
+export function CampaignCard({ c, ws, from }) {
+  const link = { component: RouterLink, to: ws.paths.detail(c.id), state: from ? { from } : undefined };
+  return (
+    <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 2, minWidth: 0 }}>
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+        <Typography {...link} variant="body2" title={c.title}
+          sx={{ flex: 1, minWidth: 0, color: 'text.primary', textDecoration: 'none', fontWeight: 600, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', '&:hover': { textDecoration: 'underline' } }}>
+          {c.title}
+        </Typography>
+        <Button {...link} size="small" variant="outlined" aria-label={`Open ${c.title}`} sx={{ flexShrink: 0, py: 0.125, minWidth: 0 }}>Open</Button>
+      </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, my: 0.75, minWidth: 0 }}>
+        <TypeChip type={c.type} /> <StatusChip status={c.status} />
+        <Typography variant="caption" color="text.secondary" noWrap title={c.ends_at ? fmtTime(c.ends_at, ws.tz) : undefined} sx={{ ml: 'auto', minWidth: 0 }}>
+          {c.ends_at ? (timeLeft(c.ends_at) === 'ended' ? `Ended ${fmtTime(c.ends_at, ws.tz, { year: undefined, hour: undefined, minute: undefined })}` : timeLeft(c.ends_at)) : 'No deadline'}
+        </Typography>
+      </Box>
+      <FactRow cells={[['Submitted', c.submitted], ['Approved', c.approved], ['Pending', c.pending, c.pending ? 'warning.main' : undefined]]} />
+      {c.post_status === 'failed' && <Typography variant="caption" color="error.main" sx={{ display: 'block', mt: 0.5 }}>{ws.noun === 'server' ? 'Server' : 'Group'} post failed</Typography>}
+    </Paper>
+  );
 }

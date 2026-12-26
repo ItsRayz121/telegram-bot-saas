@@ -139,7 +139,7 @@ for (const [platform, base, stub] of [['telegizer', `/groups/${TG}/campaigns`, t
   }
 }
 CASES.push({
-  name: 'guildizer campaign submissions table with recorded data', route: `/guildizer/servers/${GID}/campaigns/9301?tab=submissions`, expect: /Export all submissions/, stub: guildStub,
+  name: 'guildizer campaign submissions table with recorded data', route: `/guildizer/servers/${GID}/campaigns/9301?tab=submissions`, expect: /Export CSV/, stub: guildStub,
 });
 
 test.describe('axe: data-heavy signed-in states', () => {

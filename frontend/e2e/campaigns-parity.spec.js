@@ -98,7 +98,7 @@ for (const P of PLATFORMS) {
       await expect(page.getByText('Pending review').first()).toBeVisible();
       await page.screenshot({ path: path.join(OUT, `${P.name}-campaign-summary.png`), fullPage: true });
       await page.getByRole('tab', { name: 'Activity' }).click();
-      await expect(page.getByText('Real history only')).toBeVisible();
+      await expect(page.getByText('History', { exact: true })).toBeVisible();
       await page.screenshot({ path: path.join(OUT, `${P.name}-campaign-activity.png`), fullPage: true });
       expect(errors).toEqual([]);
     });
@@ -112,7 +112,7 @@ test.describe('guildizer only (Discord forms in page mode)', () => {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`/guildizer/servers/${GID}/campaigns/9301?tab=submissions`);
-    await expect(page.getByRole('button', { name: /Export all submissions/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Export CSV/ })).toBeVisible();
     await expect(page.getByText('ann').first()).toBeVisible();
     await page.screenshot({ path: path.join(OUT, 'guildizer-campaign-submissions.png'), fullPage: true });
     await page.getByRole('tab', { name: 'Results & rewards' }).click();
@@ -189,10 +189,13 @@ test('guildizer: viewer seat is read-only, queue links to the member, times foll
   await expect(page.getByText(/view-only access to this server/)).toBeVisible();
   await expect(page.getByRole('button', { name: /New campaign/ })).toBeDisabled();
   const pick = page.getByRole('button', { name: /@ann/ }).first();
+  await expect(pick.or(page.getByRole('button', { name: 'Approve', exact: true })).first()).toBeVisible();
   if (await pick.isVisible()) await pick.click();            // phones show the detail only after picking an item
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeDisabled();
   const tz = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  await page.getByRole('button', { name: 'Help: About these pages' }).click();
   await expect(page.getByText(new RegExp(`times in ${tz.replace('/', '\/')}`))).toBeVisible();
+  await page.keyboard.press('Escape');
   const link = page.getByRole('link', { name: '@ann' }).first();
   await expect(link).toHaveAttribute('href', /tab=Analytics&sub=Members&search=1/);
   expect(errors).toEqual([]);

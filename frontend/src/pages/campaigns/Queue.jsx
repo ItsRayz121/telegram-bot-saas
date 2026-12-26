@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControl, FormControlLabel,
-  IconButton, InputAdornment, InputLabel, MenuItem, Pagination, Paper, Select, Stack, Switch, TextField, Tooltip, Typography,
+  InputAdornment, InputLabel, MenuItem, Pagination, Paper, Select, Stack, Switch, TextField, Typography,
 } from '@mui/material';
-import { ArrowBack, Cancel, CheckCircle, Refresh, Search } from '@mui/icons-material';
+import { ArrowBack, Cancel, CheckCircle, Search } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import { EmptyNote, InsightError, Loading } from '../../components/analytics/shared';
+import HelpTip from '../../components/HelpTip';
+import KeyValueTable from '../../components/KeyValueTable';
 import { Freshness, SOURCE_LABEL, SUB_COLOR, SUB_LABEL, TYPE_LABEL, fmtTime, useWorkspace, usePolled } from './common';
 
 const FIELD_TYPE = { text: 'Text', url: 'Link', uid: 'Exchange UID', wallet: 'Wallet address', screenshot: 'Screenshot', tx_hash: 'Transaction hash', username: 'Username' };
@@ -69,32 +71,32 @@ function Detail({ s, ws, busy, onApprove, onReject, onApproveNext, onBack, hasNe
         </Box>
         <Chip color={SUB_COLOR[s.status]} label={SUB_LABEL[s.status] || s.status} />
       </Box>
-      <Box sx={{ my: 1.5, display: 'grid', gap: 0.5 }}>
-        <Typography variant="body2">
-          <strong>Campaign:</strong>{' '}
-          <Typography component={RouterLink} to={ws.paths.detail(s.campaign_id)} variant="body2" sx={{ color: 'primary.main' }}>{s.campaign_title}</Typography>
-          {' '}<Typography component="span" variant="caption" color="text.secondary">({TYPE_LABEL[s.campaign_type] || s.campaign_type}{s.campaign_status === 'closed' ? ' · closed - still reviewable' : ''}{s.task_title ? ` · task: ${s.task_title}` : ''})</Typography>
-        </Typography>
-        <Typography variant="body2"><strong>Submitted:</strong> {fmtTime(s.created_at, ws.tz)}</Typography>
-        {s.reviewed_at && <Typography variant="body2"><strong>Decided:</strong> {fmtTime(s.reviewed_at, ws.tz)}{s.reviewed_by_name ? ` by ${s.reviewed_by_name}` : ''}</Typography>}
-        {s.verification_source && <Typography variant="body2"><strong>Verification:</strong> {SOURCE_LABEL[s.verification_source]}</Typography>}
-        {s.review_reason && <Typography variant="body2" color="text.secondary"><strong>Reason given:</strong> {s.review_reason}</Typography>}
-      </Box>
+      <KeyValueTable sx={{ my: 1.5 }} labelWidth={{ xs: '32%', sm: 140 }} rows={[
+        ['Campaign', <Typography component={RouterLink} to={ws.paths.detail(s.campaign_id)} variant="body2" sx={{ color: 'primary.main' }}>{s.campaign_title}</Typography>],
+        ['Type', `${TYPE_LABEL[s.campaign_type] || s.campaign_type}${s.campaign_status === 'closed' ? ' (closed, still reviewable)' : ''}`],
+        s.task_title && ['Task', s.task_title],
+        ['Submitted', fmtTime(s.created_at, ws.tz)],
+        s.reviewed_at && ['Decided', `${fmtTime(s.reviewed_at, ws.tz)}${s.reviewed_by_name ? ` by ${s.reviewed_by_name}` : ''}`],
+        s.verification_source && ['Verification', SOURCE_LABEL[s.verification_source]],
+        s.review_reason && ['Reason given', s.review_reason],
+      ]} />
       {s.flagged && <Alert severity="warning" sx={{ mb: 1.5 }}>Possible duplicate: {s.flag_reason || 'flagged by the anti-fraud check'}.</Alert>}
       <Proof s={s} ws={ws} />
       {locked && <Alert severity="info" sx={{ mt: 2 }}>View-only access: you can't approve or reject.</Alert>}
-      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 2.5, pt: 2, borderTop: 1, borderColor: 'divider' }}>
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
         <Button variant="contained" color="success" startIcon={busy === 'approve' ? <CircularProgress size={16} color="inherit" /> : <CheckCircle />}
           disabled={!!busy || locked || s.status === 'verified'} onClick={onApprove}>Approve</Button>
         {s.status === 'pending' && hasNext && (
           <Button variant="outlined" color="success" disabled={!!busy || locked} onClick={onApproveNext}>Approve &amp; next</Button>
         )}
         <Button variant="outlined" color="error" startIcon={<Cancel />} disabled={!!busy || locked || s.status === 'rejected'} onClick={onReject}>Reject…</Button>
+        <HelpTip title="Approve or reject">
+          <Typography variant="body2" color="text.secondary">
+            Approving credits XP for the actions that passed. In a raid with XP per action, failed actions earn nothing until the member finishes them.
+            Rejecting credits nothing and tells the member why, if they have started the bot. If someone else decides first, nothing changes and you are told.
+          </Typography>
+        </HelpTip>
       </Box>
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-        Approving credits the XP for the actions that passed (a raid with per-action XP pays nothing for failed actions; the member can finish them later to earn the rest). Rejecting credits nothing and notifies the member (if they have started the bot).
-        If a colleague decides first, you'll be told and nothing is changed.
-      </Typography>
     </Paper>
   );
 }
@@ -181,7 +183,7 @@ export default function Queue() {
   const list = (
     <Box sx={{ display: { xs: itemId && selected ? 'none' : 'block', md: 'block' } }}>
       {loading && !data ? <Loading label="Loading submissions…" /> : items.length === 0 ? (
-        <EmptyNote>{status === 'pending' && !campaign && !q ? 'Nothing is waiting for review. Nice work.' : 'No submissions match these filters.'}</EmptyNote>
+        <EmptyNote>{status === 'pending' && !campaign && !q ? 'Nothing is waiting for review.' : 'No submissions match these filters.'}</EmptyNote>
       ) : (
         <Stack spacing={0.75} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Submissions">
           {items.map((s) => (
@@ -213,8 +215,8 @@ export default function Queue() {
 
   return (
     <Box aria-busy={loading}>
-      <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
-        <TextField size="small" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Search member or campaign…" sx={{ flex: '1 1 200px' }}
+      <Box sx={{ display: { xs: 'grid', md: 'flex' }, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1, alignItems: 'center', mb: 1 }}>
+        <TextField size="small" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Search…" sx={{ flex: '1 1 200px' }}
           inputProps={{ 'aria-label': 'Search submissions' }}
           InputProps={{ startAdornment: (<InputAdornment position="start"><Search fontSize="small" /></InputAdornment>) }} />
         <FormControl size="small" sx={{ minWidth: 150 }}>
@@ -226,7 +228,7 @@ export default function Queue() {
             <MenuItem value="all">All</MenuItem>
           </Select>
         </FormControl>
-        <FormControl size="small" sx={{ minWidth: 190, maxWidth: 260 }}>
+        <FormControl size="small" sx={{ minWidth: { xs: 0, md: 190 }, maxWidth: { md: 260 } }}>
           <InputLabel id="q-camp">Campaign</InputLabel>
           <Select labelId="q-camp" label="Campaign" value={campaign} onChange={(e) => update({ campaign: e.target.value, item: '' })}>
             <MenuItem value="">All campaigns</MenuItem>
@@ -240,15 +242,14 @@ export default function Queue() {
             <MenuItem value="newest">Newest first</MenuItem>
           </Select>
         </FormControl>
-        <FormControlLabel control={<Switch size="small" checked={flagged} onChange={(e) => update({ flagged: e.target.checked })} />} label="Flagged only" />
-        <Tooltip describeChild title="Refresh"><span><IconButton onClick={reload} disabled={loading} aria-label="Refresh queue"><Refresh /></IconButton></span></Tooltip>
       </Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1 }}>
-        <Typography variant="caption" color="text.secondary" aria-live="polite">
-          {data ? `${data.total.toLocaleString()} shown · ${data.pending_total.toLocaleString()} pending in this ${ws.noun}` : ' '}
-        </Typography>
-        <Freshness at={at} error={error} stale={stale} tz={ws.tz} />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1 }} aria-live="polite">
+        <Chip size="small" variant="outlined" label={`${data ? data.total.toLocaleString() : '…'} shown`} />
+        <Chip size="small" variant="outlined" color={data?.pending_total ? 'warning' : 'default'} label={`${data ? data.pending_total.toLocaleString() : '…'} pending`} />
+        <FormControlLabel sx={{ ml: 'auto', mr: 0, '& .MuiFormControlLabel-label': { fontSize: '0.8125rem' } }}
+          control={<Switch size="small" checked={flagged} onChange={(e) => update({ flagged: e.target.checked })} />} label="Flagged only" />
       </Box>
+      <Freshness at={at} stale={stale} tz={ws.tz} />
 
       {error && !data ? <InsightError message={error} onRetry={reload} /> : (
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(280px, 1fr) minmax(0, 1.6fr)' }, alignItems: 'start' }}>

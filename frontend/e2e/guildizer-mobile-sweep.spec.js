@@ -129,7 +129,7 @@ test.describe('Guildizer on a phone', () => {
       // it to open: clicking "the first closed card" again before React re-renders closes it again.
       for (let i = 0; i < 40; i += 1) {
         const opened = await page.evaluate(() => {
-          const el = document.querySelector('main .MuiAccordionSummary-root[aria-expanded="false"]');
+          const el = document.querySelector('main .MuiAccordionSummary-root[aria-expanded="false"], main .MuiAccordionSummary-root button[aria-expanded="false"]:not([aria-haspopup])');
           if (!el) return null;
           el.click();
           return true;
@@ -173,7 +173,7 @@ test.describe('Guildizer on a phone', () => {
     await page.goto('/guildizer/servers/101?tab=AI%20%26%20Integrations&sub=Knowledge%20Base');
     const card = page.locator('main .MuiAccordionSummary-root').filter({ hasText: 'Knowledge base' }).first();
     await expect(card).toBeVisible({ timeout: 20000 });
-    if ((await card.getAttribute('aria-expanded')) === 'false') await card.click();
+    if (!(await page.getByRole('button', { name: 'Upload file' }).isVisible())) await card.click();
     await expect(page.getByRole('button', { name: 'Upload file' })).toBeVisible();
     await expect(page.getByLabel('Website, X or YouTube link')).toHaveCount(0);
     await expect(page.getByLabel('Title')).toHaveCount(0);

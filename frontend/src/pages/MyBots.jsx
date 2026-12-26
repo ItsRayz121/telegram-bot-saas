@@ -1,15 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Box, Container, Typography, Button, Card, CardContent,
-  Chip, CircularProgress, Alert, Dialog, DialogTitle,
+  Box, Container, Typography, Button, Card,
+  CircularProgress, Alert, Dialog, DialogTitle,
   DialogContent, DialogActions, TextField, IconButton,
-  Tooltip, Grid, Divider, Stack, LinearProgress,
+  Tooltip, Grid, LinearProgress,
 } from '@mui/material';
-import {
-  Add, SmartToy, Delete, Refresh, OpenInNew, Groups,
-  BarChart, Psychology, Lock,
-} from '@mui/icons-material';
+import { Add, SmartToy, Delete, Refresh, Lock } from '@mui/icons-material';
 import { track } from '../services/analytics';
 import { toast } from 'react-toastify';
 import { tokenFormatHint } from '../utils/botToken';
@@ -17,6 +14,7 @@ import { customBots, telegramGroups as telegramGroupsApi } from '../services/api
 import TopNav from '../components/TopNav';
 import PlanGate, { userMeetsPlan } from '../components/PlanGate';
 import AppPlatformSwitch from '../components/AppPlatformSwitch';
+import BotCard from '../components/BotCard';
 import HelpTip from '../components/HelpTip';
 import UpsellModal from '../components/UpsellModal';
 import BotRunPicker from '../components/BotRunPicker';
@@ -40,24 +38,21 @@ function _relativeTime(iso) {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-function StatusChip({ status }) {
-  const map = {
-    active:      { label: 'Active',      color: 'success' },
-    idle:        { label: 'Idle',        color: 'default' },
-    offline:     { label: 'Offline',     color: 'default' },
-    unreachable: { label: 'Unreachable', color: 'error'   },
-    // legacy — map gracefully so old API responses never break
-    inactive:   { label: 'Offline',  color: 'default' },
-    stopped:    { label: 'Offline',  color: 'default' },
-    unknown:    { label: 'Active',   color: 'success' },
-    recovering: { label: 'Active',   color: 'success' },
-    starting:   { label: 'Active',   color: 'success' },
-    warning:    { label: 'Active',   color: 'success' },
-    error:      { label: 'Unreachable', color: 'error' },
-    paused:     { label: 'Paused',      color: 'warning' },
-  };
-  const { label, color } = map[status] || { label: 'Active', color: 'success' };
-  return <Chip label={label} color={color} size="small" />;
+const BOT_STATUS = {
+  active: { label: 'Active', color: 'success' },
+  idle: { label: 'Idle', color: 'default' },
+  offline: { label: 'Offline', color: 'default' },
+  inactive: { label: 'Offline', color: 'default' },
+  stopped: { label: 'Offline', color: 'default' },
+  unreachable: { label: 'Unreachable', color: 'error' },
+  error: { label: 'Unreachable', color: 'error' },
+  paused: { label: 'Paused', color: 'warning' },
+};
+
+// 'full' | 'missing' | null (not checked yet)
+function permsState(g) {
+  const p = Object.values(g.bot_permissions || {});
+  return p.length ? (p.every(Boolean) ? 'full' : 'missing') : null;
 }
 
 export default function MyBots() {
@@ -211,6 +206,7 @@ export default function MyBots() {
       </>
     );
   }
+  const needAccess = officialGroups.filter((g) => permsState(g) === 'missing').length;
   const onTrial = slots?.reason === 'trial' || slots?.reason === 'granted_trial';
   return (
     <>
@@ -227,134 +223,53 @@ export default function MyBots() {
         }
       />
 
-      <Container maxWidth="lg" sx={{ py: { xs: 2.5, md: 4 } }}>
-        <AppPlatformSwitch section="bots" active="telegram" />
+      <Container maxWidth="lg" sx={{ py: { xs: 1.5, md: 2.5 } }}>
+        <AppPlatformSwitch section="bots" active="telegram" sx={{ mb: 1.5 }} />
         {/* Page header */}
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-          <Typography variant="h4" fontWeight={600}>My bots</Typography>
-          <IconButton aria-label="Refresh" onClick={load} disabled={loading}><Refresh /></IconButton>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+          <Typography variant="h5" component="h1" fontWeight={600}>My bots</Typography>
+          <IconButton size="small" aria-label="Refresh" onClick={load} disabled={loading}><Refresh fontSize="small" /></IconButton>
         </Box>
 
-        {/* ── Official Telegizer Bot ─────────────────────────────────────────── */}
-        <Typography variant="overline" color="text.secondary" sx={{ mb: 1, display: 'block', letterSpacing: 1.5 }}>
-          Official Telegizer bot
-        </Typography>
-        <Card sx={{ mb: 4, border: '1px solid', borderColor: 'success.dark', background: 'rgba(76,195,138,0.05)' }}>
-          <CardContent>
-            {/* Header row: icon sits beside the title only, so the description,
-                stats, and buttons below all use the FULL card width (no indent). */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}>
-              <SmartToy sx={{ fontSize: 40, color: 'success.main', flexShrink: 0 }} />
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                <Typography variant="h6" fontWeight={600}>@{BOT_USERNAME}</Typography>
-                <Chip label="Always active" color="success" size="small" />
-                <Chip label="Shared" variant="outlined" size="small" />
-                <HelpTip title="Official Telegizer bot">
-                  One shared bot serving all your linked groups. Automod, verification, custom commands — all managed from your dashboard.
-                </HelpTip>
-              </Box>
-            </Box>
-
-            <Box sx={{ minWidth: 0 }}>
-
-                {/* Stats row */}
-                <Grid container spacing={1.5} sx={{ mb: 2 }}>
-                  <Grid item xs={6} sm={3}>
-                    <Box sx={{ textAlign: 'center', p: 1.5, bgcolor: 'background.default', borderRadius: 2 }}>
-                      <Typography variant="h5" fontWeight={600} color="success.main">
-                        {loading ? '…' : officialGroups.length}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">Groups linked</Typography>
-                    </Box>
-                  </Grid>
-                  <Grid item xs={6} sm={3}>
-                    <Box sx={{ textAlign: 'center', p: 1.5, bgcolor: 'background.default', borderRadius: 2 }}>
-                      <Typography variant="h5" fontWeight={600} color="primary.main">
-                        {loading ? '…' : officialGroups.filter((g) => g.bot_status === 'active').length}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">Active groups</Typography>
-                    </Box>
-                  </Grid>
-                  <Grid item xs={6} sm={3}>
-                    <Box sx={{ textAlign: 'center', p: 1.5, bgcolor: 'background.default', borderRadius: 2 }}>
-                      <Typography variant="h5" fontWeight={600} color="info.main">
-                        {loading ? '…' : officialGroups.filter((g) => {
-                          const p = g.bot_permissions || {};
-                          return Object.keys(p).length > 0 && Object.values(p).every(Boolean);
-                        }).length}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">Full permissions</Typography>
-                    </Box>
-                  </Grid>
-                  <Grid item xs={6} sm={3}>
-                    <Box sx={{ textAlign: 'center', p: 1.5, bgcolor: 'background.default', borderRadius: 2 }}>
-                      <Typography variant="h5" fontWeight={600} color="warning.main">
-                        {loading ? '…' : officialGroups.filter((g) => {
-                          const p = g.bot_permissions || {};
-                          return Object.keys(p).length > 0 && !Object.values(p).every(Boolean);
-                        }).length}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">Need permissions</Typography>
-                    </Box>
-                  </Grid>
-                </Grid>
-
-                {/* Action buttons — full width on mobile so labels never crowd each other */}
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  <Button
-                    variant="contained"
-                    size="small"
-                    startIcon={<Groups />}
-                    onClick={() => navigate('/groups?bot_type=official')}
-                    sx={{ flex: { xs: '1 1 100%', sm: 1 }, minWidth: 0 }}
-                  >
-                    Manage groups
-                  </Button>
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    startIcon={<BarChart />}
-                    onClick={() => navigate('/official-analytics')}
-                    sx={{ flex: 1, minWidth: 0 }}
-                  >
-                    Analytics
-                  </Button>
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    endIcon={<OpenInNew />}
-                    href={`https://t.me/${BOT_USERNAME}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    sx={{ flex: 1, minWidth: 0 }}
-                  >
-                    Open bot
-                  </Button>
-                </Stack>
-              </Box>
-          </CardContent>
-        </Card>
+        <BotCard
+          name={`@${BOT_USERNAME}`} brand="telegizer" status={{ label: 'Always active', color: 'success' }}
+          meta={['Official Telegizer bot', 'Shared']}
+          help={(
+            <HelpTip title="Official Telegizer bot">
+              One shared bot for all the groups you link to it. You manage each group here. “Limited” means the bot is missing an admin right in that group.
+            </HelpTip>
+          )}
+          stats={[
+            ['Groups', loading ? '…' : officialGroups.length],
+            ['Active', loading ? '…' : officialGroups.filter((g) => g.bot_status === 'active').length],
+            ['Full access', loading ? '…' : officialGroups.filter((g) => permsState(g) === 'full').length],
+            ['Limited', loading ? '…' : needAccess, needAccess > 0 ? 'warning.main' : undefined],
+          ]}
+          sx={{ height: 'auto', mb: 2.5 }}
+          actions={(
+            <>
+              <Button variant="contained" size="small" onClick={() => navigate('/groups?bot_type=official')}>Groups</Button>
+              <Button variant="outlined" size="small" onClick={() => navigate('/official-analytics')}>Analytics</Button>
+              <Button variant="outlined" size="small" href={`https://t.me/${BOT_USERNAME}`} target="_blank" rel="noopener noreferrer">Open bot</Button>
+            </>
+          )}
+        />
 
         {/* ── Custom Bots ───────────────────────────────────────────────────── */}
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-          <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: 1.5 }}>
-            Custom bots{slots?.limit > 0 ? ` · ${slots.used} of ${slots.limit} used` : ''}
-          </Typography>
-          <Button variant="outlined" size="small" startIcon={<Add />} onClick={openConnect}>
-            Connect bot
-          </Button>
-        </Box>
+        <Typography variant="subtitle2" component="h2" color="text.secondary" sx={{ mb: 1 }}>
+          Custom bots{slots?.limit > 0 ? ` · ${slots.used} of ${slots.limit} used` : ''}
+        </Typography>
 
         {!loading && <BotRunPicker bots={bots} limit={slots?.limit || 0} onSaved={load} />}
 
         {loading ? (
           <Box sx={{ py: 4 }}><LinearProgress /></Box>
         ) : bots.length === 0 ? (
-          <Card sx={{ textAlign: 'center', py: 6 }}>
-            <SmartToy sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
+          <Card variant="outlined" sx={{ textAlign: 'center', py: 4, px: 2 }}>
+            <SmartToy sx={{ fontSize: 40, color: 'text.secondary', mb: 1 }} />
             <Typography variant="h6" gutterBottom>No custom bots connected</Typography>
-            <Typography variant="body2" color="text.secondary" mb={3}>
-              Pro/Enterprise users can connect their own bot for white-label usage.
+            <Typography variant="body2" color="text.secondary" mb={2}>
+              Run Telegizer under your own bot’s name. Needs Pro.
             </Typography>
             <Button variant="contained" startIcon={<Add />} onClick={openConnect}>
               Connect bot token
@@ -363,76 +278,38 @@ export default function MyBots() {
         ) : (
           <Grid container spacing={2}>
             {bots.map((bot) => {
-              const lastActiveLabel = bot.last_active ? _relativeTime(bot.last_active) : 'Never';
+              const lastActiveLabel = bot.last_active ? _relativeTime(bot.last_active) : 'never';
               const healthStatus = bot.health_status || bot.status || 'active';
 
               return (
                 <Grid item xs={12} md={6} key={bot.id}>
-                  <Card>
-                    <CardContent>
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                        <Box>
-                          <Typography variant="h6" fontWeight={600}>
-                            {bot.bot_name || `@${bot.bot_username}`}
-                          </Typography>
-                          <Typography variant="body2" color="text.secondary">
-                            @{bot.bot_username}
-                          </Typography>
-                          {bot.hub_bot_id && (
-                            <Chip
-                              icon={<Psychology sx={{ fontSize: '13px !important' }} />}
-                              label="Also in Echo"
-                              size="small"
-                              color="secondary"
-                              variant="outlined"
-                              sx={{ mt: 0.5, fontSize: '0.7rem' }}
-                            />
-                          )}
-                        </Box>
-                        <StatusChip status={healthStatus} />
-                      </Box>
-
-                      <Divider sx={{ my: 1.5 }} />
-
-                      {/* Stats */}
-                      <Grid container spacing={1} sx={{ mb: 1.5 }}>
-                        <Grid item xs={6}>
-                          <Typography variant="caption" color="text.secondary">Groups linked</Typography>
-                          <Typography variant="body2" fontWeight={600}>
-                            {bot.linked_groups_count ?? 0}
-                          </Typography>
-                        </Grid>
-                        <Grid item xs={6}>
-                          <Typography variant="caption" color="text.secondary">Last active</Typography>
-                          <Typography variant="body2" fontWeight={600}>
-                            {lastActiveLabel}
-                          </Typography>
-                        </Grid>
-                        <Grid item xs={6}>
-                          <Typography variant="caption" color="text.secondary">Added</Typography>
-                          <Typography variant="body2" fontWeight={600}>
-                            {new Date(bot.created_at).toLocaleDateString()}
-                          </Typography>
-                        </Grid>
-                        <Grid item xs={6}>
-                          <Typography variant="caption" color="text.secondary">Status</Typography>
-                          <Typography variant="body2" fontWeight={600} color={
-                            healthStatus === 'active' ? 'success.main' :
-                            healthStatus === 'unreachable' ? 'error.main' :
-                            healthStatus === 'paused' ? 'warning.main' : 'text.secondary'
-                          }>
-                            {healthStatus === 'active' ? 'Active' :
-                             healthStatus === 'idle' ? 'Idle' :
-                             healthStatus === 'offline' ? 'Offline' :
-                             healthStatus === 'unreachable' ? 'Unreachable' :
-                             healthStatus === 'paused' ? 'Paused' : 'Active'}
-                          </Typography>
-                        </Grid>
-                      </Grid>
-
+                  <BotCard
+                    name={bot.bot_name || `@${bot.bot_username}`} avatar={bot.avatar_url}
+                    status={BOT_STATUS[healthStatus] || BOT_STATUS.active}
+                    meta={[
+                      `${bot.linked_groups_count ?? 0} group${bot.linked_groups_count === 1 ? '' : 's'}`,
+                      `active ${lastActiveLabel}`,
+                      `@${bot.bot_username}`,
+                      bot.hub_bot_id && 'also in Echo',
+                    ]}
+                    actions={(
+                      <>
+                        <Button size="small" variant="contained" onClick={() => navigate(`/groups?bot_id=${bot.id}`)}>Groups</Button>
+                        <Button size="small" variant="outlined" disabled={!!pinging[bot.id]} onClick={() => handlePing(bot)}>
+                          {pinging[bot.id] ? 'Checking…' : 'Check'}
+                        </Button>
+                        <Button size="small" variant="outlined" href={`https://t.me/${bot.bot_username}`} target="_blank" rel="noopener noreferrer">Open</Button>
+                        <Tooltip title={`Disconnect. Added ${new Date(bot.created_at).toLocaleDateString()}`}>
+                          <IconButton size="small" color="error" aria-label={`Disconnect @${bot.bot_username}`} onClick={() => setDeleteTarget(bot)}>
+                            <Delete fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </>
+                    )}
+                  >
                       {healthStatus === 'unreachable' && (
-                        <Alert severity="error" sx={{ mb: 1.5, py: 0.5 }}>
-                          Bot hasn't been active in over 30 days. Check your token is still valid.
+                        <Alert severity="error" sx={{ py: 0 }}>
+                          Not active for over 30 days. Check that its token is still valid.
                         </Alert>
                       )}
 
@@ -442,48 +319,7 @@ export default function MyBots() {
                         onReactivated={load}
                       />
 
-                      {/* Actions */}
-                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                        <Button
-                          size="small"
-                          variant="contained"
-                          startIcon={<Groups />}
-                          onClick={() => navigate(`/groups?bot_id=${bot.id}`)}
-                          sx={{ flex: 1 }}
-                        >
-                          Groups
-                        </Button>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          startIcon={pinging[bot.id]
-                            ? <CircularProgress size={14} />
-                            : <Refresh />}
-                          disabled={!!pinging[bot.id]}
-                          onClick={() => handlePing(bot)}
-                          sx={{ flex: 1 }}
-                        >
-                          {pinging[bot.id] ? 'Pinging…' : 'Ping'}
-                        </Button>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          endIcon={<OpenInNew />}
-                          href={`https://t.me/${bot.bot_username}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          sx={{ flex: 1 }}
-                        >
-                          Open
-                        </Button>
-                        <Tooltip title="Disconnect bot">
-                          <IconButton size="small" color="error" onClick={() => setDeleteTarget(bot)}>
-                            <Delete fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      </Stack>
-                    </CardContent>
-                  </Card>
+                  </BotCard>
                 </Grid>
               );
             })}

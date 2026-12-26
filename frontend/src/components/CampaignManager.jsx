@@ -15,6 +15,7 @@ import { toast } from 'react-toastify';
 import { engagement, engagementWs, xVerifyKey } from '../services/api';
 import { downloadBlob } from '../utils/csvExport';
 import { linkify, fileSlug } from '../utils/linkify';
+import LeaderboardTable from './LeaderboardTable';
 import CompactSubmissionsTable, { firstUrl } from './CompactSubmissionsTable';
 import GoogleSheetsButton from './GoogleSheetsButton';
 import TaskFlowPreview from './TaskFlowPreview';
@@ -1859,9 +1860,9 @@ export function CampaignManageDialog({ botId, groupId, campaignId, onClose, onCh
               {campaign.ends_at && <Typography variant="body2"><strong>Ends:</strong> {new Date(campaign.ends_at).toLocaleString([], { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</Typography>}
             </Box>}
 
-            <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap', gap: 1 }}>
+            {(!page || view === 'submissions') && <Box sx={{ display: 'flex', alignItems: 'center', mb: 1, flexWrap: 'wrap', gap: 0.5 }}>
               {!page && <Button size="small" variant="outlined" startIcon={<Edit />} onClick={() => setEditing(true)}>Edit</Button>}
-              {(!page || view === 'submissions') && <Button size="small" startIcon={<Download />} onClick={exportCsv}>Export all submissions (CSV)</Button>}
+              {(!page || view === 'submissions') && <Button size="small" startIcon={<Download />} onClick={exportCsv} aria-label="Export CSV of all submissions">Export CSV</Button>}
               {(!page || view === 'submissions') && subs.length > 0 && (
                 <GoogleSheetsButton
                   storageKey={`tg:${botId}:${groupId}:${campaignId}`}
@@ -1869,8 +1870,7 @@ export function CampaignManageDialog({ botId, groupId, campaignId, onClose, onCh
                   build={sheetData}
                 />
               )}
-              {(!page || view === 'results') && <Button size="small" startIcon={<EmojiEvents />} onClick={pickWinners}>Pick winners</Button>}
-            </Stack>
+            </Box>}
 
             {winners.length > 0 && (!page || view === 'results') && (
               <Alert severity="success" icon={<EmojiEvents fontSize="inherit" />} sx={{ mb: 2 }}>
@@ -1924,7 +1924,8 @@ export function CampaignManageDialog({ botId, groupId, campaignId, onClose, onCh
             </Tabs>}
 
             {(page ? view === 'results' : tab === 1) ? (
-              <CampaignLeaderboard botId={botId} groupId={groupId} campaignId={campaignId} />
+              <CampaignLeaderboard botId={botId} groupId={groupId} campaignId={campaignId}
+                action={<Button size="small" variant="outlined" startIcon={<EmojiEvents />} onClick={pickWinners}>Pick winners</Button>} />
             ) : subs.length === 0 ? (
               <Typography variant="body2" color="text.secondary">No submissions yet.</Typography>
             ) : (
@@ -2280,9 +2281,7 @@ export function CampaignEditDialog({ botId, groupId, campaign, hasSubmissions, o
 
 // ── Per-campaign leaderboard (Pro) ──────────────────────────────────────────────
 
-const RANK_MEDAL = { 1: '🥇', 2: '🥈', 3: '🥉' };
-
-export function CampaignLeaderboard({ botId, groupId, campaignId }) {
+export function CampaignLeaderboard({ botId, groupId, campaignId, action = null }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [locked, setLocked] = useState(false);
@@ -2307,64 +2306,28 @@ export function CampaignLeaderboard({ botId, groupId, campaignId }) {
   }, [botId, groupId, campaignId]);
 
   if (loading) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress /></Box>;
+  const actionRow = action && <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>{action}</Box>;
   if (locked) {
     return (
-      <Alert severity="info" icon={<EmojiEvents fontSize="inherit" />}>
+      <>{actionRow}<Alert severity="info" icon={<EmojiEvents fontSize="inherit" />}>
         Per-campaign leaderboards are a <strong>Pro</strong> feature. Upgrade to rank participants
         by verified submissions and XP earned — your members see their own rank too.
-      </Alert>
+      </Alert></>
     );
   }
   if (error) return <Alert severity="error">{error}</Alert>;
 
   const entries = data?.entries || [];
   if (entries.length === 0) {
-    return <Typography variant="body2" color="text.secondary">No verified participants yet.</Typography>;
+    return <>{actionRow}<Typography variant="body2" color="text.secondary">No approved participants yet.</Typography></>;
   }
 
   return (
-    <>
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-        {data.total_participants} participant(s) · ranked by verified submissions
-        {data.reward_xp ? `, ${data.reward_xp} XP each` : ''}.
-      </Typography>
-      <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto' }}>
-        <Table size="small">
-          <TableHead>
-            <TableRow sx={{ '& th': { fontWeight: 600, whiteSpace: 'nowrap' } }}>
-              <TableCell align="right">#</TableCell>
-              <TableCell>Participant</TableCell>
-              <TableCell align="right">Verified</TableCell>
-              <TableCell align="right">XP earned</TableCell>
-              <TableCell>First completed</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {entries.map((e) => (
-              <TableRow key={e.telegram_user_id} hover>
-                <TableCell align="right">
-                  <Typography variant="body2" fontWeight={e.rank <= 3 ? 600 : 400}>
-                    {RANK_MEDAL[e.rank] || e.rank}
-                  </Typography>
-                </TableCell>
-                <TableCell>
-                  <Typography variant="body2">
-                    {e.telegram_username ? `@${e.telegram_username}` : `User ${e.telegram_user_id}`}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">ID: {e.telegram_user_id}</Typography>
-                </TableCell>
-                <TableCell align="right">{e.verified_count}</TableCell>
-                <TableCell align="right">{e.xp_earned ? `+${e.xp_earned}` : '—'}</TableCell>
-                <TableCell>
-                  <Typography variant="caption" sx={{ whiteSpace: 'nowrap' }}>
-                    {e.first_verified_at ? new Date(e.first_verified_at).toLocaleString() : '—'}
-                  </Typography>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
-    </>
+    <LeaderboardTable
+      total={data.total_participants} rewardXp={data.reward_xp} action={action}
+      rows={entries.map((e) => ({
+        id: e.telegram_user_id, name: e.telegram_username ? `@${e.telegram_username}` : `User ${e.telegram_user_id}`, rank: e.rank, verified: e.verified_count, xp: e.xp_earned, at: e.first_verified_at,
+      }))}
+    />
   );
 }
