@@ -48,12 +48,12 @@ def billing_status(guild_id: int):
         g.db.commit()
     # Account-level plan: Pro is an account entitlement — if the owner holds Pro
     # on any of their servers, this one is Pro too (no separate per-server plan).
-    # Unified subscription: the owner's paid Telegizer plan (Pro/Enterprise) also grants
-    # Guildizer Pro, so an owner who pays on telegizer.com never pays again here. Only the
-    # owner's plan counts: a paid manager must still see that this server is on Free.
+    # Unified subscription: a paid Telegizer plan (Pro/Enterprise) also grants Guildizer Pro.
+    # It counts for the server's owner and for the owner of the custom bot that runs it
+    # (plan_limits._payers). A paid manager who is neither still sees this server's own plan.
     from admin import telegizer_token_tier
     tg_tier = telegizer_token_tier()  # 'enterprise' | 'pro' | 'business' | 'free' | None
-    shown = plan_limits.shown_plan(g.db, guild)      # the owner's plan, as on every other page
+    shown = plan_limits.shown_plan(g.db, guild)      # same answer as on every other page
     account_pro = shown != "free" or billing.account_is_pro(g.db, guild.owner_id)
     is_pro = guild.is_pro or account_pro
     via_other = account_pro and not guild.is_pro
@@ -67,6 +67,7 @@ def billing_status(guild_id: int):
         via_account=via_other,  # Pro inherited from another server on this account
         plan_expires_at=guild.plan_expires_at.isoformat() + "Z" if guild.plan_expires_at else None,
         pricing=billing.pricing(),
+        compare=billing.compare(),
         configured=nowpayments.is_configured(),
     )
 

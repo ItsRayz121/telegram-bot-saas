@@ -18,13 +18,23 @@ def pricing() -> dict:
             "name": "Pro",
             "price_usd": Config.PRO_PRICE_USD,
             "period_days": Config.PRO_PERIOD_DAYS,
-            "features": [
-                "Unlimited active campaigns",
-                "Per-campaign leaderboards",
-                "Priority support",
-            ],
         }
     }
+
+
+# What the Billing page compares. Values come from plan_limits.LIMITS, the limits that are
+# really enforced, so the page can't promise something else.
+_COMPARE = (
+    ("active_campaigns", "Active campaigns"), ("scheduled_messages", "Scheduled posts"),
+    ("workflows", "Workflows"), ("auto_responses", "Auto-responses"), ("knowledge_docs", "Knowledge documents"),
+    ("social_alerts", "Social alerts"), ("giveaways", "Giveaways at once"), ("rewards", "Rewards in the shop"),
+    ("quiz_questions", "Quiz questions"), ("outbound_webhooks", "Webhooks each way"),
+)
+
+
+def compare() -> list[dict]:
+    from plan_limits import LIMITS
+    return [{"label": label, "free": LIMITS["free"][key], "pro": LIMITS["pro"][key]} for key, label in _COMPARE]
 
 
 def activate_pro(db, guild, subscription) -> None:

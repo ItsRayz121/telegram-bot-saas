@@ -1,0 +1,60 @@
+# Layout, reports, raids and sharing (2026-12-26)
+
+"GitHub" in the request is voice typing for Guildizer. Every item applies to Telegizer (official and
+custom bots) and Guildizer (official and custom bots) wherever the same screen exists.
+
+## Decisions
+- **Plan of a Discord server:** the best of its Discord owner's plan and the plan of the person whose custom bot runs it. A manager's own plan does not count.
+- **Report verdicts:** good report = reporter +20 XP, reported person -50 XP. False report = no XP. Amounts are per group. Nothing moves until an admin taps.
+- **Raid verdict "False alarm":** ends the lockdown, makes the trigger one step less sensitive, capped, with Undo.
+- **Bot sharing:** one place in account Settings (Team members), plus the shortcut on both Communities pages. No third copy inside each bot.
+- **Explanations:** behind the "?" that sits after the label. At most one short line stays visible.
+
+## Phase 1: billing
+- [x] Custom bot owner's plan covers the server (API, bot, admin lists), kill switch, REVERT entry
+- [x] Billing tab: right plan name, no upgrade or "not configured" text when covered
+
+## Phase 2: small layout fixes
+- [ ] "?" after the label everywhere (Settings, others found by search)
+- [ ] Card header badges stay on the title line (Extended rules, Smart moderation)
+- [ ] Extended rules: each rule on one line
+- [ ] Role order warning only inside "Level -> role milestones"
+- [ ] Spam list, flagged members, social alerts, invite topic, invite rewards, report admins, protection activity: text behind "?"
+- [ ] Reported messages card collapses
+- [ ] Audit log collapses
+- [ ] Analytics: members/channels/roles first, then the period buttons
+- [ ] AI activity: even gaps, model link removed (setting exists under AI)
+- [ ] Question bank: counts on one tidy line
+- [ ] Referrals: text and "How it works" behind "?"
+- [ ] Message previews and rank card preview show the real logo or bot picture
+
+## Phase 3: campaigns (shared workspace)
+- [ ] Entry card: text behind "?", equal buttons
+- [ ] Header: back, title, Tools, New campaign on one line; plan chip with "?" and refresh
+- [ ] Overview: three stats in a row; attention, chart, active collapsible, text behind "?"
+- [ ] List: aligned filters, count box, compact table card with dates and numbers
+- [ ] Queue: aligned filters, small stat boxes
+- [ ] Detail: compact header, dates table, actions on one line; 4 stats; collapsible panels; rewards and details tables; description two lines with "more", markdown rendered
+- [ ] Submissions and results: no sideways scroll on phones; Pick winners on the count line
+
+## Phase 4: roles and bots
+- [ ] Role details compact; View members opens a table in place and closes again
+- [ ] Filter pills aligned
+- [ ] My bots (Telegram): header on one line; cards compact
+- [ ] My bots (Discord): same layout as Telegram, card in two lines
+- [ ] Dashboard bot cards compact (both); Redeem code no longer alone on a row
+
+## Phase 5: reports and raids
+- [ ] Save the reported message and the person's last messages with the report (memory only until a report), 30 days
+- [ ] Latest 5, "See more" page, details with good / false verdict and XP, once per report
+- [ ] Raid events keep the reason and samples; details view; correct / false alarm with Undo
+
+## Phase 6: pictures and clickable channels
+- [ ] Telegram member, bot and group pictures, cached, tokens never exposed
+- [ ] Channel names with emoji prefixes resolve to real mentions; previews show them as mentions
+
+## Phase 7: sharing
+- [ ] Discord "Share a whole bot" (official and custom), working grants, codes, revoke
+- [ ] Same sharing in account Settings
+
+## Phase 8: full cross-check

@@ -59,6 +59,31 @@ def account_plan_enabled() -> bool:
     return os.environ.get("GUILDIZER_ACCOUNT_PLAN_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
+def bot_owner_plan_enabled() -> bool:
+    """Kill switch: GUILDIZER_BOT_OWNER_PLAN_ENABLED=0 -> the plan of the person whose custom
+    bot runs a server stops covering that server; only the server owner's plan counts again."""
+    return os.environ.get("GUILDIZER_BOT_OWNER_PLAN_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+_RANK = {"free": 0, "pro": 1, "business": 2, "enterprise": 3}
+
+
+def _best(tiers) -> str:
+    return max(tiers, key=lambda t: _RANK.get(t, 0), default="free")
+
+
+def _payers(db, guild) -> list[int]:
+    """Whose plan covers this server: its Discord owner, and the owner of the custom bot
+    that runs it. Someone who only manages the server is not on the list."""
+    out = [int(guild.owner_id)] if guild.owner_id else []
+    if getattr(guild, "custom_bot_id", None) is not None and bot_owner_plan_enabled():
+        from models import CustomBot
+        bot = db.get(CustomBot, guild.custom_bot_id)
+        if bot is not None and int(bot.owner_user_id) not in out:
+            out.append(int(bot.owner_user_id))
+    return out
+
+
 def plan_of(db, guild_id: int) -> str:
     """"pro" or "free", for the limits below. On the dashboard a paid visitor's own plan
     counts too (they may manage a server someone else owns)."""
@@ -109,13 +134,11 @@ def _owner_tier(db, owner_id) -> str:
     return tier
 
 
-def _own_login_tier(guild) -> str | None:
-    """The plan from the login on this request, only when the owner is the one signed in.
-    Anyone else's plan says nothing about this server: the bot goes by the owner."""
+def _own_login_tier(payer_id) -> str | None:
+    """The plan from the login on this request, only when `payer_id` is the one signed in.
+    Anyone else's plan says nothing about this server: the bot goes by its payers."""
     from flask import g, has_request_context
-    if not has_request_context() or guild.owner_id is None:
-        return None
-    if str(getattr(g, "user_id", None)) != str(guild.owner_id):
+    if not has_request_context() or str(getattr(g, "user_id", None)) != str(payer_id):
         return None
     from admin import _PAID_TELEGIZER_TIERS, telegizer_token_tier
     tier = telegizer_token_tier()
@@ -123,17 +146,18 @@ def _own_login_tier(guild) -> str | None:
 
 
 def shown_plan(db, guild) -> str:
-    """The plan this server is on, by name: free | pro | business | enterprise. The owner's
-    paid Telegizer plan keeps its own name; otherwise Pro bought here, on this server or on
-    another one of the same owner. The same answer in the API and in the bot."""
+    """The plan this server is on, by name: free | pro | business | enterprise. The best paid
+    Telegizer plan of its payers (_payers) keeps its own name; otherwise Pro bought here, on
+    this server or on another one of a payer. The same answer in the API and in the bot."""
     if guild is None:
         return "free"
     if account_plan_enabled():
-        tier = _own_login_tier(guild) or _owner_tier(db, guild.owner_id)
+        payers = _payers(db, guild)
+        tier = _best([_own_login_tier(p) or _owner_tier(db, p) for p in payers])
         if tier != "free":
             return tier
         import billing
-        if billing.account_is_pro(db, guild.owner_id):
+        if any(billing.account_is_pro(db, p) for p in payers):
             return "pro"
     return "pro" if guild.is_pro else "free"
 
@@ -151,8 +175,12 @@ def shown_plans(db, guilds) -> dict:
     about by name; past that a paid plan reads "pro"."""
     from datetime import datetime
 
-    from models import User
-    owners = {gd.owner_id for gd in guilds if gd.owner_id}
+    from models import CustomBot, User
+    bot_ids = {gd.custom_bot_id for gd in guilds if gd.custom_bot_id is not None}
+    bot_owner = dict(db.query(CustomBot.id, CustomBot.owner_user_id).filter(
+        CustomBot.id.in_(bot_ids))) if bot_ids and account_plan_enabled() and bot_owner_plan_enabled() else {}
+    payers = {gd.id: [p for p in (gd.owner_id, bot_owner.get(gd.custom_bot_id)) if p] for gd in guilds}
+    owners = {p for ps in payers.values() for p in ps}
     if not owners:
         return {gd.id: "pro" if gd.is_pro else "free" for gd in guilds}
     now = datetime.utcnow()
@@ -167,8 +195,8 @@ def shown_plans(db, guilds) -> dict:
             tiers[uid] = _owner_tier(db, uid) if n < ADMIN_LOOKUPS else "pro"
     out = {}
     for gd in guilds:
-        tier = tiers.get(gd.owner_id, "free")
-        out[gd.id] = tier if tier != "free" else "pro" if gd.is_pro or gd.owner_id in pro else "free"
+        tier = _best([tiers.get(p, "free") for p in payers[gd.id]])
+        out[gd.id] = tier if tier != "free" else "pro" if gd.is_pro or pro & set(payers[gd.id]) else "free"
     return out
 
 

@@ -58,6 +58,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `OFFICIAL_WEBHOOKS` | `off` | **Telegizer.** Webhook URLs of official-bot groups answer 503 and post nothing. Custom-bot webhooks are not affected. |
 | `ESCALATION_GROUP_REPLY_LEARN` | `0` | **Telegizer (official and custom bots).** An admin replying in the group to an escalated question no longer resolves it or teaches the bot; the message is handled like any other. Answering by DM or from the dashboard still works. |
 | `MENTION_LINKIFY_ENABLED` | `0` | **Guildizer.** `#channel`, `@Role` and `/command` names in welcome/leave messages, scheduled posts and campaign cards are posted as plain text again instead of clickable mentions. |
+| `GUILDIZER_BOT_OWNER_PLAN_ENABLED` | `0` | **Guildizer (set on both Discord services).** A custom bot owner's paid plan stops covering the servers that bot runs; only the server owner's plan counts. |
 | `DM_WELCOME_ENABLED` | `0` | **Guildizer.** The bot stops sending its welcome card (app / add-to-server / support buttons) in DMs; DM replies work as before. |
 | `TICKET_AUTO_CLOSE_ENABLED` | `0` | **Guildizer.** Tickets stop closing on their own after the quiet period an admin set; members and staff can still close them with the button. |
 | `EDIT_MODERATION_ENABLED` | `0` | **Telegizer (telegram-bot-saas) and Guildizer (Discord Bot worker), set per service.** AutoMod stops checking edited messages. New messages are still checked. |
@@ -5997,6 +5998,30 @@ git push origin main
 
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_echo_groups.py` and `test_echo_free.py` cover each point above. If Redis can't count the budget, Free gets no AI. A group its owner paused stays paused after an id change. Not tested against live Telegram.
+
+## `<sha: see git log "fix(billing): a custom bot owner's plan">` — a custom bot owner's plan covers the Discord servers it runs
+**Date:** 2026-12-26 · **Risk:** low · **Touches:** a live plan limit (Guildizer)
+
+### What changed
+- A Discord server now gets the best plan of its Discord owner and of the person whose custom bot runs it. Before, only the owner's plan counted, so a server run by an Enterprise user's own bot showed Free and had Free limits.
+- Someone who only manages a server still doesn't bring their plan to it.
+- The Billing tab compares Free and paid from the limits that are really enforced. It no longer promises "unlimited" campaigns (the limit is 10).
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Only the server owner's plan counts again. Servers covered through a custom bot go back to Free limits.
+- ⚠️ Campaigns, posts and workflows made above the Free limits stay; new ones are refused.
+
+### Kill switch
+`GUILDIZER_BOT_OWNER_PLAN_ENABLED=0` on **both** Discord services.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_plan_sync.py`: covered through the custom bot, not covered on official-bot servers, off with the kill switch.
 
 ## Template — copy this for the next change
 

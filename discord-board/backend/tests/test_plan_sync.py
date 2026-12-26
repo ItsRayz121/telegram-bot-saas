@@ -157,3 +157,41 @@ def test_backend_url_is_never_localhost_on_railway():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
                          cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).stdout
     assert "https://guild-api.telegizer.com" in out and "localhost" not in out
+
+
+def test_custom_bot_owners_plan_covers_the_servers_it_runs(client, monkeypatch):  # noqa: F811
+    """A paid person's custom bot in a server someone else owns: that server is paid too.
+    Their official-bot servers and other people's servers are not."""
+    import account_link
+    import admin
+    import dm_support
+    import plan_limits
+    from models import Guild
+    monkeypatch.setattr(admin, "telegizer_token_tier", lambda: None)
+    monkeypatch.setattr(account_link, "linked_for_discord", lambda db, uid: 5 if uid == PAYER else None)
+    monkeypatch.setattr(dm_support, "fetch_account", lambda tg: {"plan": "enterprise"})
+    db = _db()
+    try:
+        for gid in (OFF, CUST):
+            db.get(Guild, gid).owner_id = OTHER
+        db.commit()
+        b = client.get(f"/api/guilds/{CUST}/billing").get_json()
+        assert b["plan"] == "enterprise" and b["is_pro"] and b["via_account"]
+        assert {"label": "Active campaigns", "free": 1, "pro": 10} in b["compare"]
+        assert plan_limits.plan_of(db, CUST) == "pro"
+        assert plan_limits.shown_plan(db, db.get(Guild, OFF)) == "free"
+        guilds = [db.get(Guild, g_) for g_ in (OFF, CUST)]
+        from datetime import datetime, timedelta
+        from models import User
+        db.get(User, PAYER).unified_pro_until = datetime.utcnow() + timedelta(days=1)
+        db.commit()
+        assert plan_limits.shown_plans(db, guilds) == {OFF: "free", CUST: "enterprise"}
+        monkeypatch.setenv("GUILDIZER_BOT_OWNER_PLAN_ENABLED", "0")
+        assert plan_limits.shown_plan(db, db.get(Guild, CUST)) == "free"
+        assert plan_limits.shown_plans(db, guilds)[CUST] == "free"
+    finally:
+        for gid in (OFF, CUST):
+            db.get(Guild, gid).owner_id = PAYER
+        db.get(User, PAYER).unified_pro_until = None
+        db.commit()
+        db.close()

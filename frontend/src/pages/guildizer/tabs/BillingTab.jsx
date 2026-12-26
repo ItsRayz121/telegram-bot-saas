@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Box, Grid, Typography, Button, Chip, List, ListItem,
-  ListItemIcon, ListItemText, CircularProgress, Alert, Stack, TextField,
+  Box, Grid, Typography, Button, Chip, List, ListItem, ListItemText, CircularProgress, Alert, Stack,
+  Table, TableBody, TableCell, TableHead, TableRow, TextField,
 } from '@mui/material';
-import { CheckCircle } from '@mui/icons-material';
+import { Link as RouterLink } from 'react-router-dom';
 import guildizerApi from '../../../services/guildizerApi';
 import GuildizerCollapsibleCard from '../../../components/guildizer/GuildizerCollapsibleCard';
+import { planLabel } from '../../../utils/planLabel';
 import { isDiscordActivity, openExternal } from '../../../utils/discordActivity';
 
 export default function BillingTab({ guildId }) {
@@ -43,54 +44,55 @@ export default function BillingTab({ guildId }) {
   if (!data) return <Alert severity="warning">{msg || 'No billing info.'}</Alert>;
 
   const pro = data.pricing.pro;
-  // Show the real plan name (Enterprise/Business/Pro) rather than collapsing every
-  // paid tier to "Pro". Backend `plan` is 'enterprise' | 'business' | 'pro' | 'free'.
-  const planLabel = data.is_pro
-    ? ((data.plan || 'pro').charAt(0).toUpperCase() + (data.plan || 'pro').slice(1))
-    : 'Free';
+  const planName = planLabel(data.is_pro ? data.plan || 'pro' : 'free');
+  const ends = data.is_pro && !data.via_account && data.plan_expires_at
+    ? new Date(data.plan_expires_at).toLocaleDateString() : null;
 
   return (
     <Grid container spacing={1.5}>
       <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="settings.billing.plan" title="Plan"
+        <GuildizerCollapsibleCard id="settings.billing.plan" title="Plan" defaultOpen
           help={data.via_account
-            ? `${planLabel} is active on your account and covers all your servers, so this one needs no separate purchase.`
-            : 'Your current plan and renewal date for this server.'}>
-          <Typography mb={1}>Current plan: <Chip label={planLabel} color={data.is_pro ? 'success' : 'default'} size="small" /></Typography>
-          {data.is_pro && !data.via_account && data.plan_expires_at && (
-            <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-              Renews / expires {new Date(data.plan_expires_at).toLocaleDateString()}
+            ? `This server is covered by the ${planName} plan of its owner, or of the person whose custom bot runs it. Nothing to buy here.`
+            : 'A server uses the paid plan of its owner, or of the person whose custom bot runs it. A plan bought here covers this server.'}
+          badge={<Chip label={planName} color={data.is_pro ? 'success' : 'default'} size="small" />}>
+          {msg && <Alert severity="info" sx={{ mb: 1.5 }}>{msg}</Alert>}
+          <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1.5} flexWrap="wrap">
+            <Typography variant="body2" color="text.secondary">
+              {data.via_account ? `Included with the ${planName} plan` : ends ? `Active until ${ends}` : data.is_pro ? `${planName} is active` : 'This server is on Free'}
             </Typography>
-          )}
-          {msg && <Alert severity="info" sx={{ my: 1 }}>{msg}</Alert>}
-          {!data.via_account && (
-            <Button variant={data.is_pro ? 'outlined' : 'contained'} onClick={upgrade} disabled={busy}>
-              {busy ? 'Starting…' : data.is_pro ? 'Extend Pro' : `Upgrade to Pro — $${pro.price_usd}/mo`}
-            </Button>
-          )}
-          {!data.configured && !data.via_account && (
-            <Typography variant="caption" color="text.disabled" display="block" mt={1}>
-              Payments are not configured on this server instance.
-            </Typography>
-          )}
+            {!data.via_account && (data.configured ? (
+              <Button size="small" variant={data.is_pro ? 'outlined' : 'contained'} onClick={upgrade} disabled={busy}>
+                {busy ? 'Starting…' : data.is_pro ? 'Extend Pro' : `Upgrade to Pro, $${pro.price_usd}/mo`}
+              </Button>
+            ) : !data.is_pro && (
+              <Button size="small" variant="contained" component={RouterLink} to="/billing">See plans</Button>
+            ))}
+          </Stack>
         </GuildizerCollapsibleCard>
       </Grid>
 
-      <Grid item xs={12}>
-        <GuildizerCollapsibleCard id="settings.billing.pro_includes" title={`${pro.name} includes`}>
-          <List dense>
-            {pro.features.map((f) => (
-              <ListItem key={f} disableGutters>
-                <ListItemIcon sx={{ minWidth: 32 }}><CheckCircle color="success" fontSize="small" /></ListItemIcon>
-                <ListItemText primary={f} />
-              </ListItem>
-            ))}
-          </List>
-          <Typography variant="caption" color="text.disabled">
-            Paid in crypto via NOWPayments. {pro.period_days}-day periods; re-ups stack.
-          </Typography>
-        </GuildizerCollapsibleCard>
-      </Grid>
+      {data.compare?.length > 0 && (
+        <Grid item xs={12}>
+          <GuildizerCollapsibleCard id="settings.billing.pro_includes" title="What each plan includes"
+            help="Limits for one server. Pro, Business and Enterprise accounts have the same limits here. Moderation and safety tools are free on every plan.">
+            <Table size="small" sx={{ '& td, & th': { px: 1 }, '& tr:last-child td': { border: 0 } }}>
+              <TableHead>
+                <TableRow><TableCell>Limit</TableCell><TableCell align="right">Free</TableCell><TableCell align="right">Paid</TableCell></TableRow>
+              </TableHead>
+              <TableBody>
+                {data.compare.map((r) => (
+                  <TableRow key={r.label}>
+                    <TableCell>{r.label}</TableCell>
+                    <TableCell align="right">{r.free}</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 600 }}>{r.pro}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </GuildizerCollapsibleCard>
+        </Grid>
+      )}
 
       <Grid item xs={12}>
         <PromoCard guildId={guildId} />
@@ -121,10 +123,8 @@ function PromoCard({ guildId }) {
   }
 
   return (
-    <GuildizerCollapsibleCard id="settings.billing.promo_code" title="Promo code">
-      <Typography variant="body2" color="text.secondary" mb={2}>
-        Have a promo code? Redeem it here to add Pro days to this server.
-      </Typography>
+    <GuildizerCollapsibleCard id="settings.billing.promo_code" title="Promo code"
+      help="Redeem a code to add Pro days to this server.">
       {msg && <Alert severity={msg.ok ? 'success' : 'error'} sx={{ mb: 1 }}>{msg.text}</Alert>}
       <Stack direction="row" spacing={1}>
         <TextField size="small" fullWidth label="Code" value={code} onChange={(e) => setCode(e.target.value)} />
@@ -144,10 +144,8 @@ function HistoryCard({ guildId }) {
 
   if (rows === null) return null;
   return (
-    <GuildizerCollapsibleCard id="settings.billing.payment_history" title="Payment history">
-      <Typography variant="body2" color="text.secondary" mb={2}>
-        A record of past and pending checkouts for this server.
-      </Typography>
+    <GuildizerCollapsibleCard id="settings.billing.payment_history" title="Payment history"
+      help="Past and pending checkouts for this server. Pending means a checkout was started but not finished; start a new one to upgrade.">
       {rows.length === 0 && <Typography variant="body2" color="text.secondary">No payments yet.</Typography>}
       <List dense>
         {rows.map((r) => (
@@ -161,12 +159,6 @@ function HistoryCard({ guildId }) {
           </ListItem>
         ))}
       </List>
-      {rows.some((r) => r.status === 'pending') && (
-        <Typography variant="caption" color="text.secondary">
-          Pending rows mean a checkout was started but not finished — start a new
-          checkout above to complete the upgrade.
-        </Typography>
-      )}
     </GuildizerCollapsibleCard>
   );
 }
