@@ -54,7 +54,11 @@ custom bots) and Guildizer (official and custom bots) wherever the same screen e
 - [x] Channel names with emoji prefixes resolve to real mentions; previews show them as mentions
 
 ## Phase 7: sharing
-- [ ] Discord "Share a whole bot" (official and custom), working grants, codes, revoke
-- [ ] Same sharing in account Settings
+- [x] Discord "Share a whole bot" (official and custom), working grants, codes, revoke
+- [x] Same sharing in account Settings
 
 ## Phase 8: full cross-check
+
+- [x] Telegram suite, Discord suite, unit tests, and browser tests on phone and desktop
+- [x] Tablet width (768px) on Settings, both Communities pages and a server's pages
+- [x] A shared manager cannot move a server to a bot of their own

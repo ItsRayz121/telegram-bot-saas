@@ -1187,6 +1187,8 @@ def purge_user(user_id: int):
     counts["usernames_anonymized"] = anonymized
 
     bots = g.db.query(CustomBot).filter(CustomBot.owner_user_id == user_id).all()
+    import bot_sharing
+    counts["bot_shares"] = bot_sharing.forget_user(g.db, user_id)
     for b in bots:
         g.db.query(Guild).filter(Guild.custom_bot_id == b.id).update({"custom_bot_id": None})
         g.db.delete(b)

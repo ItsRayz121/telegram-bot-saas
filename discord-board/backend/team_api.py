@@ -243,6 +243,10 @@ def redeem():
     code = ((request.get_json(silent=True) or {}).get("code") or "").strip()
     if not code:
         return jsonify(error="code_required"), 400
+    import bot_sharing
+    whole_bot = bot_sharing.redeem(g.db, g.user_id, code)
+    if whole_bot is not None:
+        return jsonify(whole_bot[0]), whole_bot[1]
     invite = g.db.query(TeamInvite).filter(TeamInvite.code == code).one_or_none()
     if (invite is None or invite.used_by is not None or invite.declined_at is not None
             or invite.invitee_discord_id is not None          # direct invites are accepted in the DM, never by code

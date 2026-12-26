@@ -57,8 +57,9 @@ export default function GuildizerManageServers() {
   }, []);
 
   const visibleGuilds = useMemo(
+    // A custom bot's servers are listed under that bot, except ones shared with me: the bot isn't mine.
     // Recently removed servers stay listed with a red "Bot removed" badge and Re-add.
-    () => (state.guilds || []).filter((g) => (g.bot_present || g.bot_removed_at) && !g.custom_bot_id),
+    () => (state.guilds || []).filter((g) => (g.bot_present || g.bot_removed_at) && (!g.custom_bot_id || g.via_team)),
     [state.guilds],
   );
   if (state.loading) {

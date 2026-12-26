@@ -14,6 +14,7 @@ import {
 import { List, ListItem, ListItemText, ListItemSecondaryAction, Tooltip, Select, MenuItem, FormControl, InputLabel, LinearProgress } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { SharingSettings } from '../components/ShareBots';
 import { auth, totp as totpApi, billing, userSettings, telegramAccount, googleCalendar as calApi, referrals as referralsApi, team as teamApi } from '../services/api';
 import { track } from '../services/analytics';
 import TimezoneSelect from '../components/TimezoneSelect';
@@ -692,13 +693,6 @@ const ROLE_COLORS = { owner: 'primary', admin: 'secondary', member: 'default' };
 function TeamSection() {
   const [team, setTeam] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [teamName, setTeamName] = useState('');
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState('member');
-  const [inviting, setInviting] = useState(false);
-  const [inviteLink, setInviteLink] = useState('');
-  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -713,35 +707,6 @@ function TeamSection() {
 
   useEffect(() => { load(); }, [load]);
 
-  const createTeam = async () => {
-    if (!teamName.trim()) return;
-    setCreating(true);
-    try {
-      await teamApi.create({ name: teamName.trim() });
-      await load();
-      toast.success('Team created!');
-    } catch (e) {
-      toast.error(e?.response?.data?.error || 'Failed to create team');
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const invite = async () => {
-    if (!inviteEmail.trim()) return;
-    setInviting(true);
-    try {
-      const { data } = await teamApi.invite({ email: inviteEmail.trim(), role: inviteRole });
-      setInviteLink(data.invite_url);
-      setInviteEmail('');
-      toast.success('Invite created!');
-    } catch (e) {
-      toast.error(e?.response?.data?.error || 'Failed to create invite');
-    } finally {
-      setInviting(false);
-    }
-  };
-
   const removeMember = async (userId) => {
     try {
       await teamApi.removeMember(userId);
@@ -752,59 +717,15 @@ function TeamSection() {
     }
   };
 
-  const copyLink = () => {
-    navigator.clipboard.writeText(inviteLink).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-
-  if (loading) {
-    return (
-      <Section id="team" title="Team members" icon={<Group color="primary" />} collapsible
-        help="Create a team to invite collaborators. Team members share access to your groups and settings.">
-        <LinearProgress />
-      </Section>
-    );
-  }
+  if (loading || !team) return null;
 
   const me = safeParseUser();
   const myRole = team?.members?.find(m => m.user_id === me.id)?.role;
   const canManage = myRole === 'owner' || myRole === 'admin';
 
-  if (!team) {
-    return (
-      <Section id="team" title="Team members" icon={<Group color="primary" />} collapsible
-        help="Create a team to invite collaborators. Team members share access to your groups and settings.">
-        <Alert severity="info" sx={{ mb: 2 }}>
-          Team collaboration requires a <strong>Pro</strong> plan. Free users can create a team and invite up to 1 member.
-        </Alert>
-        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <TextField
-            size="small"
-            label="Team name"
-            value={teamName}
-            onChange={e => setTeamName(e.target.value)}
-            placeholder="e.g. Acme Community"
-            sx={{ minWidth: 220 }}
-            onKeyDown={e => e.key === 'Enter' && createTeam()}
-          />
-          <Button
-            variant="contained"
-            startIcon={creating ? <CircularProgress size={16} color="inherit" /> : <Group />}
-            onClick={createTeam}
-            disabled={creating || !teamName.trim()}
-          >
-            Create team
-          </Button>
-        </Box>
-      </Section>
-    );
-  }
-
   return (
-    <Section id="team" title={`Team — ${team.name}`} icon={<Group color="primary" />} collapsible
-      help="Team members share access to your groups and settings.">
+    <Section id="oldteam" title={`Old team list: ${team.name}`} icon={<Group color="primary" />} collapsible
+      help="This older list never gave anyone access to your groups. Share a bot under Team members instead. You can still remove people here.">
       {/* Members list */}
       <List dense disablePadding sx={{ mb: 2 }}>
         {(team.members || []).map(m => (
@@ -832,74 +753,6 @@ function TeamSection() {
           </ListItem>
         ))}
       </List>
-
-      {/* Invite form — owners and admins only */}
-      {canManage && (
-        <Box>
-          <Typography variant="body2" fontWeight={600} mb={1.5}>Invite a new member</Typography>
-          <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'flex-start', mb: 1.5 }}>
-            <TextField
-              size="small"
-              label="Email address"
-              type="email"
-              value={inviteEmail}
-              onChange={e => setInviteEmail(e.target.value)}
-              placeholder="colleague@example.com"
-              sx={{ minWidth: 220, flex: 1 }}
-            />
-            <FormControl size="small" sx={{ minWidth: 120 }}>
-              <InputLabel>Role</InputLabel>
-              <Select label="Role" value={inviteRole} onChange={e => setInviteRole(e.target.value)}>
-                <MenuItem value="admin">Admin</MenuItem>
-                <MenuItem value="member">Member</MenuItem>
-              </Select>
-            </FormControl>
-            <Button
-              variant="contained"
-              startIcon={inviting ? <CircularProgress size={16} color="inherit" /> : <PersonAdd />}
-              onClick={invite}
-              disabled={inviting || !inviteEmail.trim()}
-            >
-              Invite
-            </Button>
-          </Box>
-
-          {/* Invite link copy */}
-          {inviteLink && (
-            <Alert
-              severity="success"
-              sx={{ mb: 1 }}
-              action={
-                <Button size="small" startIcon={<ContentCopy />} onClick={copyLink}>
-                  {copied ? 'Copied' : 'Copy link'}
-                </Button>
-              }
-            >
-              Invite link generated. Share it with your teammate.
-            </Alert>
-          )}
-
-          {/* Pending invites */}
-          {(team.pending_invites || []).length > 0 && (
-            <Box mt={2}>
-              <Typography variant="caption" color="text.secondary" display="block" mb={1}>
-                Pending invites
-              </Typography>
-              {team.pending_invites.map(inv => (
-                <Box key={inv.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-                  <Typography variant="caption" sx={{ flex: 1 }}>{inv.invited_email}</Typography>
-                  <Chip label={ROLE_LABELS[inv.role] || inv.role} size="small" variant="outlined" />
-                  <Tooltip title="Cancel invite">
-                    <IconButton size="small" onClick={() => teamApi.cancelInvite(inv.id).then(load)} color="error">
-                      <Cancel sx={{ fontSize: 14 }} />
-                    </IconButton>
-                  </Tooltip>
-                </Box>
-              ))}
-            </Box>
-          )}
-        </Box>
-      )}
     </Section>
   );
 }
@@ -1249,6 +1102,10 @@ export default function Settings() {
         </Section>
 
         {/* Team Members */}
+        <Section id="team" title="Team members" icon={<Group color="primary" />} collapsible
+          help="Give people access to a whole bot, on Telegram or Discord, as manager or viewer. Tap a bot to add or remove people.">
+          <SharingSettings />
+        </Section>
         <TeamSection />
 
         {/* Data Privacy */}

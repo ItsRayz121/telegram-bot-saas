@@ -81,6 +81,7 @@ def list_guilds():
         data = _guild_dict(guild)
         data["is_owner"] = False
         data["via_team"] = True
+        data["your_role"] = access.team_role(g.db, g.user_id, gid)
         out.append(data)
     # bot-present servers first, then alphabetical
     out.sort(key=lambda d: (not d["bot_present"], (d["name"] or "").lower()))

@@ -26,6 +26,23 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     _self_heal_columns()
     _heal_indexes()
+    _close_to_public_api()
+
+
+def _close_to_public_api() -> None:
+    """Row security on tables added after the move to Supabase, like the rest: its public API
+    can't read them. This app connects as the owner and isn't affected. Never raises."""
+    if engine.dialect.name != "postgresql":
+        return
+    for table in ("bot_shares", "bot_share_invites"):
+        try:
+            with engine.begin() as conn:
+                # Only while still open: ALTER TABLE locks the table.
+                if not conn.execute(text(f"SELECT relrowsecurity FROM pg_class WHERE oid = '{table}'::regclass")).scalar():
+                    conn.execute(text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))
+        except Exception as exc:  # noqa: BLE001
+            import logging
+            logging.getLogger("guildizer.db").warning("row security on %s not set: %s", table, exc.__class__.__name__)
 
 
 # Columns added to EXISTING tables after their first release. create_all only

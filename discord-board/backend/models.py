@@ -2257,6 +2257,43 @@ class GuildTeamMember(Base):
         }
 
 
+class BotShare(Base):
+    """Whole-bot access (bot_sharing.py): `user_id` sees every server `bot_key` serves for `owner_id`."""
+
+    __tablename__ = "bot_shares"
+    __table_args__ = (UniqueConstraint("bot_key", "owner_id", "user_id", name="uq_bot_share"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    bot_key = Column(String(20), nullable=False)          # official | bot:<custom_bots.id>
+    owner_id = Column(BigInteger, nullable=False, index=True)
+    user_id = Column(BigInteger, nullable=False, index=True)
+    role = Column(String(12), default="manager", nullable=False)    # manager | viewer
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class BotShareInvite(Base):
+    """One-use code for a whole-bot share."""
+
+    __tablename__ = "bot_share_invites"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    bot_key = Column(String(20), nullable=False)
+    owner_id = Column(BigInteger, nullable=False, index=True)
+    code = Column(String(32), unique=True, nullable=False, index=True)
+    role = Column(String(12), default="manager", nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_by = Column(BigInteger, nullable=True)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    def is_open(self) -> bool:
+        return self.used_by is None and self.expires_at > datetime.utcnow()
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "code": self.code, "role": self.role,
+                "expires_at": self.expires_at.isoformat() + "Z"}
+
+
 class TeamInvite(Base):
     """A one-use code that grants dashboard access to a guild (Phase 18)."""
 

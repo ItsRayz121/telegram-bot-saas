@@ -15,6 +15,7 @@ import {
 } from '@mui/icons-material';
 import BotCard from '../../components/BotCard';
 import HelpTip from '../../components/HelpTip';
+import { ShareBotButton } from '../../components/ShareBots';
 import AppPlatformSwitch from '../../components/AppPlatformSwitch';
 import guildizerApi, {
   guildizerLoginUrl, guildizerNotifications, guildListCache, linkAfterConnect,
@@ -78,7 +79,7 @@ export default function GuildizerServers() {
   const [plan, setPlan] = useState(null);
   const [error, setError] = useState(OAUTH_ERRORS[params.get('error')] || null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [redeemOpen, setRedeemOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [addBotOpen, setAddBotOpen] = useState(false);
   const [botSearch, setBotSearch] = useState('');
 
@@ -160,6 +161,17 @@ export default function GuildizerServers() {
     return () => window.removeEventListener('focus', onFocus);
   }, []);
 
+  const refresh = async () => {
+    setRefreshing(true);
+    const [list] = await Promise.allSettled([guildizerApi.get('/api/guilds'), loadBots()]);
+    if (list.status === 'fulfilled') {
+      const guilds = list.value.data?.guilds || [];
+      guildListCache.save(guilds);
+      setState((s) => ({ ...s, guilds }));
+    } else setError('Could not refresh your servers. Try again.');
+    setRefreshing(false);
+  };
+
   // The official bot's servers. Ones run by a custom bot are listed under that bot.
   const installedCount = useMemo(
     () => state.guilds.filter((g) => g.bot_present && !g.custom_bot_id).length,
@@ -205,10 +217,8 @@ export default function GuildizerServers() {
         {state.connected && isAdmin && (
           <Tooltip title="Admin"><IconButton size="small" aria-label="Admin" onClick={() => navigate('/guildizer/admin')}><AdminPanelSettings fontSize="small" /></IconButton></Tooltip>
         )}
-        {state.connected && (
-          <Button size="small" startIcon={<Redeem />} onClick={() => setRedeemOpen(true)} sx={{ flexShrink: 0 }}>Redeem code</Button>
-        )}
       </Box>
+      {state.connected && <DiscordShareBar onRefresh={refresh} refreshing={refreshing} />}
 
       {error && <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
 
@@ -266,7 +276,6 @@ export default function GuildizerServers() {
         onClose={() => setAddBotOpen(false)}
         onConnected={() => { setAddBotOpen(false); loadBots(); }}
       />
-      <RedeemDialog open={redeemOpen} onClose={() => setRedeemOpen(false)} />
     </Container>
   );
 }
@@ -338,33 +347,18 @@ export function ManageServersView({
 }) {
   return (
     <>
-      {/* Toolbar: add on the left, guide "?" and refresh on the right */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 2 }}>
+      <DiscordShareBar onRefresh={onRefresh} refreshing={refreshing} extra={(
+        <IconButton aria-label="How to link a server?" aria-expanded={guideOpen} size="small" onClick={onToggleGuide}
+          color={guideOpen ? 'primary' : 'default'}>
+          <HelpOutline fontSize="small" />
+        </IconButton>
+      )}>
         {inviteUrl && (
-          <AddGuildizerButton
-            size="small"
-            variant="outlined"
-            startIcon={<Add fontSize="small" />}
-            href={inviteUrl}
-            fullAccess={fullAccess}
-          >
+          <AddGuildizerButton size="small" variant="outlined" startIcon={<Add fontSize="small" />} href={inviteUrl} fullAccess={fullAccess}>
             Add to a server
           </AddGuildizerButton>
         )}
-        <Box sx={{ flex: 1 }} />
-        <IconButton
-          aria-label="How to link a server?"
-          aria-expanded={guideOpen}
-          size="small"
-          onClick={onToggleGuide}
-          color={guideOpen ? 'primary' : 'default'}
-        >
-          <HelpOutline fontSize="small" />
-        </IconButton>
-        <IconButton aria-label="Refresh" size="small" onClick={onRefresh} disabled={refreshing}>
-          {refreshing ? <CircularProgress size={16} /> : <Refresh fontSize="small" />}
-        </IconButton>
-      </Box>
+      </DiscordShareBar>
 
       {/* Collapsible guide */}
       <Collapse in={guideOpen || visibleGuilds.length === 0}>
@@ -600,7 +594,35 @@ function NotificationsBell() {
   return <NotificationBell api={guildizerNotifications} viewAllPath="/guildizer/notifications" />;
 }
 
-function RedeemDialog({ open, onClose }) {
+/** Sharing and refresh, the same row on both Discord pages as on Telegram's My groups. */
+export function DiscordShareBar({ onRefresh, refreshing, extra = null, children = null }) {
+  const [joinOpen, setJoinOpen] = useState(false);
+  return (
+    <>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+        <ShareBotButton platform="discord" />
+        <Box sx={{ flex: 1 }} />
+        {extra || (
+          <HelpTip title="Sharing on Discord">
+            Share a whole bot to give someone all its servers, or join with a code someone gave you. For one server only, open its Settings › Team.
+          </HelpTip>
+        )}
+        <IconButton aria-label="Refresh" size="small" onClick={onRefresh} disabled={refreshing}>
+          {refreshing ? <CircularProgress size={16} /> : <Refresh fontSize="small" />}
+        </IconButton>
+      </Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: children ? '1fr 1fr' : '1fr', gap: 1, mb: 2, '& > *': { minHeight: 36, whiteSpace: 'nowrap' } }}>
+        <Button size="small" variant="outlined" startIcon={<Redeem fontSize="small" />} onClick={() => setJoinOpen(true)}>
+          Join with access code
+        </Button>
+        {children}
+      </Box>
+      <RedeemDialog open={joinOpen} onClose={() => setJoinOpen(false)} onJoined={onRefresh} />
+    </>
+  );
+}
+
+function RedeemDialog({ open, onClose, onJoined }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
@@ -609,25 +631,26 @@ function RedeemDialog({ open, onClose }) {
     setBusy(true); setMsg(null);
     try {
       const { data } = await guildizerApi.post('/api/team/redeem', { code: code.trim() });
-      setMsg({ ok: true, text: `You now have dashboard access to ${data.guild.name}. Reload to see it.` });
+      setMsg({ ok: true, text: `You now have access to ${data.guild.name}.` });
       setCode('');
+      onJoined?.();
     } catch (e) {
-      setMsg({ ok: false, text: e?.response?.status === 404 ? 'That code is invalid, used, or expired.' : 'Something went wrong.' });
+      setMsg({ ok: false, text: e?.response?.status === 404 ? 'That code is invalid, used or expired.' : e?.response?.data?.message || 'Something went wrong. Try again.' });
     }
     setBusy(false);
   }
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>Redeem a team invite</DialogTitle>
+      <DialogTitle>Join with an access code</DialogTitle>
       <DialogContent>
         {msg && <Alert severity={msg.ok ? 'success' : 'error'} sx={{ mb: 1.5 }}>{msg.text}</Alert>}
-        <TextField autoFocus fullWidth size="small" label="Invite code" value={code}
+        <TextField autoFocus fullWidth size="small" label="Access code" value={code}
           onChange={(e) => setCode(e.target.value)} />
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Close</Button>
-        <Button variant="contained" disabled={busy || !code.trim()} onClick={redeem}>Redeem</Button>
+        <Button variant="contained" disabled={busy || !code.trim()} onClick={redeem}>Join</Button>
       </DialogActions>
     </Dialog>
   );
@@ -666,6 +689,9 @@ export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unli
                 <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
                   ID: {guild.id}
                 </Typography>
+                {guild.via_team && (
+                  <Box><Chip size="small" variant="outlined" label={guild.your_role === 'viewer' ? 'Shared · view only' : 'Shared · manager'} /></Box>
+                )}
               </Box>
             </Stack>
             {installed
@@ -740,7 +766,7 @@ export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unli
               >
                 Analytics
               </Button>
-              <Tooltip describeChild title={unlinkTitle}>
+              {!guild.via_team && <Tooltip describeChild title={unlinkTitle}>
                 <span style={{ flex: 1, display: 'flex' }}>
                   <Button
                     size="small"
@@ -758,7 +784,7 @@ export function ServerCard({ guild, count, navigate, onViewPerms, onUnlink, unli
                     Unlink
                   </Button>
                 </span>
-              </Tooltip>
+              </Tooltip>}
             </Box>
           ) : (
             <AddGuildizerButton fullWidth variant="contained" color={removedAt ? 'error' : 'primary'} href={guild.invite_url} fullAccess={fullAccess}>

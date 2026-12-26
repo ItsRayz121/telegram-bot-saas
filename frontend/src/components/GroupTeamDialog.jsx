@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Box, Typography, Stack,
   List, ListItem, ListItemText, IconButton, Tooltip, Select, MenuItem, CircularProgress,
-  Alert, Chip, ToggleButton, ToggleButtonGroup, Accordion, AccordionSummary, AccordionDetails,
+  Alert, Chip, ToggleButton, ToggleButtonGroup,
 } from '@mui/material';
-import { Delete, ContentCopy, PersonAdd, ExpandMore } from '@mui/icons-material';
+import { Delete, ContentCopy, PersonAdd } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import { groupTeam } from '../services/api';
+import { botSharing } from '../services/botSharing';
+import HelpTip from './HelpTip';
 
 const ROLE_HELP = {
   manager: 'Full control: settings, moderation, automations, forwarding, tasks.',
@@ -19,10 +21,12 @@ const ROLE_HELP = {
 export function GroupTeamPanel({ group, bot, open = true }) {
   const isBot = !!bot;
   const id = isBot ? bot.key : group?.telegram_group_id;
+  const noun = bot?.platform === 'discord' ? 'server' : 'group';
+  const share = botSharing[bot?.platform || 'telegram'];
   const api = isBot
     ? {
-      get: groupTeam.botGet, createInvite: groupTeam.botCreateInvite, cancelInvite: groupTeam.botCancelInvite,
-      setRole: groupTeam.botSetRole, removeMember: groupTeam.botRemoveMember,
+      get: share.botGet, createInvite: share.botCreateInvite, cancelInvite: share.botCancelInvite,
+      setRole: share.botSetRole, removeMember: share.botRemoveMember,
     }
     : {
       get: groupTeam.get, createInvite: groupTeam.createInvite, cancelInvite: groupTeam.cancelInvite,
@@ -90,23 +94,30 @@ export function GroupTeamPanel({ group, bot, open = true }) {
   return (
     <>
         {/* The surrounding card / dialog already carries the "Team access" title. */}
-        <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1.5 }}>
-          {isBot ? (
-            <Typography variant="body2" color="text.secondary">
-              Gives access to <strong>every group this bot manages</strong>
-              {groupCount !== null ? ` (${groupCount} now)` : ''}, including groups you link to it later.
-              Other bots' groups stay private.
-            </Typography>
-          ) : (
-            <Typography variant="body2" color="text.secondary">Give teammates access to this group.</Typography>
-          )}
-          <Typography variant="body2" color="text.secondary" aria-live="polite">
-            {loading ? ' ' : `${members.length}/${max} members`}
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1.5 }}>
+          <Typography variant="body2" color="text.secondary">
+            {!isBot ? 'Give teammates access to this group.' : groupCount === null ? ' '
+              : `Covers ${groupCount} ${noun}${groupCount === 1 ? '' : 's'} now, and any you add later.`}
           </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+            <Typography variant="body2" color="text.secondary" aria-live="polite">
+              {loading ? ' ' : `${members.length}/${max} members`}
+            </Typography>
+            <HelpTip title="Access codes and roles">
+              <Typography variant="body2" color="text.secondary" component="div">
+                A code works once and expires in 7 days. They enter it under "Join with access code" on the {noun === 'server' ? 'Discord' : 'My groups'} page.
+                <Box component="p" sx={{ my: 1 }}><strong>Manager:</strong> {ROLE_HELP.manager}</Box>
+                <Box component="p" sx={{ my: 1 }}><strong>Viewer:</strong> {ROLE_HELP.viewer}</Box>
+                {isBot
+                  ? `Your other bots stay private. A different role on one ${noun} can be set in that ${noun}'s own team settings.`
+                  : "It covers this group only. They won't see your other groups, billing or API keys, and can't unlink the group."}
+              </Typography>
+            </HelpTip>
+          </Box>
         </Box>
         {error && <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
 
-        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 0.75 }}>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }}>
           <ToggleButtonGroup size="small" color="primary" exclusive value={role} onChange={(_, v) => v && setRole(v)}
             aria-label="Role for the new access code">
             <ToggleButton value="manager" sx={{ textTransform: 'none' }}>Manager</ToggleButton>
@@ -116,28 +127,7 @@ export function GroupTeamPanel({ group, bot, open = true }) {
             onClick={() => run(() => api.createInvite(id, role), 'Access code created')}>
             Create code
           </Button>
-          <Typography variant="caption" color="text.secondary">One use • expires in 7 days</Typography>
         </Stack>
-        <Accordion disableGutters elevation={0} square
-          sx={{ mb: 2, border: 0, '&:before': { display: 'none' }, bgcolor: 'transparent' }}>
-          <AccordionSummary expandIcon={<ExpandMore />} aria-controls="team-permissions-panel" id="team-permissions-header"
-            sx={{ px: 0, minHeight: 32, '& .MuiAccordionSummary-content': { my: 0.5 } }}>
-            <Typography variant="caption" color="primary">View permissions</Typography>
-          </AccordionSummary>
-          <AccordionDetails id="team-permissions-panel" sx={{ px: 0, pt: 0 }}>
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
-              <strong>Manager:</strong> {ROLE_HELP.manager}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
-              <strong>Viewer:</strong> {ROLE_HELP.viewer}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" display="block">
-              {isBot
-                ? "They paste the code under \"Join with access code\" on My Groups. A different role can be set per group from that group's own Team Access."
-                : "Access covers this group only. They won't see your other groups, billing or API keys and can't unlink the group. They paste the code under \"Join with access code\" on My Groups."}
-            </Typography>
-          </AccordionDetails>
-        </Accordion>
 
         {!isBot && directEnabled && (
           <Box sx={{ mb: 2 }}>
@@ -282,8 +272,12 @@ export function GroupTeamPanel({ group, bot, open = true }) {
   );
 }
 
-export default function GroupTeamDialog({ group, bot, open, onClose }) {
-  const title = bot ? `Share all groups of ${bot.label}` : `Team access — ${group?.title}`;
+export default function GroupTeamDialog({ group: nextGroup, bot: nextBot, open, onClose }) {
+  // Keep the last content on screen while the dialog fades out.
+  const last = useRef({});
+  if (open) last.current = { group: nextGroup, bot: nextBot };
+  const { group, bot } = last.current;
+  const title = bot ? `Share all ${bot.platform === 'discord' ? 'servers' : 'groups'} of ${bot.label}` : `Team access: ${group?.title || 'group'}`;
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{title}</DialogTitle>

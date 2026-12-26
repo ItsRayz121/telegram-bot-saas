@@ -83,6 +83,8 @@ for (const side of Object.keys(SIDES)) {
     await head.click();
     await expect(rows).toHaveCount(6);
 
+    // The card is still sliding open; tapping a moving button can miss.
+    await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.effect.getTiming().iterations === Infinity));
     await page.getByRole('button', { name: /^See more/ }).click();
     const all = page.getByRole('dialog', { name: 'Reports' });
     await expect(all.getByRole('button', { name: /suspect_/ })).toHaveCount(9);

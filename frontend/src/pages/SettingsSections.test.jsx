@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
 import { vi } from 'vitest';
 
-vi.mock('../services/api', () => ({ auth: {}, totp: {}, billing: {}, userSettings: {}, telegramAccount: {}, googleCalendar: {}, referrals: {}, team: {} }));
+vi.mock('../services/api', () => ({ auth: {}, totp: {}, billing: {}, userSettings: {}, telegramAccount: {}, googleCalendar: {}, referrals: {}, team: {}, groupTeam: {} }));
 vi.mock('../services/guildizerApi', () => ({ guildizerUnlinkAccount: vi.fn(), default: { get: vi.fn() } }));
 vi.mock('./guildizer/DiscordConnection', () => ({ default: () => null }));
 vi.mock('../components/AccountGroups', () => ({ default: () => null }));

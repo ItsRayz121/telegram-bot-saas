@@ -44,6 +44,7 @@ from approvals_api import approvals_bp
 from settings_api import settings_bp
 from starboard_api import starboard_bp
 from team_api import team_bp
+from bot_sharing import bot_sharing_bp
 from notifications_api import notifications_extra_bp
 from ui_prefs_api import ui_prefs_bp
 from tickets_api import tickets_bp
@@ -132,6 +133,7 @@ def create_app() -> Flask:
     app.register_blueprint(crm_bp)
     app.register_blueprint(knowledge_bp)
     app.register_blueprint(team_bp)
+    app.register_blueprint(bot_sharing_bp)
     app.register_blueprint(notifications_extra_bp)
     app.register_blueprint(ui_prefs_bp)
     app.register_blueprint(ai_settings_bp)

@@ -58,6 +58,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `OFFICIAL_WEBHOOKS` | `off` | **Telegizer.** Webhook URLs of official-bot groups answer 503 and post nothing. Custom-bot webhooks are not affected. |
 | `ESCALATION_GROUP_REPLY_LEARN` | `0` | **Telegizer (official and custom bots).** An admin replying in the group to an escalated question no longer resolves it or teaches the bot; the message is handled like any other. Answering by DM or from the dashboard still works. |
 | `MENTION_LINKIFY_ENABLED` | `0` | **Guildizer.** `#channel`, `@Role` and `/command` names in welcome/leave messages, scheduled posts and campaign cards are posted as plain text again instead of clickable mentions. |
+| `GUILD_BOT_SHARING` | `0` | **Guildizer.** Whole-bot shares stop giving access to any server. Single-server team seats are not affected. |
 | `TELEGRAM_PHOTOS` | `0` | The dashboard shows letters instead of Telegram pictures, and the web service stops asking Telegram for them. |
 | `REPORT_MESSAGES` | `0` | The bots stop keeping members' last messages for reports; a report shows only who, by whom and why. Set on the Telegizer and Guildizer services. |
 | `REPORT_XP` | `0` | Marking a report good no longer moves any XP. |
@@ -6076,6 +6077,31 @@ git push origin main
 
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_photos.py`: strangers get nothing and Telegram is not even asked, a picture is only given for members or admins of a group you can open, no token in any reply, a slow Telegram never holds a request longer than 1.5 s.
+
+## `<sha: see git log "feat(team): share a whole bot on Discord">` — whole-bot sharing on Discord and in account Settings
+**Date:** 2026-12-26 · **Risk:** medium · **Touches:** who can open a Discord server's dashboard
+
+### What changed
+- An owner can make a one-use code (7 days, up to 10 people per bot) that gives someone every Discord server a bot looks after for them, as manager or viewer. Checked on every request: it stops covering a server when the owner no longer manages it.
+- Two new tables in the Discord database: `bot_shares`, `bot_share_invites` (row security on).
+- Account Settings › Team members now shares bots on both platforms. The old team list there never gave access to anything; it only shows for people who already have one.
+- Servers someone shared with you that run on a custom bot are now listed on Manage servers.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ Whole-bot access ends at once. Single-server seats (Settings › Team) keep working.
+- ⚠️ The two tables stay and are ignored. Settings a shared manager already changed stay changed.
+
+### Kill switches (Guildizer API)
+- `GUILD_BOT_SHARING=0` ends whole-bot access only. `GUILD_TEAM_ACCESS_ENABLED=0` ends all team access.
+
+### Safety properties (verified, not assumed)
+- `discord-board/backend/tests/test_bot_sharing.py`: a share covers only servers the owner manages on that bot, codes work once, a viewer can't write, a shared manager can't invite others, removing someone works even with the switch off, deleting a bot deletes its shares.
 
 ## Template — copy this for the next change
 

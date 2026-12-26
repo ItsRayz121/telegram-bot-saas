@@ -24,12 +24,14 @@ _SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
 
 def team_role(db, user_id: int, guild_id: int):
-    """'manager' | 'viewer' for a team seat, None when the user has no (usable) seat."""
+    """'manager' | 'viewer' for a team seat on this server or a share of the whole bot, else None.
+    The seat wins, so one server can be given a different role."""
     if not team_access_enabled():
         return None
     seat = db.get(GuildTeamMember, {"guild_id": guild_id, "user_id": user_id})
     if seat is None:
-        return None
+        import bot_sharing
+        return bot_sharing.share_role(db, user_id, guild_id)
     return seat.role if seat.role in ("manager", "viewer") else "manager"
 
 
@@ -74,7 +76,8 @@ def team_guild_ids(db, user_id: int) -> list[int]:
     if not team_access_enabled():
         return []
     rows = db.query(GuildTeamMember.guild_id).filter(GuildTeamMember.user_id == user_id).all()
-    return [gid for (gid,) in rows]
+    import bot_sharing
+    return list(dict.fromkeys([gid for (gid,) in rows] + bot_sharing.shared_guild_ids(db, user_id)))
 
 
 def notify(db, user_id: int, title: str, body: str = "", kind: str = "info") -> None:

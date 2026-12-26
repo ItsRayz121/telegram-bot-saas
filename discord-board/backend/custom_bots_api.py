@@ -27,7 +27,7 @@ import discord_api
 import access
 import plan_limits
 from auth import login_required
-from models import CustomBot, Guild
+from models import CustomBot, Guild, UserGuild
 
 custom_bots_bp = Blueprint("custom_bots", __name__)
 
@@ -316,6 +316,8 @@ def disconnect_bot(bot_id: int):
         left, failed = _leave_servers(bot, linked)
         if left:
             _settle_after_leave(g.db, linked)
+    import bot_sharing
+    bot_sharing.forget_bot(g.db, bot.id)
     g.db.delete(bot)
     g.db.commit()
     return jsonify(ok=True, left_servers=left, failed_servers=failed)
@@ -348,8 +350,11 @@ def link_guild(bot_id: int, guild_id: int):
     if bot is None:
         return jsonify(error="not_found"), 404
     guild = _manageable_guild(guild_id)
-    if guild is None:
-        return jsonify(error="forbidden"), 403
+    # Handing a server to a bot needs Manage Server on Discord. Dashboard access someone
+    # shared is not enough: a helper must not be able to move the server to their own bot.
+    membership = g.db.get(UserGuild, {"user_id": g.user_id, "guild_id": guild_id})
+    if guild is None or membership is None or not membership.can_manage:
+        return jsonify(error="forbidden", message="You need Manage Server on Discord to do this."), 403
     guild.custom_bot_id = bot.id
     g.db.commit()
     return jsonify(ok=True, guild=guild.to_dict())

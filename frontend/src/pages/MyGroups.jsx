@@ -21,7 +21,7 @@ import { groupPagePath } from '../components/CustomBotPageNotice';
 import TopNav from '../components/TopNav';
 import GroupTeamDialog from '../components/GroupTeamDialog';
 import JoinGroupCodeDialog from '../components/JoinGroupCodeDialog';
-import BotSharePicker from '../components/BotSharePicker';
+import { ShareBotButton } from '../components/ShareBots';
 import { TgAvatar, groupPhotoKey } from '../components/tgPhotos';
 
 const BOT_USERNAME = process.env.REACT_APP_BOT_USERNAME || 'telegizer_bot';
@@ -103,8 +103,6 @@ export default function MyGroups() {
   const [unlinkTarget, setUnlinkTarget] = useState(null);
   const [teamTarget, setTeamTarget] = useState(null);
   const [joinCodeOpen, setJoinCodeOpen] = useState(false);
-  const [botPickerOpen, setBotPickerOpen] = useState(false);
-  const [botTarget, setBotTarget] = useState(null);
   const [hubConflictOpen, setHubConflictOpen] = useState(false);
   const [celebrationGroup, setCelebrationGroup] = useState(null);
 
@@ -307,15 +305,7 @@ export default function MyGroups() {
         {/* Toolbar: share-a-bot on the left, guide "?" and refresh on the right,
             then the two ways to add a group as equal-width buttons. */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
-          <Button
-            size="small"
-            variant="text"
-            startIcon={<PeopleAlt fontSize="small" />}
-            onClick={() => setBotPickerOpen(true)}
-            sx={{ whiteSpace: 'nowrap', textTransform: 'none', fontSize: '0.8rem' }}
-          >
-            Share a whole bot
-          </Button>
+          <ShareBotButton />
           <Box sx={{ flex: 1 }} />
           <IconButton
             aria-label="How to link a group?"
@@ -662,9 +652,6 @@ export default function MyGroups() {
       </Container>
 
       <GroupTeamDialog group={teamTarget} open={!!teamTarget} onClose={() => setTeamTarget(null)} />
-      <BotSharePicker open={botPickerOpen} onClose={() => setBotPickerOpen(false)}
-        onPick={(b) => { setBotPickerOpen(false); setBotTarget(b); }} />
-      <GroupTeamDialog bot={botTarget} open={!!botTarget} onClose={() => setBotTarget(null)} />
       <JoinGroupCodeDialog open={joinCodeOpen} onClose={() => setJoinCodeOpen(false)}
         onJoined={() => { setJoinCodeOpen(false); toast.success('Access granted'); load(); }} />
 

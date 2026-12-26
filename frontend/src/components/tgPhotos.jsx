@@ -28,7 +28,8 @@ async function flush() {
     (byScope[id.slice(0, at)] ||= []).push(id.slice(at + 1));
   });
   queue = new Set();
-  const { default: api } = await import('../services/api');
+  let api;
+  try { ({ default: api } = await import('../services/api')); } catch { return; }   // letters stay
   await Promise.all(Object.entries(byScope).map(async ([scope, all]) => {
     for (let i = 0; i < all.length; i += BATCH) {
       // Sorted, so the browser can reuse its own copy of the same batch.

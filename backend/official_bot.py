@@ -7289,7 +7289,7 @@ class OfficialBotRunner:
             command_cleanup.install(flask_app)
             command_cleanup.start_sweeper(self.application.bot, flask_app)  # restart recovery
         except Exception:
-            logger.exception("command cleanup not installed")
+            _log.exception("command cleanup not installed")
         # Expose the PTB Application so the webhook route can forward updates
         self._app = self.application
         flask_app.official_bot_instance = self
