@@ -13,6 +13,7 @@ entries in settings.command_routing.topics, and an empty list is returned. If
 Telegram cannot be reached, nothing is deleted.
 """
 import logging
+import os
 import time
 
 import requests
@@ -79,3 +80,44 @@ def topics_for(db, owner, chat_id, token):
         db.session.rollback()
         _log.warning("forum_topics: cleanup failed for %s: %s", key, exc)
     return []
+
+
+def clean_fake_topics(limit=50):
+    """Daily: remove fake topics from groups nobody opens in the dashboard. Returns groups cleaned.
+
+    The bot reads a group's whole settings on every message, and in three busy groups the fake
+    list had grown to 33-182 KB. Same rule as topics_for(): Telegram must say the chat is NOT a
+    forum; if it can't be asked, nothing is deleted. Only auto-named "Topic N" entries go.
+    Kill switch: FAKE_TOPIC_CLEANUP_ENABLED=0. Needs an app context.
+    """
+    if os.environ.get("FAKE_TOPIC_CLEANUP_ENABLED", "1").strip().lower() in ("0", "false", "off", "no"):
+        return 0
+    from .config import Config
+    from .models import db, GroupForumTopic, TelegramGroup
+    token = (Config.TELEGRAM_BOT_TOKEN or "").strip()
+    first = TelegramGroup.settings[("command_routing", "topics", 0, "thread_id")].as_string()
+    rows = (db.session.query(TelegramGroup.id, TelegramGroup.telegram_group_id)
+            .filter(first.isnot(None)).order_by(TelegramGroup.id).limit(limit).all())
+    db.session.commit()                      # hold no transaction open while asking Telegram
+    cleaned = 0
+    for gid, chat_id in rows:
+        if chat_is_forum(token, chat_id) is not False:
+            continue
+        try:
+            # Lock and re-read: a dashboard save made meanwhile must not be overwritten.
+            tg = (TelegramGroup.query.filter_by(id=gid).populate_existing().with_for_update().first())
+            routing = (tg.settings or {}).get("command_routing") if tg else None
+            saved = routing.get("topics") if isinstance(routing, dict) else None
+            keep = [t for t in saved if not _is_fake(t)] if isinstance(saved, list) else None
+            if keep is None or len(keep) == len(saved):
+                db.session.rollback()
+                continue
+            tg.settings = dict(tg.settings, command_routing=dict(routing, topics=keep))
+            GroupForumTopic.query.filter_by(telegram_group_id=str(chat_id)).delete()
+            db.session.commit()
+            cleaned += 1
+            _log.info("forum_topics: removed %d fake topics from non-forum chat %s", len(saved) - len(keep), chat_id)
+        except Exception as exc:
+            db.session.rollback()
+            _log.warning("forum_topics: cleanup failed for %s: %s", chat_id, exc)
+    return cleaned

@@ -33,6 +33,9 @@ def db_engine_options(db_url, environ=None):
         except (TypeError, ValueError):
             return default
 
+    from .db_ping import idle_seconds
+    if idle_seconds(env) > 0:      # db_ping.install() tests idle connections instead (see app.py)
+        opts.update(pool_pre_ping=False, pool_recycle=1800)
     opts.update(
         pool_size=max(1, _int("DB_POOL_SIZE", 4)),
         max_overflow=_int("DB_MAX_OVERFLOW", 3),

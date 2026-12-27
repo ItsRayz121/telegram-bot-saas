@@ -434,3 +434,57 @@ def test_roles_gate_end_to_end(monkeypatch):
     upd = _role_upd("/warn", 2, {1})
     upd.effective_message.get_bot = lambda: NS(token="1:x", get_chat_member=boom)
     assert run(upd) is False                             # cannot verify -> fail open
+
+
+# ── no polling: timers do the work, the sweep only recovers ─────────────────────
+
+def test_failed_delete_retries_by_its_own_timer(env, monkeypatch):
+    from telegram.error import TimedOut
+    env.settings["-100"] = table(xp=row())
+    bot = FakeBot(fail={11: TimedOut()})
+    asyncio.run(run_command(bot))
+    env.make_overdue()
+    planned = []
+
+    async def fake_run_at(_bot, job_id, at):
+        planned.append((job_id, at))
+    monkeypatch.setattr(cc, "_run_at", fake_run_at)
+
+    async def go():
+        await cc._execute(bot, 1)
+        await asyncio.sleep(0)
+    asyncio.run(go())
+    assert [p[0] for p in planned] == [1]
+    assert timedelta(seconds=25) < planned[0][1] - datetime.utcnow() < timedelta(seconds=35)
+
+
+def test_new_process_sets_timers_for_waiting_jobs(env, monkeypatch):
+    env.settings["-100"] = table(xp=row(seconds=600))
+    asyncio.run(run_command(FakeBot("111")))
+    planned = []
+
+    async def fake_run_at(_bot, job_id, at):
+        planned.append((job_id, at))
+    monkeypatch.setattr(cc, "_run_at", fake_run_at)
+
+    async def go():
+        assert await cc.adopt_waiting(FakeBot("222")) == 0        # another bot's job
+        assert await cc.adopt_waiting(FakeBot("111")) == 1
+        await asyncio.sleep(0)
+    asyncio.run(go())
+    assert timedelta(seconds=580) < planned[0][1] - datetime.utcnow() <= timedelta(seconds=600)
+
+
+def test_sweep_pace_and_its_switch(env, monkeypatch):
+    waits = []
+
+    async def fake_sleep(s):
+        waits.append(s)
+        if len(waits) == 4:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(cc.asyncio, "sleep", fake_sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(cc._sweep_loop(FakeBot()))
+    assert waits == [150, 300, 300, 300]
+    monkeypatch.setenv("COMMAND_CLEANUP_SWEEP_SECONDS", "15")
+    assert cc.sweep_interval() == 15

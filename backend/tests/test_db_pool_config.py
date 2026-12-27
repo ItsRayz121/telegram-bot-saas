@@ -17,7 +17,10 @@ def test_postgres_defaults_stay_under_session_pooler_cap():
     assert (opts["pool_size"], opts["max_overflow"], opts["pool_timeout"]) == (4, 3, 15)
     # Two overlapping instances at full use still fit in the 15-client pooler.
     assert 2 * (opts["pool_size"] + opts["max_overflow"]) <= 15
-    assert opts["pool_pre_ping"] is True and opts["pool_recycle"] == 300
+    # db_ping tests idle connections instead of pre-ping; its kill switch restores pre-ping.
+    assert opts["pool_pre_ping"] is False and opts["pool_recycle"] == 1800
+    old = db_engine_options(PG, {"DB_PING_IDLE_SECONDS": "0"})
+    assert old["pool_pre_ping"] is True and old["pool_recycle"] == 300
 
 
 def test_env_overrides_are_the_kill_switch():

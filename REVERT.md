@@ -24,6 +24,13 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 
 | Variable | Set to | Effect |
 |---|---|---|
+| `DB_PING_IDLE_SECONDS` | `0` | **Telegizer and both Discord services.** Tests the database connection before every use again (the old way). Try this first if "server closed the connection" errors appear. |
+| `COMMAND_CLEANUP_SWEEP_SECONDS` | `15` (Discord: `30`) | Looks for missed command clean-ups as often as before. |
+| `JOB_CLAIM_MEMORY_ENABLED` | `0` | **Telegizer.** Asks the database about every scheduled job each minute again. |
+| `WORK_PULSE_SECONDS` | `0` | **Discord Bot worker.** Reads every campaign, notice and backup queue on every pass again. |
+| `SETTINGS_SCAN_FINGERPRINT` | `0` | **Discord Bot worker.** Re-reads all server settings on every pass again. |
+| `NIGHT_MODE_SCAN_LIGHT` | `0` | **Telegizer.** Night mode loads whole group records again. |
+| `FAKE_TOPIC_CLEANUP_ENABLED` | `0` | **Telegizer.** Stops the daily removal of fake "Topic 12345" entries. |
 | `BLOG_AUTODRAFT_ENABLED` | `0` | **Telegizer.** Stops the weekly AI blog draft (Mondays, up to 3 tries). The "Write a draft now" button keeps working. Drafts already saved stay. |
 | `BLOG_INDEXNOW_ENABLED` | `0` | **Telegizer.** Stops telling Bing and other IndexNow search engines when an article is published or changed. |
 | `RETENTION_ENABLED` | `0` | **Stops all data deletion instantly.** Nothing is pruned or archived. |
@@ -6177,6 +6184,37 @@ git push origin main
 
 ### Safety properties (verified, not assumed)
 - `backend/tests/test_official_move.py`: a run seconds short of a day still reminds, and a late reminder names the right day.
+
+## Less database traffic, second round (find the sha with `git log --grep "database traffic"`)
+**Date:** 2026-12-27 · **Risk:** medium · **Touches:** bot hot path, data deletion (fake topics only)
+
+### What changed
+- Command clean-up runs from timers. The database is only searched for missed ones at start, 2.5 minutes later, then every 5 minutes (was 15 s on Telegram, 30 s on Discord, per bot).
+- A database connection is tested only after 30 s without use, not before every use.
+- The Telegram scheduler asks about a job only when it can be due.
+- The Discord 20 s loop asks one small "any work?" question, and re-reads server settings only when they changed.
+- Night mode and the official digest read only their own settings, not the whole group record.
+- Once a day, auto-named "Topic 12345" entries are deleted from groups that Telegram says have no Topics. The bot reads this list on every message, and in one group it had grown to 182 KB.
+
+### To revert
+```bash
+git log --oneline --grep "database traffic"
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ All the old reading patterns, and the higher Supabase traffic with them.
+- ⚠️ Deleted fake topic entries do not come back. They were reply threads, not real topics.
+
+### Kill switch
+- One per part, in the table at the top: `DB_PING_IDLE_SECONDS`, `COMMAND_CLEANUP_SWEEP_SECONDS`, `JOB_CLAIM_MEMORY_ENABLED`, `WORK_PULSE_SECONDS`, `SETTINGS_SCAN_FINGERPRINT`, `NIGHT_MODE_SCAN_LIGHT`, `DIGEST_SCAN_LIGHT`, `FAKE_TOPIC_CLEANUP_ENABLED`.
+
+### Safety properties (verified, not assumed)
+- A job still can't run twice: the atomic database claim is unchanged (`test_job_claim_memory.py`, `test_command_cleanup.py`).
+- A dead idle connection is replaced before the caller sees it (`test_db_ping.py`).
+- If the "any work?" question fails, every queue is read (`test_work_pulse.py`).
+- Topics are kept when the group is a forum or Telegram can't be asked; real names are always kept (`test_light_scans.py`).
 
 ## Template — copy this for the next change
 

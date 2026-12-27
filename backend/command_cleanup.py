@@ -38,7 +38,10 @@ MAX_SECONDS = 86400
 MIN_SECONDS = 1
 DEFAULT_SECONDS = 30
 MAX_ATTEMPTS = 5
-SWEEP_INTERVAL = 15
+# The timers below do the deleting; the sweep only recovers what a restart or crash left behind.
+# It used to ask the database every 15 s per bot, nearly always for nothing.
+SWEEP_INTERVAL = 300
+FIRST_SWEEPS = (0, 150)      # after a start: at once, and when a dead process's lease has run out
 LEASE_SECONDS = 120
 LEGACY_COMMAND_ONLY_DELAY = 10
 
@@ -249,6 +252,15 @@ class DbStore:
             ).order_by(CommandCleanupJob.deliver_at).limit(200).all()
             return [r.id for r in rows]
 
+    def upcoming(self, bot_ref):
+        """[(id, deliver_at)] of this bot's jobs that are waiting but not due yet."""
+        from .models import CommandCleanupJob
+        with self._ctx():
+            q = CommandCleanupJob.query.with_entities(CommandCleanupJob.id, CommandCleanupJob.deliver_at).filter(
+                CommandCleanupJob.bot_ref == str(bot_ref), CommandCleanupJob.status == "pending",
+                CommandCleanupJob.deliver_at > datetime.utcnow())
+            return [(i, at) for i, at in q.order_by(CommandCleanupJob.deliver_at).limit(200).all()]
+
 
 PERM_ERROR = "the bot is missing the 'Delete messages' admin right"
 
@@ -311,8 +323,22 @@ async def _execute(bot, job_id):
         if remaining and job["attempts"] < MAX_ATTEMPTS:
             retry = min(30 * (2 ** (job["attempts"] - 1)), 900)
         await asyncio.to_thread(store.settle, job_id, remaining if retry is not None else [], error, retry)
+        if retry is not None:       # try again when it is due, without waiting for a sweep
+            _keep(asyncio.ensure_future(
+                _run_at(bot, job_id, datetime.utcnow() + timedelta(seconds=retry + 0.5))))
     except Exception:
         logger.debug("command cleanup job %s failed", job_id, exc_info=True)
+
+
+_timers = set()
+
+
+def _keep(task):
+    """Hold a reference until the task ends: asyncio only keeps weak ones, and a collected timer
+    would leave its job to the next sweep."""
+    _timers.add(task)
+    task.add_done_callback(_timers.discard)
+    return task
 
 
 async def _run_at(bot, job_id, deliver_at):
@@ -330,13 +356,39 @@ async def sweep_once(bot):
     return len(ids)
 
 
+def sweep_interval():
+    """Seconds between recovery sweeps. COMMAND_CLEANUP_SWEEP_SECONDS=15 restores the old pace."""
+    try:
+        return max(5.0, float(os.environ.get("COMMAND_CLEANUP_SWEEP_SECONDS", "") or SWEEP_INTERVAL))
+    except ValueError:
+        return float(SWEEP_INTERVAL)
+
+
+async def adopt_waiting(bot):
+    """After a start: set timers for jobs a previous process left waiting, so they run on time.
+    If that process is still alive (deploy overlap) both fire and the atomic claim picks one."""
+    jobs = await asyncio.to_thread(_store().upcoming, _bot_ref(bot))
+    for job_id, deliver_at in jobs:
+        _keep(asyncio.ensure_future(_run_at(bot, job_id, deliver_at)))
+    return len(jobs)
+
+
 async def _sweep_loop(bot):
+    started = 0
+    try:
+        await adopt_waiting(bot)
+    except Exception:
+        logger.debug("command cleanup: waiting jobs not adopted", exc_info=True)
     while True:
         try:
             await sweep_once(bot)
         except Exception:
             logger.debug("command cleanup sweep failed", exc_info=True)
-        await asyncio.sleep(SWEEP_INTERVAL)
+        started += 1
+        wait = sweep_interval()
+        if started < len(FIRST_SWEEPS):
+            wait = min(wait, FIRST_SWEEPS[started] - FIRST_SWEEPS[started - 1])
+        await asyncio.sleep(wait)
 
 
 def start_sweeper(bot, flask_app=None, custom_bot_id=None):
@@ -395,7 +447,7 @@ async def _register(state, reply_ids):
         job_id = await asyncio.to_thread(store.create, _bot_ref(bot), state["chat_id"],
                                          state["command"], ids, state["deadline"])
         state["job_id"] = job_id
-        asyncio.ensure_future(_run_at(bot, job_id, state["deadline"]))
+        _keep(asyncio.ensure_future(_run_at(bot, job_id, state["deadline"])))
 
 
 async def after_reply(command_message, sent):

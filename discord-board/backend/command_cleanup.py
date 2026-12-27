@@ -38,6 +38,7 @@ MAX_SECONDS = 890
 DEFAULT_SECONDS = 30
 MAX_ATTEMPTS = 5
 LEASE_SECONDS = 120
+SWEEP_INTERVAL = 300         # recovery only: timers do the deleting (was 30 s, nearly always for nothing)
 API = "https://discord.com/api/v10"
 
 # (command, module). Replies to moderation commands are ephemeral / evidence and are not offered.
@@ -338,6 +339,24 @@ async def _delete_original(app_id: str, token: str, session=None) -> str:
             await session.close()
 
 
+_timers: set = set()
+
+
+def _keep(task):
+    """Hold a reference until the task ends: asyncio only keeps weak ones."""
+    _timers.add(task)
+    task.add_done_callback(_timers.discard)
+    return task
+
+
+def sweep_interval() -> float:
+    """Seconds between recovery sweeps. COMMAND_CLEANUP_SWEEP_SECONDS=30 restores the old pace."""
+    try:
+        return max(5.0, float(os.getenv("COMMAND_CLEANUP_SWEEP_SECONDS", "") or SWEEP_INTERVAL))
+    except ValueError:
+        return float(SWEEP_INTERVAL)
+
+
 async def execute(job_id, deleter=None) -> None:
     """Run one due job. Never raises."""
     try:
@@ -349,7 +368,10 @@ async def execute(job_id, deleter=None) -> None:
         deleter = deleter or _delete_original
         outcome = await deleter(job["application_id"], job["token"])
         if outcome == "retry" and job["attempts"] < MAX_ATTEMPTS:
-            await asyncio.to_thread(settle, job_id, None, "retrying", min(30 * 2 ** (job["attempts"] - 1), 300))
+            retry = min(30 * 2 ** (job["attempts"] - 1), 300)
+            await asyncio.to_thread(settle, job_id, None, "retrying", retry)
+            # try again when it is due, without waiting for a sweep
+            _keep(asyncio.ensure_future(run_at(job_id, datetime.utcnow() + timedelta(seconds=retry + 0.5))))
         elif outcome == "retry":
             await asyncio.to_thread(settle, job_id, "failed", "Discord kept refusing the delete")
         elif outcome == "expired":
@@ -365,6 +387,29 @@ async def run_at(job_id, deliver_at) -> None:
     if wait > 0:
         await asyncio.sleep(wait)
     await execute(job_id)
+
+
+def upcoming(bot_ref) -> list:
+    """[(id, deliver_at)] of this identity's jobs that are waiting but not due yet."""
+    db = SessionLocal()
+    try:
+        rows = db.query(CommandCleanupJob.id, CommandCleanupJob.deliver_at).filter(
+            CommandCleanupJob.bot_ref == str(bot_ref), CommandCleanupJob.status == "pending",
+            CommandCleanupJob.deliver_at > datetime.utcnow(),
+        ).order_by(CommandCleanupJob.deliver_at).limit(200).all()
+        return [(i, at) for i, at in rows]
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
+async def adopt_waiting(bot_ref) -> int:
+    """After a start: set timers for jobs a previous process left waiting, so they run on time.
+    If that process is still alive (deploy overlap) both fire and the atomic claim picks one."""
+    jobs = await asyncio.to_thread(upcoming, bot_ref)
+    for job_id, deliver_at in jobs:
+        _keep(asyncio.ensure_future(run_at(job_id, deliver_at)))
+    return len(jobs)
 
 
 async def sweep_once(bot_ref) -> int:
@@ -388,7 +433,7 @@ async def schedule_for_interaction(interaction, command: str) -> int | None:
         job_id = await asyncio.to_thread(
             create_job, interaction.application_id, interaction.guild_id, command,
             interaction.application_id, interaction.token, deliver_at)
-        asyncio.ensure_future(run_at(job_id, deliver_at))
+        _keep(asyncio.ensure_future(run_at(job_id, deliver_at)))
         return job_id
     except Exception:  # noqa: BLE001
         log.debug("command cleanup skipped", exc_info=True)

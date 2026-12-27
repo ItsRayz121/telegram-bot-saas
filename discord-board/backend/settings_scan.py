@@ -22,7 +22,7 @@ import os
 import threading
 import time
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.orm import Session, object_session
 
 from database import SessionLocal
@@ -38,6 +38,27 @@ def _ttl() -> float:
 
 _lock = threading.Lock()
 _cache: dict[str, tuple[float, list[tuple[int, dict]]]] = {}
+_prints: dict[str, str] = {}        # fingerprint of the rows in _cache
+
+
+def _fingerprint(model) -> str | None:
+    """A short hash of every server's `extra`, worked out inside Postgres, so an unchanged table
+    costs a few bytes instead of all its rows. None = unknown, read the rows.
+    Kill switch: SETTINGS_SCAN_FINGERPRINT=0."""
+    if os.getenv("SETTINGS_SCAN_FINGERPRINT", "1").strip().lower() in ("0", "false", "off", "no"):
+        return None
+    db = SessionLocal()
+    try:
+        if db.get_bind().dialect.name != "postgresql":
+            return None
+        return db.execute(text(
+            f"SELECT md5(string_agg(guild_id::text || md5(extra::text), ',' ORDER BY guild_id)) "
+            f"FROM {model.__tablename__} WHERE extra IS NOT NULL")).scalar()
+    except Exception:  # noqa: BLE001 - the full read below still works
+        return None
+    finally:
+        db.close()
+        SessionLocal.remove()
 
 
 def _scan(model) -> list[tuple[int, dict]]:
@@ -57,8 +78,12 @@ def _cached(key: str, model) -> list[tuple[int, dict]]:
     with _lock:   # one caller reads the DB; the others wait and reuse its result
         hit = _cache.get(key)
         if hit is None or time.monotonic() - hit[0] >= ttl:
-            hit = (time.monotonic(), _scan(model))
+            # Fingerprint first: a write between the two reads then shows up as a change next time.
+            fp, now = _fingerprint(model), time.monotonic()
+            same = hit is not None and fp is not None and fp == _prints.get(key)
+            hit = (now, hit[1] if same else _scan(model))
             _cache[key] = hit
+            _prints[key] = fp
         return copy.deepcopy(hit[1])
 
 
@@ -75,6 +100,7 @@ def moderation_extras() -> list[tuple[int, dict]]:
 def invalidate() -> None:
     with _lock:
         _cache.clear()
+        _prints.clear()
 
 
 def _on_write(_mapper, _connection, target) -> None:

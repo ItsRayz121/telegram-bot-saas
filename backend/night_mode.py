@@ -18,6 +18,7 @@ import logging
 import os
 import threading
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 log = logging.getLogger(__name__)
 
@@ -175,12 +176,24 @@ async def _safe_delete(bot, chat_id, message_id):
 
 # ── Scheduler tick ────────────────────────────────────────────────────────────
 
+_ROW_FIELDS = ("telegram_group_id", "bot_id", "timezone", "title", "group_name", "is_disabled",
+               "bot_status", "linked_via_bot_type", "moved_to_official_at")
+
+
 def _enabled_rows(Model):
     """Rows whose settings have night_mode.enabled = true. SQL JSON filter, with a
     Python fallback if the database can't evaluate it."""
     from .models import db
+    on = Model.settings[("night_mode", "enabled")].as_boolean().is_(True)
     try:
-        return Model.query.filter(Model.settings[("night_mode", "enabled")].as_boolean().is_(True)).all()
+        if os.environ.get("NIGHT_MODE_SCAN_LIGHT", "1").strip() == "0":     # kill switch: whole rows
+            return Model.query.filter(on).all()
+        # Every minute: read only what the tick uses, not the group's whole settings.
+        names = [n for n in _ROW_FIELDS if n in Model.__table__.columns]
+        rows = db.session.query(*[getattr(Model, n) for n in names],
+                                Model.settings["night_mode"], Model.settings["timezone"]).filter(on).all()
+        return [SimpleNamespace(**{**dict.fromkeys(_ROW_FIELDS), **dict(zip(names, r))},
+                                settings={"night_mode": r[-2], "timezone": r[-1]}) for r in rows]
     except Exception as exc:
         log.debug("[night_mode] JSON filter unavailable (%s); scanning", exc)
         db.session.rollback()

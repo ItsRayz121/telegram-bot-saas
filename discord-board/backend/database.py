@@ -3,6 +3,7 @@ import os
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker, scoped_session
 
+import db_ping
 from config import Config
 
 # Normalize Railway's "postgres://" to the SQLAlchemy-friendly "postgresql://".
@@ -14,7 +15,10 @@ if _url.startswith("postgres://"):
 if _url.startswith("sqlite:///"):
     os.makedirs("instance", exist_ok=True)
 
-engine = create_engine(_url, pool_pre_ping=True, future=True)
+# Postgres: db_ping tests only connections that sat idle, not every use (Supabase bills each reply).
+_idle_ping = _url.startswith("postgresql") and db_ping.idle_seconds() > 0
+engine = create_engine(_url, pool_pre_ping=not _idle_ping, future=True)
+db_ping.install(engine)
 SessionLocal = scoped_session(sessionmaker(bind=engine, autoflush=False, future=True))
 Base = declarative_base()
 

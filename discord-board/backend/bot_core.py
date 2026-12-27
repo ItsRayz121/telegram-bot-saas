@@ -93,6 +93,7 @@ import stats_runtime
 import tickets
 import verification
 import voice_features
+import work_pulse
 from database import SessionLocal
 from models import BotHealthEvent, CustomBot, Guild, GuildSettings, Member
 
@@ -2408,7 +2409,7 @@ class CoreMixin:
         await voice_features.handle_voice_state(self, member, before, after,
                                                 cfg.get("voice") or {})
 
-    @tasks.loop(seconds=30)         # crash recovery only; live clean-ups are scheduled in-process
+    @tasks.loop(seconds=command_cleanup.sweep_interval())   # recovery only; timers do the clean-ups
     async def command_cleanup_loop(self) -> None:
         """Recover and run this bot's overdue command-cleanup jobs (restart / crash safety)."""
         try:
@@ -2419,6 +2420,10 @@ class CoreMixin:
     @command_cleanup_loop.before_loop
     async def _before_command_cleanup_loop(self) -> None:
         await self.wait_until_ready()
+        try:
+            await command_cleanup.adopt_waiting(self.application_id)
+        except Exception:  # noqa: BLE001
+            log.debug("command cleanup: waiting jobs not adopted", exc_info=True)
 
     @tasks.loop(seconds=300)
     async def voice_loop(self) -> None:
@@ -2469,7 +2474,8 @@ class CoreMixin:
     # --- post campaigns + self-role menus the dashboard flagged -----------------
     @tasks.loop(seconds=20)
     async def post_campaigns(self) -> None:
-        pairs = await asyncio.to_thread(campaign_runtime.campaigns_to_post)
+        work = await asyncio.to_thread(work_pulse.pending)     # one small query instead of five reads
+        pairs = await asyncio.to_thread(campaign_runtime.campaigns_to_post) if work["post"] else []
         for cid, gid in pairs:
             if not serves(self, gid):
                 continue
@@ -2477,7 +2483,7 @@ class CoreMixin:
                 await campaign_views.post_campaign(self, cid)
             except Exception:  # noqa: BLE001
                 log.exception("post_campaign failed for %s", cid)
-        for cid, gid in await asyncio.to_thread(campaign_runtime.campaigns_to_close):
+        for cid, gid in (await asyncio.to_thread(campaign_runtime.campaigns_to_close) if work["close"] else []):
             if not serves(self, gid):
                 continue
             try:
@@ -2493,7 +2499,7 @@ class CoreMixin:
                         "A campaign post couldn't be updated to show it has ended. "
                         "Submissions are already closed; edit or delete the post by hand.",
                     )
-        for cid, gid in await asyncio.to_thread(campaign_runtime.campaigns_to_unpost):
+        for cid, gid in (await asyncio.to_thread(campaign_runtime.campaigns_to_unpost) if work["unpost"] else []):
             if not serves(self, gid):
                 continue
             try:
@@ -2504,7 +2510,8 @@ class CoreMixin:
             # The web process has no gateway, so review outcomes are queued for us.
             # Scope delivery to the guilds this identity serves so a custom bot
             # never consumes the official bot's notices (or vice versa).
-            await campaign_views.deliver_review_notices(self, lambda gid: serves(self, gid))
+            if work["notices"]:
+                await campaign_views.deliver_review_notices(self, lambda gid: serves(self, gid))
         except Exception:  # noqa: BLE001
             log.exception("campaign review notices failed")
         try:
@@ -2524,7 +2531,8 @@ class CoreMixin:
         except Exception:  # noqa: BLE001
             log.exception("native automod sync failed")
         try:
-            await backups.process_pending(self)
+            if work["backups"]:
+                await backups.process_pending(self)
         except Exception:  # noqa: BLE001
             log.exception("backup processing failed")
 

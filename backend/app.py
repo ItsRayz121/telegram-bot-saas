@@ -294,6 +294,9 @@ def create_app():
          methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
          supports_credentials=True)
     db.init_app(app)
+    from .db_ping import install as _install_db_ping
+    with app.app_context():
+        _install_db_ping(db.engine)
     jwt = JWTManager(app)
 
     @jwt.token_in_blocklist_loader
@@ -1596,10 +1599,33 @@ def _claim_job(app, job_name, cutoff, now):
         return False
 
 
+# job name -> when this process should next ask the database. The scheduler asks about ~27 jobs
+# every minute and the answer is nearly always "not yet", so remember it. Only a hint: the atomic
+# claim above still decides, so a job can never run twice because of this.
+# Kill switch: JOB_CLAIM_MEMORY_ENABLED=0 asks the database every minute again.
+_job_next_ask = {}
+_JOB_RECHECK = timedelta(minutes=10)     # ask again at least this often while a job is not due
+
+
+def _claim_when_worth_asking(app, job_name, cutoff, now, next_due):
+    remember = os.environ.get("JOB_CLAIM_MEMORY_ENABLED", "1").strip().lower() not in ("0", "false", "off", "no")
+    if remember and now < _job_next_ask.get(job_name, now):
+        return False
+    won = _claim_job(app, job_name, cutoff, now)
+    if won:
+        _job_next_ask[job_name] = next_due
+    else:
+        # Someone else ran it (or this process just started), or the database had an error.
+        # We don't know when it is due, so look again soon, never later than _JOB_RECHECK.
+        _job_next_ask[job_name] = min(next_due, now + min(_JOB_RECHECK, max((next_due - now) / 10, timedelta(0))))
+    return won
+
+
 def _job_due(app, job_name, interval_seconds):
     """True if *job_name* has not run in the last *interval_seconds*."""
     now = datetime.utcnow()
-    return _claim_job(app, job_name, now - timedelta(seconds=interval_seconds), now)
+    every = timedelta(seconds=interval_seconds)
+    return _claim_when_worth_asking(app, job_name, now - every, now, now + every)
 
 
 def _job_due_daily(app, job_name, hour, minute=0):
@@ -1612,7 +1638,7 @@ def _job_due_daily(app, job_name, hour, minute=0):
     if (now.hour, now.minute) < (hour, minute):
         return False
     today_at_target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    return _claim_job(app, job_name, today_at_target, now)
+    return _claim_when_worth_asking(app, job_name, today_at_target, now, today_at_target + timedelta(days=1))
 
 
 def _run_blog_migration():
@@ -2435,13 +2461,19 @@ def _run_official_group_digests(app):
 
     now = datetime.utcnow()
     with app.app_context():
-        groups = TelegramGroup.query.filter(
+        active = (
             TelegramGroup.owner_user_id.isnot(None),
             TelegramGroup.is_disabled == False,
             TelegramGroup.bot_status == "active",
-        ).all()
+        )
+        if os.environ.get("DIGEST_SCAN_LIGHT", "1") != "0":
+            # Read only the digest part, then load full rows just for groups with a digest on.
+            ids = [i for i, d in db.session.query(TelegramGroup.id, TelegramGroup.settings["digest"]).filter(*active)
+                   if isinstance(d, dict) and any(d.get(k) for k in ("daily", "weekly", "monthly"))]
+            groups = TelegramGroup.query.filter(TelegramGroup.id.in_(ids)).all() if ids else []
+        else:
+            groups = TelegramGroup.query.filter(*active).all()
         from . import retry_policy as rp
-        from .models import db
         periods = (("daily", 1, 86400), ("weekly", 7, 604800), ("monthly", 30, 2_592_000))
         for tg in groups:
             digest_cfg = (tg.settings or {}).get("digest", {})
@@ -3326,6 +3358,11 @@ def _run_celery_jobs(app):
     # could land up to 24h late and overshoot that; hourly keeps it tight.
     if _job_due(app, "hard_delete_sweep", 3600):
         _run_task_with_timeout(_run_hard_delete_sweep, app, timeout=300, label="hard_delete_sweep")
+
+    # Reply threads once saved as "topics" in normal groups (up to 190 KB, read on every message).
+    if _job_due(app, "fake_topic_cleanup", 86400):
+        from .forum_topics import clean_fake_topics
+        _run_task_with_timeout(clean_fake_topics, timeout=120, label="fake_topic_cleanup", flask_app=app)
 
     # Opt-in knowledge-source schedules (Manual sources are never selected).
     if _job_due(app, "knowledge_source_sync", 600):

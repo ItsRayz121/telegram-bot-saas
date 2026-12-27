@@ -19,3 +19,12 @@ def _fresh_settings_scan_cache():
     settings_scan.invalidate()
     yield
     settings_scan.invalidate()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_work_pulse():
+    """work_pulse keeps a process-wide answer for a few seconds; start every test without it."""
+    import work_pulse
+    work_pulse.reset()
+    yield
+    work_pulse.reset()
