@@ -234,6 +234,12 @@ def _run_pre_expiry_warnings(now: datetime) -> None:
                     _safe_fire_stage(bot, user, "trial_expired", stage, "remind")
 
 
+def _days_since(start: datetime, now: datetime) -> int:
+    """Whole days, give or take an hour: the nightly job does not start at the same second every
+    night, and a run 17 seconds "early" once pushed every reminder to the next day."""
+    return (now - start + timedelta(hours=1)).days
+
+
 def _run_grace_and_retention(now: datetime) -> None:
     bots = CustomBot.query.filter(
         CustomBot.pause_reason.isnot(None),
@@ -262,16 +268,16 @@ def _run_grace_and_retention(now: datetime) -> None:
             if phase == "grace":
                 if bot.status != "active" or not bot.grace_started_at:
                     continue
-                if now - bot.grace_started_at < timedelta(days=days):
+                if _days_since(bot.grace_started_at, now) < days:
                     continue
             else:
                 if bot.status != "paused" or not bot.paused_at:
                     continue
-                if now - bot.paused_at < timedelta(days=days):
+                if _days_since(bot.paused_at, now) < days:
                     continue
             if not claim_stage(bot.id, stage):
                 continue
-            _safe_fire_stage(bot, user, reason, stage, action)
+            _safe_fire_stage(bot, user, reason, stage, action, now)
             break                 # one step a day, so a reminder is never followed by the pause at once
         db.session.commit()
 
@@ -399,14 +405,14 @@ def _frontend_url() -> str:
         return "https://telegizer.com"
 
 
-def _safe_fire_stage(bot: CustomBot, user: User, reason: str, stage: str, action: str) -> None:
+def _safe_fire_stage(bot: CustomBot, user: User, reason: str, stage: str, action: str, now=None) -> None:
     """A stage's claim is already committed by the time this runs — if anything
     below throws, the stage stays marked as fired and will never retry. Isolating
     the failure here (instead of letting it propagate) at least keeps ONE bot's
     problem from aborting the whole tick and blocking every other bot still due
     that day. See REVERT.md for the residual risk this doesn't fully close."""
     try:
-        _fire_stage(bot, user, reason, stage, action)
+        _fire_stage(bot, user, reason, stage, action, now)
     except Exception:
         logger.error(
             "[custom_bot_lifecycle] stage processing failed bot=%s stage=%s action=%s "
@@ -415,9 +421,9 @@ def _safe_fire_stage(bot: CustomBot, user: User, reason: str, stage: str, action
         )
 
 
-def _fire_stage(bot: CustomBot, user: User, reason: str, stage: str, action: str) -> None:
+def _fire_stage(bot: CustomBot, user: User, reason: str, stage: str, action: str, now=None) -> None:
     group_count, member_count = _bot_stats(bot)
-    copy = _copy_for(reason, stage, bot, group_count, member_count)
+    copy = _copy_for(reason, stage, bot, group_count, member_count, now)
 
     if DRY_RUN:
         logger.info(
@@ -517,7 +523,7 @@ def _send_inapp(user: User, copy: dict, stage: str) -> None:
         logger.info("[custom_bot_lifecycle] in-app notification failed user=%s: %s", user.id, exc)
 
 
-def _copy_for(reason: str, stage: str, bot: CustomBot, group_count: int, member_count: int) -> dict:
+def _copy_for(reason: str, stage: str, bot: CustomBot, group_count: int, member_count: int, now=None) -> dict:
     """Texts for one stage. Only promise what happens: nothing is deleted, plans do not renew by
     themselves, and XP and settings stay whether or not the owner comes back."""
     fe = _frontend_url()
@@ -563,9 +569,12 @@ def _copy_for(reason: str, stage: str, bot: CustomBot, group_count: int, member_
             f"@{username} pauses in {grace} days. Move its groups for free or renew Pro.",
         )
 
-    left = {("trial_expired", "day_1"): 2, ("subscription_expired", "day_3"): 4,
-            ("subscription_expired", "day_6"): 1}.get((reason, stage))
-    if left:
+    if (reason, stage) in (("trial_expired", "day_1"), ("subscription_expired", "day_3"),
+                           ("subscription_expired", "day_6")):
+        # Counted from today, so a reminder that goes out late still names the right day.
+        started = getattr(bot, "grace_started_at", None)
+        passed = _days_since(started, now or datetime.utcnow()) if started else int(stage[4:])
+        left = max(1, grace - passed)
         when = "tomorrow" if left == 1 else f"in {left} days"
         return pkg(
             f"@{username} pauses {when}. After that it stops moderating {groups} until you "

@@ -206,10 +206,30 @@ def test_a_lapse_seen_only_by_the_dry_run_starts_over_with_a_message(env):
     assert len(env["sent"]) == 3 and db.session.get(CustomBot, env["bot"].id)
 
 
+def test_a_run_seconds_short_of_a_day_still_reminds_and_a_late_reminder_names_the_right_day(env):
+    bot, sent = env["bot"], env["sent"]
+    lc.claim_stage(bot.id, lc.LIVE_MARK)
+    lc.claim_stage(bot.id, "day_0")
+
+    def night(passed):
+        bot.grace_started_at = datetime.utcnow() - passed
+        db.session.commit()
+        sent.clear()
+        lc._run_grace_and_retention(datetime.utcnow())
+        return list(sent), bot.status
+
+    assert night(timedelta(hours=20)) == ([], "active")
+    assert night(timedelta(days=1) - timedelta(seconds=17)) == (["@acme_bot pauses in 2 days"], "active")
+    assert night(timedelta(days=2)) == ([], "active")
+    CustomBotLifecycleStage.query.filter_by(bot_id=bot.id, stage="day_1").delete()
+    assert night(timedelta(days=2) - timedelta(seconds=17)) == (["@acme_bot pauses tomorrow"], "active")
+    assert night(timedelta(days=3) - timedelta(seconds=17)) == (["@acme_bot is paused"], "paused")
+
+
 def test_a_missed_reminder_is_not_followed_by_the_pause_on_the_same_day(env):
     tick()
     tick(10)
-    assert env["bot"].status == "active" and env["sent"][-1] == "@acme_bot pauses in 2 days"
+    assert env["bot"].status == "active" and env["sent"][-1] == "@acme_bot pauses tomorrow"
 
 
 def test_an_owner_who_renewed_is_never_paused(env):

@@ -6130,6 +6130,28 @@ git push origin main
 - `discord-board/backend/tests/test_bot_sharing.py`: a removed seat never turns into a higher role, a failed Discord check does not make an old list look fresh, disconnecting pauses shares and account deletion ends them.
 - `backend/tests/test_group_features_batch.py`: leaving one official-bot share keeps the other owner's.
 
+## `<sha: see git log "fix(bots): reminders">` — Custom-bot reminders go out on the promised day
+**Date:** 2026-12-27 · **Risk:** low · **Touches:** live plan limits (when lapsed bots pause)
+
+### What changed
+- The nightly job counted exact 24-hour days. The run on 27 December was 17 seconds short, so the second reminder was skipped. Up to an hour short now counts as a full day.
+- Reminders state the days really left, so the pause falls on the date the owner was first told.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ⚠️ Messages already sent stay sent, and paused bots stay paused.
+
+### Kill switch
+- `CUSTOM_BOT_LIFECYCLE_DRY_RUN=1`: no messages, no pauses.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_official_move.py`: a run seconds short of a day still reminds, and a late reminder names the right day.
+
 ## Template — copy this for the next change
 
 ```markdown
