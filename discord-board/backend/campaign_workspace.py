@@ -31,7 +31,7 @@ from sqlalchemy import String, case, cast, func
 import access
 import campaign_rewards
 from auth import login_required
-from models import Campaign, CampaignSubmission as S, CampaignTask, CampaignCustomField, Guild
+from models import Campaign, CampaignSubmission as S, CampaignTask, CampaignCustomField, Guild, with_avatars
 
 workspace_bp = Blueprint("campaign_workspace", __name__)
 
@@ -303,6 +303,7 @@ def queue(guild_id, status="pending", campaign_id=None, q="", flagged=False, sor
             "verification_source": verification_source(c, r) if c else None,
         })
         out.append(d)
+    with_avatars(g.db, guild_id, out)
     return {"submissions": out, "items": out, "page": page, "per_page": per_page, "total": total,
             "pages": max(1, -(-total // per_page)), "stale_review_hours": STALE_REVIEW_HOURS,
             "pending_total": _submissions(guild_id).filter(S.status == "pending").count(),

@@ -6,7 +6,7 @@ import { BotIdentityContext } from './botIdentity';
  * Real Telegram pictures (backend/photos.py). Components ask for one key each; keys asked for
  * in the same moment travel in one request, and a picture is asked for once per visit.
  *
- * Keys: u:<user id> (member of the open group) · bot (the open group's bot) · g:<chat id> ·
+ * Keys: u:<user id> (member of the open group, or on the board of the open /task page) · bot (the open group's bot) · g:<chat id> ·
  *       lg:<bot id>:<group id> · b:<bot id> · cb:<custom bot id> · hb:<Echo bot id> · hg:<Echo group id>
  */
 const BATCH = 40;
@@ -59,6 +59,12 @@ export function scopeFromPath(path = window.location.pathname) {
   return ours ? `official:${ours[1]}` : '';
 }
 
+/** Whose people a u: key means: the open group's, or on a participant's page (/task/<id>) that campaign's. */
+function peopleScope() {
+  const task = /^\/task\/(\d+)/.exec(window.location.pathname);
+  return task ? `campaign:${task[1]}` : scopeFromPath();
+}
+
 /** Picture key of a group from the address of its page. */
 export function groupPhotoKey(path) {
   const scope = scopeFromPath(path);
@@ -66,7 +72,7 @@ export function groupPhotoKey(path) {
 }
 
 function useEntry(key) {
-  const scope = key && (key === 'bot' || key.startsWith('u:')) ? scopeFromPath() : '';
+  const scope = key === 'bot' ? scopeFromPath() : key?.startsWith('u:') ? peopleScope() : '';
   const usable = key && (scope || !(key === 'bot' || key.startsWith('u:')));
   const id = usable ? `${scope}|${key}` : null;
   useEffect(() => {
@@ -86,11 +92,14 @@ export function TgAvatar({ photo, children, ...props }) {
   return <Avatar src={src} alt="" {...props}>{children}</Avatar>;
 }
 
-/** The small round picture next to a person's name in any Telegram list; their first letter until it loads. */
-export function PersonPic({ id, name, size = 24, inline = false }) {
+/**
+ * The small round picture next to a person's name in any list; their first letter until it loads.
+ * Telegram: found by `id`. Discord: the API sends the address, pass it as `src`.
+ */
+export function PersonPic({ id, name, src, size = 24, inline = false }) {
   const letter = (String(name || id || '?').replace(/^@/, '')[0] || '?').toUpperCase();
   return (
-    <TgAvatar photo={/^\d+$/.test(String(id ?? '')) ? `u:${id}` : null} sx={{
+    <TgAvatar photo={!src && /^\d+$/.test(String(id ?? '')) ? `u:${id}` : null} {...(src ? { src } : null)} sx={{
       width: size, height: size, fontSize: size * 0.45, flexShrink: 0, bgcolor: 'primary.dark', color: 'primary.contrastText',
       ...(inline ? { display: 'inline-flex', verticalAlign: 'middle', mr: 0.75 } : null),
     }}>

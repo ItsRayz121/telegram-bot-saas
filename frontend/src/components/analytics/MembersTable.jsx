@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import {
   Box, Chip, Collapse, IconButton, Paper, Stack, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Tooltip, Typography,
@@ -65,9 +65,31 @@ function Detail({ label, children }) {
   );
 }
 
-function ExtraDetails({ m, fmt }) {
+// Below this width the full table would scroll sideways (tablets, or a small window next to the sidebar).
+const FULL_WIDTH = 960;
+
+/** [ref, whether the element is narrower than the full table]. Measured, so the sidebar counts too. */
+function useNarrow() {
+  const [box, setBox] = useState(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    if (!box) return undefined;
+    const measure = () => setNarrow(box.clientWidth > 0 && box.clientWidth < FULL_WIDTH);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [box]);
+  return [setBox, narrow];
+}
+
+/** `narrow`: also the columns the narrow table leaves out (the wallet is always here). */
+function ExtraDetails({ m, fmt, narrow = false }) {
   return (
     <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, py: 1 }}>
+      {narrow && <Detail label="Level">{m.level}</Detail>}
+      {narrow && <Detail label="Role">{m.role || '—'}</Detail>}
       <Detail label="Telegram ID"><code>{m.telegram_user_id}</code></Detail>
       <Detail label="Joined">{fmt(m.joined_at)}</Detail>
       <Detail label="Last message">{m.last_message_at ? fmt(m.last_message_at) : 'No message recorded'}</Detail>
@@ -82,6 +104,7 @@ function ExtraDetails({ m, fmt }) {
 
 export default function MembersTable({ members, loading, period, isOfficial, botId, groupId, isMobile, fmt, emptyText }) {
   const [open, setOpen] = useState(null);
+  const [boxRef, narrow] = useNarrow();
   const xpField = XP_FIELD[period] || 'xp';
   const profile = (m) => memberProfilePath({ isOfficial, botId, groupId, userId: m.telegram_user_id });
 
@@ -126,18 +149,18 @@ export default function MembersTable({ members, loading, period, isOfficial, bot
   }
 
   return (
-    <TableContainer component={Paper} variant="outlined" aria-busy={loading}>
-      <Table size="medium" sx={{ ...fixedTableSx, minWidth: 960 }}>
-        <TableCols widths={['21%', '8%', '7%', '9%', '10%', '14%', '15%', '16%']} />
+    <TableContainer ref={boxRef} component={Paper} variant="outlined" aria-busy={loading}>
+      <Table size="medium" sx={{ ...fixedTableSx, minWidth: narrow ? 0 : FULL_WIDTH }}>
+        <TableCols widths={narrow ? ['auto', '14%', '14%', '20%', '164px'] : ['21%', '8%', '7%', '9%', '10%', '14%', '15%', '16%']} />
         <TableHead>
           <TableRow>
             <TableCell>Member</TableCell>
             <TableCell align="right">{XP_LABEL[period] || 'XP'}</TableCell>
-            <TableCell align="right">Level</TableCell>
+            {!narrow && <TableCell align="right">Level</TableCell>}
             <TableCell align="right">Warnings</TableCell>
-            <TableCell>Role</TableCell>
+            {!narrow && <TableCell>Role</TableCell>}
             <TableCell>Status</TableCell>
-            <TableCell>Wallet</TableCell>
+            {!narrow && <TableCell>Wallet</TableCell>}
             <TableCell align="right">Actions</TableCell>
           </TableRow>
         </TableHead>
@@ -149,11 +172,11 @@ export default function MembersTable({ members, loading, period, isOfficial, bot
                   <MemberLink member={{ ...m, name: m.first_name }} profile={profile(m)} secondary={m.username ? `@${m.username}` : `ID ${m.telegram_user_id}`} />
                 </TableCell>
                 <TableCell align="right">{(m[xpField] ?? 0).toLocaleString()}</TableCell>
-                <TableCell align="right">{m.level}</TableCell>
+                {!narrow && <TableCell align="right">{m.level}</TableCell>}
                 <TableCell align="right"><WarningsCell m={m} /></TableCell>
-                <TableCell><Chip size="small" variant="outlined" label={m.role} /></TableCell>
+                {!narrow && <TableCell><Chip size="small" variant="outlined" label={m.role} /></TableCell>}
                 <TableCell><StatusChips m={m} /></TableCell>
-                <TableCell><WalletLine m={m} /></TableCell>
+                {!narrow && <TableCell><WalletLine m={m} /></TableCell>}
                 <TableCell align="right">
                   <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
                     <ProfileButton to={profile(m)} />
@@ -169,7 +192,7 @@ export default function MembersTable({ members, loading, period, isOfficial, bot
               </TableRow>
               {open === m.id && (
                 <TableRow>
-                  <TableCell colSpan={8} sx={{ bgcolor: 'action.hover' }}><ExtraDetails m={m} fmt={fmt} /></TableCell>
+                  <TableCell colSpan={narrow ? 5 : 8} sx={{ bgcolor: 'action.hover' }}><ExtraDetails m={m} fmt={fmt} narrow={narrow} /></TableCell>
                 </TableRow>
               )}
             </React.Fragment>

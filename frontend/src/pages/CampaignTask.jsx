@@ -6,6 +6,7 @@ import {
 } from '@mui/material';
 import { OpenInNew, CheckCircle, EmojiEvents } from '@mui/icons-material';
 import { toast } from 'react-toastify';
+import { PersonPic } from '../components/tgPhotos';
 import { engagementTasks } from '../services/api';
 
 const STATUS_CHIP = {
@@ -93,7 +94,7 @@ export default function CampaignTask() {
         </Card>
       ))}
 
-      <CampaignLeaderboardCard campaignId={id} reloadKey={mySubs.length} />
+      <CampaignLeaderboardCard campaignId={id} reloadKey={mySubs.length} tookPart={mySubs.length > 0} />
     </Box>
   );
 }
@@ -180,7 +181,8 @@ function TaskBlock({ campaignId, spec, taskId, mySub, isOpen, onSubmitted }) {
 
 // ── Participant leaderboard (Pro campaigns only; silently hidden otherwise) ──────
 
-function CampaignLeaderboardCard({ campaignId, reloadKey }) {
+// Pictures are only for people who took part (backend/photos.py campaign_scope); others see letters.
+function CampaignLeaderboardCard({ campaignId, reloadKey, tookPart }) {
   const [data, setData] = useState(null);
   const [show, setShow] = useState(false);
 
@@ -215,6 +217,7 @@ function CampaignLeaderboardCard({ campaignId, reloadKey }) {
       <Typography variant="body2" fontWeight={e.rank <= 3 ? 600 : 500} sx={{ minWidth: 28, textAlign: 'right' }}>
         {RANK_MEDAL[e.rank] || e.rank}
       </Typography>
+      <PersonPic id={tookPart ? e.telegram_user_id : null} name={e.telegram_username || 'User'} />
       <Typography variant="body2" sx={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {highlight ? 'You' : (e.telegram_username ? `@${e.telegram_username}` : `User ${e.telegram_user_id}`)}
       </Typography>

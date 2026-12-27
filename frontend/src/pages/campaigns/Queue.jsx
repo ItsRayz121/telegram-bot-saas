@@ -197,7 +197,7 @@ export default function Queue() {
                 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
-                    <PersonPic id={s.telegram_user_id} name={s.telegram_username} />
+                    <PersonPic id={s.telegram_user_id} name={s.telegram_username} src={s.avatar_url} />
                     <Typography variant="body2" fontWeight={600} noWrap>{who(s)}</Typography>
                   </Box>
                   <Chip size="small" color={SUB_COLOR[s.status]} variant={s.status === 'pending' ? 'filled' : 'outlined'} label={SUB_LABEL[s.status]} />

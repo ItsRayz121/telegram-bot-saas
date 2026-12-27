@@ -20,7 +20,7 @@ import { toast } from 'react-toastify';
 import { guildizerEngagement as engagement, guildizerXVerifyKey } from '../../../services/guildizerApi';
 import { downloadCsv } from './csv';
 import { linkify, fileSlug } from '../../../utils/linkify';
-import LeaderboardTable from '../../../components/LeaderboardTable';
+import LeaderboardTable, { WinnersAlert } from '../../../components/LeaderboardTable';
 import CompactSubmissionsTable, { firstUrl } from '../../../components/CompactSubmissionsTable';
 import GoogleSheetsButton from '../../../components/GoogleSheetsButton';
 import PostCustomizer, { POST_HIDEABLE } from '../../../components/PostCustomizer';
@@ -1796,7 +1796,7 @@ export function CampaignManageDialog({ guildId, campaignId, channels, isPaid, on
     const url = firstUrl(...vals, s.file_url);
     return {
       id: s.id, raw: s,
-      userName: s.username || '', userId: s.user_id,
+      userName: s.username || '', userId: s.user_id, avatar: s.avatar_url,
       taskTitle: isMulti ? taskTitle(s.task_id) : '',
       proofUrl: url, proofText: url ? '' : (vals[0] || ''),
       proofExtra: Math.max(0, new Set(vals).size - 1),
@@ -1915,9 +1915,9 @@ export function CampaignManageDialog({ guildId, campaignId, channels, isPaid, on
             </Box>}
 
             {winners.length > 0 && (!page || view === 'results') && (
-              <Alert severity="success" icon={<EmojiEvents fontSize="inherit" />} sx={{ mb: 2 }}>
-                Winners: {winners.map((w) => (w.username ? `@${w.username}` : w.user_id)).join(', ')}
-              </Alert>
+              <WinnersAlert people={winners.map((w) => ({
+                id: w.user_id, name: w.username ? `@${w.username}` : String(w.user_id), avatar: subs.find((s) => s.user_id === w.user_id)?.avatar_url,
+              }))} />
             )}
 
             {!page && campaign.status === 'active' && campaign.post_status !== 'posted' && (
@@ -2385,7 +2385,7 @@ export function CampaignLeaderboard({ guildId, campaignId, action = null }) {
     <LeaderboardTable
       total={data.total_participants} rewardXp={data.reward_xp} action={action}
       rows={entries.map((e) => ({
-        id: e.user_id, name: e.username || `User ${e.user_id}`, rank: e.rank, verified: e.verified_count, xp: e.xp_earned, at: e.first_verified_at,
+        id: e.user_id, name: e.username || `User ${e.user_id}`, avatar: e.avatar_url, rank: e.rank, verified: e.verified_count, xp: e.xp_earned, at: e.first_verified_at,
       }))}
     />
   );

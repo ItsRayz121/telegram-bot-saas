@@ -16,16 +16,20 @@ def get_photos():
     if not keys or not photos.enabled():
         return jsonify({"photos": {}, "pending": []})
     user_id, scope = int(get_jwt_identity()), request.args.get("scope")
-    ref = photos.scope_ref(user_id, scope)
-    jobs = photos.resolve(user_id, keys, scope, ref)
+    allowed = keys
+    if (scope or "").startswith("campaign:"):          # a participant's page, not a group they manage
+        ref, allowed = photos.campaign_scope(user_id, scope, keys)
+    else:
+        ref = photos.scope_ref(user_id, scope)
+    jobs = photos.resolve(user_id, allowed, scope, ref)
     ready, pending, failed = photos.fetch(jobs)
     # Keys the user may not see look the same as "no picture".
     out = {"photos": {k: ready.get(k) for k in keys if k not in pending}, "pending": pending}
-    if "bot" in keys:
+    if "bot" in allowed:
         out["bot_name"] = photos.custom_bot_name(ref)
     res = jsonify(out)
     # The browser keeps a finished batch for hours, so reopening a page costs nothing. A failed
     # picture is not kept: the next visit asks again.
-    res.headers["Cache-Control"] = "no-store" if pending or failed else "private, max-age=21600"
+    res.headers["Cache-Control"] = "no-store" if pending or failed or len(allowed) < len(keys) else "private, max-age=21600"
     res.headers["Vary"] = "Cookie, Authorization"   # two accounts in one browser never share it
     return res

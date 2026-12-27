@@ -5,7 +5,7 @@
 // in; everything visual / interactive lives here so every campaign looks the same.
 //
 //   row = {
-//     id, userName ('@name' or ''), userId, taskTitle, proofUrl, proofText, proofExtra,
+//     id, userName ('@name' or ''), userId, avatar (Discord picture address), taskTitle, proofUrl, proofText, proofExtra,
 //     status ('pending'|'verified'|'rejected'), xp (number|null), createdAt (ISO),
 //     flagged, flagReason, reviewedBy, reviewedAt, reviewReason,
 //     notifyStatus ('sent'|'failed'|null), notifyError, raw (original submission)
@@ -28,6 +28,7 @@ import ExpandMore from '@mui/icons-material/ExpandMore';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import Search from '@mui/icons-material/Search';
 import WarningAmber from '@mui/icons-material/WarningAmber';
+import { PersonPic } from './tgPhotos';
 
 const STATUS_RANK = { pending: 0, verified: 1, rejected: 2 };
 const STATUS_COLOR = { verified: 'success', rejected: 'error', pending: 'warning' };
@@ -118,6 +119,7 @@ function PhoneRows({ rows, emptyText, showTask, open, setOpen, onApprove, onReje
               <Box component="button" type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [r.id]: !o[r.id] }))}
                 sx={{ all: 'unset', boxSizing: 'border-box', flex: 1, minWidth: 0, cursor: 'pointer', py: 0.25, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', borderRadius: 1 } }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                  <PersonPic id={r.userId} name={r.userName} src={r.avatar} size={20} />
                   <Typography noWrap sx={{ fontSize: '0.84rem', fontWeight: 600, minWidth: 0 }}>{r.userName || `User ${r.userId}`}</Typography>
                   <Box sx={{ flexShrink: 0 }}><StatusBadge status={r.status} xp={r.xp} /></Box>
                   {r.flagged && <WarningAmber titleAccess={r.flagReason || 'Flagged for review'} sx={{ fontSize: 14, color: 'warning.main', flexShrink: 0 }} />}
@@ -228,7 +230,7 @@ export default function CompactSubmissionsTable({
           <TableHead>
             <TableRow>
               <TableCell sx={{ ...headSx, width: 28, px: 0.5 }} />
-              <TableCell sx={{ ...headSx, width: 150 }}><SortHead k="user">User</SortHead></TableCell>
+              <TableCell sx={{ ...headSx, width: 176 }}><SortHead k="user">User</SortHead></TableCell>
               {showTask && <TableCell sx={{ ...headSx, width: '30%' }}><SortHead k="task">Task</SortHead></TableCell>}
               <TableCell sx={headSx}>Proof</TableCell>
               <TableCell sx={{ ...headSx, width: 148 }}><SortHead k="status">Status</SortHead>{' · '}<SortHead k="xp">XP</SortHead></TableCell>
@@ -254,17 +256,22 @@ export default function CompactSubmissionsTable({
                         : <ChevronRight fontSize="small" sx={{ display: 'block', opacity: 0.6 }} />}
                     </TableCell>
                     <TableCell sx={cellSx}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
-                        <Typography noWrap sx={{ fontSize: '0.78rem', fontWeight: 600, lineHeight: 1.25 }}>
-                          {r.userName || `User ${r.userId}`}
-                        </Typography>
-                        {r.flagged && (
-                          <Tooltip title={r.flagReason || 'Flagged for review'}>
-                            <WarningAmber sx={{ fontSize: 14, color: 'warning.main', flexShrink: 0 }} />
-                          </Tooltip>
-                        )}
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                        <PersonPic id={r.userId} name={r.userName} src={r.avatar} />
+                        <Box sx={{ minWidth: 0 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+                            <Typography noWrap sx={{ fontSize: '0.78rem', fontWeight: 600, lineHeight: 1.25 }}>
+                              {r.userName || `User ${r.userId}`}
+                            </Typography>
+                            {r.flagged && (
+                              <Tooltip title={r.flagReason || 'Flagged for review'}>
+                                <WarningAmber sx={{ fontSize: 14, color: 'warning.main', flexShrink: 0 }} />
+                              </Tooltip>
+                            )}
+                          </Box>
+                          <Typography noWrap sx={{ fontSize: '0.6875rem', color: 'text.secondary', lineHeight: 1.2 }}>ID: {r.userId}</Typography>
+                        </Box>
                       </Box>
-                      <Typography noWrap sx={{ fontSize: '0.6875rem', color: 'text.secondary', lineHeight: 1.2 }}>ID: {r.userId}</Typography>
                     </TableCell>
                     {showTask && (
                       <TableCell sx={cellSx}>

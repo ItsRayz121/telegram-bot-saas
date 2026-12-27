@@ -21,7 +21,8 @@ from PIL import Image
 import backend.assistant.hub_models  # noqa: F401
 from backend import photos
 from backend.config import Config
-from backend.models import db, Bot, Group, OfficialMember, TelegramGroup, User
+from backend.models import (db, Bot, EngagementCampaign, EngagementSubmission, Group, OfficialMember, TelegramGroup,
+                            User)
 
 CHAT, TOKEN = "-1007", "111:official-secret"
 
@@ -151,3 +152,46 @@ def test_a_failed_picture_is_not_kept_by_the_browser(env, monkeypatch):
         raise RuntimeError("network")
     monkeypatch.setattr(photos, "_call", call)
     assert env["get"](env["me"], ["u:5"], f"official:{CHAT}").headers["Cache-Control"] == "no-store"
+
+
+# ── A participant's campaign page ────────────────────────────────────────────
+
+def _campaign(env, custom=False, **kw):
+    """A campaign of `me`: 5 is on the board, 8 only waits for review. `other` is Telegram user 8."""
+    home = {"group_id": env["group"]} if custom else {"telegram_group_id": CHAT}
+    camp = EngagementCampaign(owner_user_id=env["me"].id, title="C", status=kw.pop("status", "active"), reward_xp=5,
+                              settings=kw, **home)
+    db.session.add(camp)
+    db.session.flush()
+    db.session.add_all([EngagementSubmission(campaign_id=camp.id, telegram_user_id="5", status="verified"),
+                        EngagementSubmission(campaign_id=camp.id, telegram_user_id="8", status="pending")])
+    env["other"].telegram_user_id = "8"
+    db.session.commit()
+    return f"campaign:{camp.id}"
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_a_participant_sees_the_people_on_the_board_and_nothing_else(env, custom, monkeypatch):
+    call = photos._call
+    monkeypatch.setattr(photos, "_call", lambda token, method, **p: {"status": "member"}
+                        if method == "getChatMember" else call(token, method, **p))
+    keys = ["u:5", "u:8", "u:70", "bot", f"g:{CHAT}", f"b:{env['bot']}"]
+    r = env["get"](env["other"], keys, _campaign(env, custom))
+    assert r.get_json() == {"photos": {**dict.fromkeys(keys), "u:5": "data:f5"}, "pending": []}
+    assert r.headers["Cache-Control"] == "no-store"
+    assert {c[0] for c in env["calls"]} == {"222:custom-secret" if custom else TOKEN}      # that group's own bot
+
+
+def test_the_campaign_page_shows_no_pictures_to_others(env):
+    scope = _campaign(env)
+    hidden, draft = _campaign(env, leaderboard=False), _campaign(env, status="draft")
+    get, other = env["get"], env["other"]
+    for s in (hidden, draft, "campaign:999", "campaign:x", "campaign:"):
+        assert get(other, ["u:5"], s).get_json()["photos"] == {"u:5": None}
+    other.telegram_user_id = "9"                          # logged in, but never took part
+    db.session.commit()
+    assert get(other, ["u:5"], scope).get_json()["photos"] == {"u:5": None}
+    other.telegram_user_id = None
+    db.session.commit()
+    assert get(other, ["u:5"], scope).get_json()["photos"] == {"u:5": None}
+    assert env["calls"] == []

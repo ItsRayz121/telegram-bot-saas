@@ -15,6 +15,9 @@ Keys ("scope" names the group for u: keys, and must be one the user can open):
     b:<bot id>       a custom bot                cb:<custom bot id>      the same, newer table
     hb:<hub bot id>  an Echo bot                 hg:<hub group id>       a group in Echo
 
+The scope "campaign:<id>" is for the page a participant opens (/task/<id>): u: keys only, see
+campaign_scope().
+
 Kill switch: TELEGRAM_PHOTOS=0 (letters are shown instead).
 """
 import base64
@@ -181,6 +184,32 @@ def scope_ref(user_id, scope):
         bot_id, group_id = map(int, rest.split(":"))
         return group_ref.from_request(user_id, bot_id=bot_id, group_id=group_id)
     return None
+
+
+def campaign_scope(user_id, scope, keys):
+    """(GroupRef, allowed keys) for "campaign:<id>". Participants can't open the group's pages, so
+    this gives them only what their campaign page lists: the viewer must have taken part, the
+    leaderboard must be shown to members, and only people on that board have a picture."""
+    from . import engagement, group_ref
+    from .models import Bot, EngagementCampaign, EngagementSubmission as Sub, Group, User
+    raw = (scope or "").partition(":")[2]
+    ids = [k[2:] for k in keys if k.startswith("u:") and k[2:].isdigit()]
+    camp = EngagementCampaign.query.get(int(raw)) if raw.isdigit() and len(raw) < 10 and ids else None
+    viewer = User.query.get(user_id) if camp and camp.status not in ("draft", "archived") else None
+    if not viewer or not viewer.telegram_user_id:
+        return None, []
+    took_part = Sub.query.filter_by(campaign_id=camp.id, telegram_user_id=str(viewer.telegram_user_id)).first()
+    if not took_part or not engagement.leaderboard_visible(camp):
+        return None, []
+    if camp.telegram_group_id:
+        ref = group_ref.get(camp.telegram_group_id, "official")
+    else:
+        group = Group.query.get(camp.group_id) if camp.group_id else None
+        bot = Bot.query.get(group.bot_id) if group else None
+        ref = group_ref.get(group.telegram_group_id, f"bot:{bot.id}") if bot else None
+    board = {str(uid) for (uid,) in Sub.query.with_entities(Sub.telegram_user_id).filter(
+        Sub.campaign_id == camp.id, Sub.status == "verified", Sub.telegram_user_id.in_(ids))}
+    return ref, [f"u:{uid}" for uid in ids if uid in board]
 
 
 def custom_bot_name(ref):

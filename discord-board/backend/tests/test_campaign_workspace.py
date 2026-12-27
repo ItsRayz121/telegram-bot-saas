@@ -296,3 +296,24 @@ def test_lifecycle_actions_and_isolation(client):
     assert put(9302, action="explode").status_code == 400
     # Another server's campaign is invisible: 404, never modified.
     assert put(9399, action="pause").status_code == 404
+
+
+# ── pictures ───────────────────────────────────────────────────────────────────
+def test_campaign_lists_carry_member_pictures(client):
+    from database import SessionLocal
+    from models import Guild, Member
+    db = SessionLocal()
+    db.add_all([Member(guild_id=G, user_id=3, username="cy", avatar_hash="abc"),
+                Member(guild_id=G2, user_id=1, username="ann", avatar_hash="other")])
+    db.get(Guild, G).plan = "pro"
+    db.commit()
+    db.close()
+    SessionLocal.remove()
+    pic = "https://cdn.discordapp.com/avatars/3/abc.png?size=64"
+    queue = {s["user_id"]: s["avatar_url"] for s in client.get(url("queue?status=all")).get_json()["submissions"]}
+    assert queue["3"] == pic and queue["1"] is None                      # 1 is only a member of another server
+    base = f"/api/guilds/{G}/campaigns/9301"
+    subs = {s["user_id"]: s["avatar_url"] for s in client.get(f"{base}/submissions").get_json()["submissions"]}
+    assert subs["3"] == pic and subs["1"] is None
+    board = {e["user_id"]: e["avatar_url"] for e in client.get(f"{base}/leaderboard").get_json()["entries"]}
+    assert board["3"] == pic

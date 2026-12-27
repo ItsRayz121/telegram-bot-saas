@@ -49,6 +49,7 @@ from models import (
     CampaignTask,
     Guild,
     User,
+    with_avatars,
 )
 
 campaigns_bp = Blueprint("campaigns", __name__)
@@ -841,7 +842,7 @@ def list_submissions(guild_id: int, cid: int):
     if status in ("pending", "verified", "rejected"):
         q = q.filter(CampaignSubmission.status == status)
     subs = q.order_by(CampaignSubmission.created_at.desc()).limit(1000).all()
-    return jsonify(submissions=[s.to_dict() for s in subs])
+    return jsonify(submissions=with_avatars(g.db, guild_id, [s.to_dict() for s in subs]))
 
 
 @campaigns_bp.post("/api/guilds/<int:guild_id>/campaigns/<int:cid>/submissions/<int:sid>/review")
@@ -977,6 +978,7 @@ def campaign_leaderboard(guild_id: int, cid: int):
          "first_verified_at": (first.isoformat() + "Z") if first else None}
         for i, (uid, uname, cnt, xp, first) in enumerate(rows, start=1)
     ]
+    with_avatars(g.db, guild_id, board)
     return jsonify(leaderboard=board, entries=board, total_participants=len(board),
                    reward_xp=c.reward_xp or 0)
 

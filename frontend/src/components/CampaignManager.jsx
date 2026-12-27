@@ -15,7 +15,7 @@ import { toast } from 'react-toastify';
 import { engagement, engagementWs, xVerifyKey } from '../services/api';
 import { downloadBlob } from '../utils/csvExport';
 import { linkify, fileSlug } from '../utils/linkify';
-import LeaderboardTable from './LeaderboardTable';
+import LeaderboardTable, { WinnersAlert } from './LeaderboardTable';
 import CompactSubmissionsTable, { firstUrl } from './CompactSubmissionsTable';
 import GoogleSheetsButton from './GoogleSheetsButton';
 import TaskFlowPreview from './TaskFlowPreview';
@@ -1873,9 +1873,7 @@ export function CampaignManageDialog({ botId, groupId, campaignId, onClose, onCh
             </Box>}
 
             {winners.length > 0 && (!page || view === 'results') && (
-              <Alert severity="success" icon={<EmojiEvents fontSize="inherit" />} sx={{ mb: 2 }}>
-                Winners: {winners.map((w) => w.telegram_username ? `@${w.telegram_username}` : w.telegram_user_id).join(', ')}
-              </Alert>
+              <WinnersAlert people={winners.map((w) => ({ id: w.telegram_user_id, name: w.telegram_username ? `@${w.telegram_username}` : String(w.telegram_user_id) }))} />
             )}
 
             {!page && campaign.status === 'active' && campaign.post_status !== 'posted' && (

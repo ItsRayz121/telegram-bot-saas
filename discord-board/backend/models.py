@@ -20,7 +20,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import load_only, relationship
 
 from database import Base
 
@@ -553,7 +553,8 @@ def with_avatars(db, guild_id: int, rows: list[dict], key: str = "user_id") -> l
     ids = {int(r[key]) for r in rows if str(r.get(key) or "").isdigit()}
     if ids:
         pics = {str(m.user_id): m.avatar_url() for m in
-                db.query(Member).filter(Member.guild_id == guild_id, Member.user_id.in_(ids)).all()}
+                db.query(Member).options(load_only(Member.user_id, Member.avatar_hash))
+                .filter(Member.guild_id == guild_id, Member.user_id.in_(ids)).all()}
         for r in rows:
             r["avatar_url"] = r.get("avatar_url") or pics.get(str(r.get(key)))
     return rows
