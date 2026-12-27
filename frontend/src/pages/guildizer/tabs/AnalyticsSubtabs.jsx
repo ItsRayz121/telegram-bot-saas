@@ -26,6 +26,10 @@ import { RemovedBadge } from '../../../components/analytics/shared';
 import Podium from '../../../components/analytics/Podium';
 
 const TEXT_TYPES = new Set([0, 5]);
+
+function Pic({ row, size = 24 }) {
+  return <Avatar src={row.avatar_url || undefined} alt="" sx={{ width: size, height: size, fontSize: size * 0.45, flexShrink: 0 }}>{(row.username || '?')[0].toUpperCase()}</Avatar>;
+}
 const CAT_LABEL = {
   nsfw: 'NSFW', csam: 'CSAM', invite: 'Invite', link: 'Link', custom: 'Blocked word',
   spam: 'Spam', raid: 'Raid', lockdown_join: 'Lockdown join', join_gate: 'Join gate', manual_lockdown: 'Lockdown',
@@ -382,6 +386,7 @@ function EventFeed({ guildId, title, help, limit, filter, showActions, bare, emp
               sx={{ p: 1, borderRadius: 2, cursor: 'pointer', minWidth: 0 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
                 <Chip size="small" variant="outlined" color={ACTION_COLOR[e.action] || 'default'} label={e.action || '—'} sx={{ flexShrink: 0 }} />
+                <Pic row={e} />
                 <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{e.username || e.user_id || '—'}</Typography>
                 <Typography variant="caption" color="text.disabled" sx={{ flexShrink: 0 }}>{when(e.created_at)}</Typography>
                 {showActions && (
@@ -413,7 +418,7 @@ function EventFeed({ guildId, title, help, limit, filter, showActions, bare, emp
                   <TableRow hover sx={{ cursor: 'pointer', '& > td': { borderBottom: openId === e.id ? 'none' : undefined } }}
                     onClick={() => setOpenId(openId === e.id ? null : e.id)}>
                     <TableCell><Chip size="small" variant="outlined" color={ACTION_COLOR[e.action] || 'default'} label={e.action || '—'} /></TableCell>
-                    <TableCell><Typography variant="body2" noWrap>{e.username || (e.user_id ? e.user_id : '—')}</Typography></TableCell>
+                    <TableCell><Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>{e.user_id && <Pic row={e} />}<Typography variant="body2" noWrap>{e.username || (e.user_id ? e.user_id : '—')}</Typography></Box></TableCell>
                     <TableCell><Typography variant="caption" color="text.secondary">@AutoMod</Typography></TableCell>
                     <TableCell><Chip size="small" variant="outlined" color={CAT_COLOR[e.category] || 'default'} label={CAT_LABEL[e.category] || e.category} /></TableCell>
                     <TableCell sx={{ maxWidth: 220 }}><Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>{e.detail || '—'}</Typography></TableCell>
@@ -495,6 +500,7 @@ export function WarningsSubtab({ guildId }) {
             <Paper key={w.id} variant="outlined" data-testid="warning-row" onClick={() => setOpenId(openId === w.id ? null : w.id)}
               sx={{ p: 1, borderRadius: 2, cursor: 'pointer', minWidth: 0 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                <Pic row={w} />
                 <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{w.username || w.user_id}</Typography>
                 <Typography variant="caption" color="text.disabled" sx={{ flexShrink: 0 }}>{when(w.created_at)}</Typography>
                 <Box onClick={(ev) => ev.stopPropagation()} sx={{ display: 'flex', flexShrink: 0 }}>
@@ -522,8 +528,13 @@ export function WarningsSubtab({ guildId }) {
                   <TableRow hover sx={{ cursor: 'pointer', '& > td': { borderBottom: openId === w.id ? 'none' : undefined } }}
                     onClick={() => setOpenId(openId === w.id ? null : w.id)}>
                     <TableCell>
-                      <Typography variant="body2" fontWeight={600} noWrap>{w.username || w.user_id}</Typography>
-                      <Typography variant="caption" color="text.secondary">{w.user_id}</Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                        <Pic row={w} size={28} />
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="body2" fontWeight={600} noWrap>{w.username || w.user_id}</Typography>
+                          <Typography variant="caption" color="text.secondary">{w.user_id}</Typography>
+                        </Box>
+                      </Box>
                     </TableCell>
                     <TableCell>{w.reason || 'no reason'}</TableCell>
                     <TableCell sx={{ maxWidth: 200 }}><Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>{w.reason || '—'}</Typography></TableCell>

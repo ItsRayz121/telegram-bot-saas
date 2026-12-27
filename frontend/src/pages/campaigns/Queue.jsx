@@ -8,6 +8,7 @@ import { ArrowBack, Cancel, CheckCircle, Search } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import { EmptyNote, InsightError, Loading } from '../../components/analytics/shared';
 import HelpTip from '../../components/HelpTip';
+import { PersonPic } from '../../components/tgPhotos';
 import KeyValueTable from '../../components/KeyValueTable';
 import { Freshness, SOURCE_LABEL, SUB_COLOR, SUB_LABEL, TYPE_LABEL, fmtTime, useWorkspace, usePolled } from './common';
 
@@ -195,7 +196,10 @@ export default function Queue() {
                   '&:hover': { bgcolor: 'action.hover' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
                 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
-                  <Typography variant="body2" fontWeight={600} noWrap>{who(s)}</Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                    <PersonPic id={s.telegram_user_id} name={s.telegram_username} />
+                    <Typography variant="body2" fontWeight={600} noWrap>{who(s)}</Typography>
+                  </Box>
                   <Chip size="small" color={SUB_COLOR[s.status]} variant={s.status === 'pending' ? 'filled' : 'outlined'} label={SUB_LABEL[s.status]} />
                 </Box>
                 <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>{s.campaign_title}{s.task_title ? ` · ${s.task_title}` : ''}</Typography>

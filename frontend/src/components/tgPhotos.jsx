@@ -10,7 +10,7 @@ import { BotIdentityContext } from './botIdentity';
  *       lg:<bot id>:<group id> · b:<bot id> · cb:<custom bot id> · hb:<Echo bot id> · hg:<Echo group id>
  */
 const BATCH = 40;
-const TRIES = 4;
+const TRIES = 10;          // a full page of new members takes Telegram up to ~20 s
 const store = new Map();       // "scope|key" -> { src, name, tries }
 const listeners = new Set();
 let queue = new Set();
@@ -84,6 +84,19 @@ export const useTgPhoto = (key) => useEntry(key)?.src || undefined;
 export function TgAvatar({ photo, children, ...props }) {
   const src = useTgPhoto(photo);
   return <Avatar src={src} alt="" {...props}>{children}</Avatar>;
+}
+
+/** The small round picture next to a person's name in any Telegram list; their first letter until it loads. */
+export function PersonPic({ id, name, size = 24, inline = false }) {
+  const letter = (String(name || id || '?').replace(/^@/, '')[0] || '?').toUpperCase();
+  return (
+    <TgAvatar photo={/^\d+$/.test(String(id ?? '')) ? `u:${id}` : null} sx={{
+      width: size, height: size, fontSize: size * 0.45, flexShrink: 0, bgcolor: 'primary.dark', color: 'primary.contrastText',
+      ...(inline ? { display: 'inline-flex', verticalAlign: 'middle', mr: 0.75 } : null),
+    }}>
+      {letter}
+    </TgAvatar>
+  );
 }
 
 /** Previews below this wear the group's own bot: its name and picture (custom bots only). */

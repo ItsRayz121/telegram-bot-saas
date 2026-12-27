@@ -18,13 +18,14 @@ def get_photos():
     user_id, scope = int(get_jwt_identity()), request.args.get("scope")
     ref = photos.scope_ref(user_id, scope)
     jobs = photos.resolve(user_id, keys, scope, ref)
-    ready, pending = photos.fetch(jobs)
+    ready, pending, failed = photos.fetch(jobs)
     # Keys the user may not see look the same as "no picture".
     out = {"photos": {k: ready.get(k) for k in keys if k not in pending}, "pending": pending}
     if "bot" in keys:
         out["bot_name"] = photos.custom_bot_name(ref)
     res = jsonify(out)
-    # The browser keeps a finished batch for the day, so reopening a page costs nothing.
-    res.headers["Cache-Control"] = "no-store" if pending else "private, max-age=21600"
+    # The browser keeps a finished batch for hours, so reopening a page costs nothing. A failed
+    # picture is not kept: the next visit asks again.
+    res.headers["Cache-Control"] = "no-store" if pending or failed else "private, max-age=21600"
     res.headers["Vary"] = "Cookie, Authorization"   # two accounts in one browser never share it
     return res

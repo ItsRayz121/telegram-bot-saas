@@ -8,6 +8,7 @@ import {
 } from '@mui/material';
 import { Upload, Delete, Description, Psychology, Key, ExpandMore, ExpandLess, CheckCircle, SmartToy, Tune, EmojiPeople, ImageSearch, Search, Person, Language, Sync, Add, QuestionAnswer, AutoAwesome, CloudUpload } from '@mui/icons-material';
 import { toast } from 'react-toastify';
+import { PersonPic } from './tgPhotos';
 import CollapsibleCard from './CollapsibleCard';
 import { knowledge, apiKeys, settings as settingsApi } from '../services/api';
 import { AI_PERSONALITIES, REPLY_LENGTHS, EMOJI_LEVELS, FORMALITY_LEVELS } from '../config/aiPersonalities';
@@ -1092,6 +1093,7 @@ export default function KnowledgeBase({ botId, groupId, settings, updateSetting 
                                           }}
                                         >
                                           <Checkbox size="small" checked={isSelected} disableRipple sx={{ p: 0 }} onChange={() => {}} />
+                                          <PersonPic id={admin.user_id} name={admin.first_name} />
                                           <Box sx={{ flex: 1, minWidth: 0 }}>
                                             <Typography variant="body2" noWrap>
                                               {admin.first_name}{admin.username ? ` @${admin.username}` : ''}

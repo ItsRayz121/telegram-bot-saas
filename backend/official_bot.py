@@ -1004,6 +1004,15 @@ async def cmd_linkgroup(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if already_linked:
+        # Still tied to a custom bot that is gone from the group: finish the swap.
+        def _adopt():
+            with flask_app.app_context():
+                from .official_move import adopt_if_replaced
+                owner = _user_by_tg_id(user.id)
+                return bool(owner) and adopt_if_replaced(group_id, owner.id)
+        if await asyncio.to_thread(_adopt):
+            await update.message.reply_text("✅ This group is now run by Telegizer. Its settings and XP came along.")
+            return
         await update.message.reply_text(
             "✅ This group is already linked to a Telegizer account.\n"
             "Use `/status` to view details.",
@@ -2576,9 +2585,11 @@ async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if auto_linked and new_status == "administrator":
             def _finish_move():
                 with flask_app.app_context():
-                    from .official_move import finish_group
+                    from .official_move import adopt_if_replaced, finish_group
                     owner = _user_by_tg_id(added_by)
-                    return bool(owner) and finish_group(group_id, owner.id)
+                    # Asked for with the Move button, or done by hand in Telegram.
+                    return bool(owner) and (finish_group(group_id, owner.id)
+                                            or adopt_if_replaced(group_id, owner.id))
             moved = await asyncio.to_thread(_finish_move)
 
         if moved:
@@ -7465,8 +7476,8 @@ class OfficialBotRunner:
         try:
             # Role-scoped commands: members see XP/info, admins additionally see
             # moderation commands. Shared scoping pattern with custom bots.
-            from .bot_features.bot_ui import apply_official_scoped_commands
-            await apply_official_scoped_commands(a.bot)
+            from .bot_features.bot_ui import apply_scoped_commands
+            await apply_scoped_commands(a.bot)
         except Exception as exc:
             _log.warning("[OfficialBot] set_my_commands: %s", exc)
         # Chat menu button. A hand-set BotFather "Open Dashboard" button pointed at

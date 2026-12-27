@@ -5,6 +5,9 @@ import {
 } from '@mui/material';
 import { Refresh } from '@mui/icons-material';
 import { settings as settingsApi } from '../services/api';
+import HelpTip from './HelpTip';
+
+export const TOPIC_HELP = 'Paste a Telegram topic link or enter the topic ID. Leave blank for the main group chat.';
 
 /**
  * Compact forum topic selector.
@@ -15,7 +18,7 @@ import { settings as settingsApi } from '../services/api';
  *   value        – current topic ID (number | null)
  *   onChange     – (topicId: number | null) => void
  *   label        – input label (default "Forum Topic")
- *   helperText   – shown below the selector
+ *   helperText   – explanation behind the "?" (default TOPIC_HELP)
  */
 
 // Sentinel for "Main group chat" — avoids MUI treating value="" as "nothing selected"
@@ -134,6 +137,7 @@ export default function ForumTopicSelector({ botId, groupId, value, onChange, la
           </Select>
         </FormControl>
 
+        <HelpTip title={label}>{helperText || TOPIC_HELP}</HelpTip>
         <Tooltip title="Refresh topic list">
           <IconButton size="small" onClick={load} disabled={loading}>
             <Refresh fontSize="small" />
@@ -152,13 +156,9 @@ export default function ForumTopicSelector({ botId, groupId, value, onChange, la
           onChange={handleManualChange}
           onBlur={handleManualBlur}
           sx={{ mt: 1 }}
-          helperText="Enter a topic ID or paste a Telegram topic link — ID will be extracted automatically."
         />
       )}
 
-      <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
-        {helperText || 'Paste a topic link or enter a topic ID. Leave blank for the main group chat.'}
-      </Typography>
     </Box>
   );
 }

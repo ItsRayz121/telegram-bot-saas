@@ -6130,6 +6130,32 @@ git push origin main
 - `discord-board/backend/tests/test_bot_sharing.py`: a removed seat never turns into a higher role, a failed Discord check does not make an old list look fresh, disconnecting pauses shares and account deletion ends them.
 - `backend/tests/test_group_features_batch.py`: leaving one official-bot share keeps the other owner's.
 
+## `<sha: see git log "feat(ui): shorter screens">` — Bots swapped by hand hand the group over, one command menu, better pictures
+**Date:** 2026-12-27 · **Risk:** medium · **Touches:** bot hot path
+
+### What changed
+- When an owner removes their own bot from a group and the official bot is admin there, the official bot takes the group over with its settings, as the Move button does. It also happens on `/linkgroup`. While the custom bot is still in the group nothing changes.
+- The "/" command menu is the same on the official bot and on custom bots.
+- Member pictures: the bot looks the member up in the group when Telegram refuses the first request, and failed pictures are not cached.
+- Discord lists return `avatar_url` for people in warnings, events and team.
+
+### To revert
+```bash
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ⚠️ Groups already handed over stay with the official bot. The old custom-bot row is kept, not deleted.
+- ⚠️ Telegram keeps the last command menu until a bot restarts and sets it again.
+
+### Kill switch (if any)
+- `CUSTOM_BOT_MOVE_ENABLED=0` stops the hand-over (and the Move button). `TELEGRAM_PHOTOS=0` stops Telegram pictures.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_official_move.py`: no hand-over while the custom bot is in the group, when its status is unknown, or when the owner is not proven to be the group's admin.
+- `backend/tests/test_command_parity.py`: every menu entry is answered by both bots.
+
 ## `<sha: see git log "fix(bots): reminders">` — Custom-bot reminders go out on the promised day
 **Date:** 2026-12-27 · **Risk:** low · **Touches:** live plan limits (when lapsed bots pause)
 

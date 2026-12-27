@@ -35,7 +35,7 @@ TTL, TTL_NONE, TTL_ERROR = 86400, 6 * 3600, 300
 WAIT_SECONDS = 1.5
 DOWNLOAD_MAX = 2_000_000
 
-_cache = OrderedDict()        # (token id, what) -> (expires, data uri | None)
+_cache = OrderedDict()        # (token id, what) -> (expires, data uri | None, loaded without an error)
 _running = {}                 # (token id, what) -> Future
 _lock = threading.Lock()
 _pool = None
@@ -84,7 +84,10 @@ def _file(token, file_id):
 
 
 def _profile(token, user_id):
-    res = _call(token, "getUserProfilePhotos", user_id=user_id, limit=1)
+    return _largest_needed(token, _call(token, "getUserProfilePhotos", user_id=user_id, limit=1))
+
+
+def _largest_needed(token, res):
     sizes = (res or {}).get("photos") or []
     if not sizes or not sizes[0]:
         return None
@@ -110,19 +113,29 @@ def _load(token, what):
         if not member or member.get("status") in ("left", "kicked"):
             return None
         return _profile(token, user_id)
+    if kind == "user" and ":" in rest:
+        chat_id, user_id = rest.rsplit(":", 1)
+        res = _call(token, "getUserProfilePhotos", user_id=user_id, limit=1)
+        if res is None:
+            # Telegram refuses people the bot has not met lately. Looking them up in the
+            # group introduces them; then the picture can be read.
+            if not _call(token, "getChatMember", chat_id=chat_id, user_id=user_id):
+                return None
+            res = _call(token, "getUserProfilePhotos", user_id=user_id, limit=1)
+        return _largest_needed(token, res)
     return _profile(token, rest)
 
 
 def _job(slot, token, what):
     ttl = TTL_ERROR
-    data = None
+    data, ok = None, False
     try:
         data = _load(token, what)
-        ttl = TTL if data else TTL_NONE
+        ttl, ok = (TTL if data else TTL_NONE), True
     except Exception as exc:  # noqa: BLE001 - never log the text, it can hold the token
         log.debug("picture %s not loaded: %s", what, exc.__class__.__name__)
     with _lock:
-        _cache[slot] = (time.monotonic() + ttl, data)
+        _cache[slot] = (time.monotonic() + ttl, data, ok)
         _cache.move_to_end(slot)
         while len(_cache) > CACHE_MAX:
             _cache.popitem(last=False)
@@ -130,7 +143,8 @@ def _job(slot, token, what):
 
 
 def fetch(jobs):
-    """jobs: {key: (token, what)}. Returns ({key: data uri | None}, [pending keys])."""
+    """jobs: {key: (token, what)}. Returns ({key: data uri | None}, [pending keys], whether any
+    picture failed to load, so the answer must not be kept)."""
     global _pool
     slots, futures = {}, []
     with _lock:
@@ -150,8 +164,9 @@ def fetch(jobs):
     if futures:
         wait(futures, timeout=WAIT_SECONDS)
     with _lock:
-        ready = {k: _cache[s][1] for k, s in slots.items() if s in _cache}
-    return ready, [k for k in jobs if k not in ready]
+        hits = {k: _cache[s] for k, s in slots.items() if s in _cache}
+    return ({k: h[1] for k, h in hits.items()}, [k for k in jobs if k not in hits],
+            any(not h[2] for h in hits.values()))
 
 
 # ── Who may see what ─────────────────────────────────────────────────────────
@@ -211,7 +226,7 @@ def resolve(user_id, keys, scope=None, ref=None):
         known = {str(r[0]) for r in model.query.with_entities(model.telegram_user_id)
                  .filter(flt, model.telegram_user_id.in_(ids))}
         for uid in ids:
-            add(f"u:{uid}", ref.token, scope, f"user:{uid}" if uid in known else f"admin:{ref.chat_id}:{uid}")
+            add(f"u:{uid}", ref.token, scope, f"user:{ref.chat_id}:{uid}" if uid in known else f"admin:{ref.chat_id}:{uid}")
     for key in keys:
         kind = key.split(":", 1)[0]
         if kind == "g" and (p := split(key, 1)):

@@ -163,40 +163,41 @@ export default function WarningsPanel({
     <>
       {summary.error && !s ? <InsightError message={summary.error} onRetry={summary.reload} /> : (
         <>
+          {/* The period drives "Issued" and the chart, so it sits above both. */}
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1.5 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+              <Typography variant="h6" component="h2" fontWeight={600}>Warnings</Typography>
+              <HelpTip kind="info" title="Warnings">
+                Active warnings, warned members and repeat members are the totals right now. The period changes only the
+                number issued and the chart. Tap "Warned 2+ times" to list those members.
+              </HelpTip>
+            </Box>
+            <PeriodChips value={period} options={PERIODS} onChange={setPeriod} ariaLabel="Warning history period" />
+          </Box>
           <StatGrid>
-            <StatTile label="Active warning records" value={s?.active_records} loading={summary.loading && !s}
-              hint="Currently counting · not period-limited" tone={s?.active_records ? 'warning.main' : undefined} />
-            <StatTile label="Members holding them" value={s?.members_with_active} loading={summary.loading && !s}
-              hint="Distinct members with 1+ active" />
-            <StatTile label="Members with multiple" value={s?.members_with_multiple} loading={summary.loading && !s}
-              hint={s?.max_active_per_member > 1 ? `Most held by one member: ${s.max_active_per_member}` : '2+ active warnings · select to filter'}
+            <StatTile label="Active warnings" value={s?.active_records} loading={summary.loading && !s}
+              tone={s?.active_records ? 'warning.main' : undefined} />
+            <StatTile label="Warned members" value={s?.members_with_active} loading={summary.loading && !s} />
+            <StatTile label="Warned 2+ times" value={s?.members_with_multiple} loading={summary.loading && !s}
+              hint={s?.max_active_per_member > 1 ? `Highest: ${s.max_active_per_member}` : undefined}
               selected={mode === 'members' && multiOnly}
               onClick={() => { onMode('members'); setPage(1); setMultiOnly((v) => !v); }} />
             <StatTile label={`Issued · last ${period.replace('d', '')} days`} value={s?.issued_in_period} loading={summary.loading && !s}
-              hint={s ? `${s.issued_members_in_period} member${s.issued_members_in_period === 1 ? '' : 's'}${s.removed_in_period != null ? ` · ${s.removed_in_period} since removed` : ' · removed ones are not kept'}` : undefined} />
+              hint={s ? `${s.issued_members_in_period} member${s.issued_members_in_period === 1 ? '' : 's'}${s.removed_in_period != null ? ` · ${s.removed_in_period} removed` : ''}` : undefined} />
           </StatGrid>
           {rule && (
-            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, mb: 2, px: 1.5, py: 1, border: 1, borderColor: 'divider', borderRadius: 2 }}>
-              <Typography variant="body2" fontWeight={600} sx={{ lineHeight: '24px' }}>Escalation</Typography>
-              <HelpTip title="Escalation" kind="info">
-                Warnings at which the bot acts, set in Moderation › Behavior › Warning escalation. This page only shows it.
-              </HelpTip>
-              {/* Each step stays whole; steps wrap as units instead of breaking mid-phrase. */}
-              <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.5 }}>
-                {rule.map((part) => (
-                  <Typography key={part} variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', lineHeight: '24px' }}>
-                    {part}
-                  </Typography>
-                ))}
-              </Box>
-            </Box>
+            <Panel collapseId="analytics.warnings.escalation" title="Escalation"
+              subtitle="Warnings at which the bot acts, set in Moderation › Behavior › Warning escalation. This page only shows it.">
+              <Stack spacing={0.5}>
+                {rule.map((part) => <Typography key={part} variant="body2" color="text.secondary">{part}</Typography>)}
+              </Stack>
+            </Panel>
           )}
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' }, alignItems: 'start', mb: 2 }}>
             <Panel
               collapseId="analytics.warnings.over_time"
               title="Warnings issued over time"
-              subtitle="Warnings issued in the selected period, including ones later removed (history, not the current total)"
-              action={<PeriodChips value={period} options={PERIODS} onChange={setPeriod} ariaLabel="Warning history period" />}
+              subtitle="Warnings issued in the selected period, including ones later removed when the group keeps them"
               sx={{ mb: 0 }}
             >
               <TrendChart series={s?.series || []} keys={[{ key: 'count', label: 'Warnings issued', color: '#e2a336' }]} height={150}

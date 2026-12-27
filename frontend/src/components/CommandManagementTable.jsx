@@ -8,6 +8,7 @@ import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import { fieldHelp } from './HelpTip';
 import { formatDuration } from './DurationPicker';
 
 // One shared command-management table for Telegizer (Telegram) and Guildizer (Discord):
@@ -139,7 +140,7 @@ function TopicPicker({ row, topics, onChange }) {
           const m = raw.match(/(\d+)\s*$/);
           onChange({ _manual: raw, topic_ids: m ? [m[1]] : [] });
         }}
-        helperText="No forum topics detected yet. Paste a topic link or enter its ID."
+        InputProps={fieldHelp('Topic', 'No forum topics detected yet. Paste a topic link or enter its ID.')}
       />
     );
   }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { IconButton, Popover, Typography, Box } from '@mui/material';
+import { IconButton, InputAdornment, Popover, Typography, Box } from '@mui/material';
 import { HelpOutline, InfoOutlined } from '@mui/icons-material';
 
 /**
@@ -60,3 +60,8 @@ export default function HelpTip({ title = 'More info', children, size = 'small',
     </>
   );
 }
+
+/** InputProps for a text field whose explanation sits behind a "?" at its right edge. */
+export const fieldHelp = (title, text) => ({
+  endAdornment: <InputAdornment position="end"><HelpTip title={title} sx={{ mr: -0.75 }}>{text}</HelpTip></InputAdornment>,
+});

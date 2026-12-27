@@ -130,3 +130,24 @@ def test_shrink_is_small_and_square():
     Image.effect_noise((640, 400), 60).convert("RGB").save(buf, "JPEG")
     uri = photos._shrink(buf.getvalue())
     assert uri.startswith("data:image/webp;base64,") and len(uri) < 12000
+
+
+def test_a_member_the_bot_has_not_met_lately_is_looked_up_in_the_group_first(env, monkeypatch):
+    met, asked = set(), []
+
+    def call(token, method, **p):
+        asked.append(method)
+        if method == "getChatMember":
+            met.add(p["user_id"])
+            return {"status": "member"}
+        return {"photos": [[{"width": 160, "file_id": "f5"}]]} if p["user_id"] in met else None
+    monkeypatch.setattr(photos, "_call", call)
+    assert env["get"](env["me"], ["u:5"], f"official:{CHAT}").get_json()["photos"] == {"u:5": "data:f5"}
+    assert asked == ["getUserProfilePhotos", "getChatMember", "getUserProfilePhotos"]
+
+
+def test_a_failed_picture_is_not_kept_by_the_browser(env, monkeypatch):
+    def call(token, method, **p):
+        raise RuntimeError("network")
+    monkeypatch.setattr(photos, "_call", call)
+    assert env["get"](env["me"], ["u:5"], f"official:{CHAT}").headers["Cache-Control"] == "no-store"

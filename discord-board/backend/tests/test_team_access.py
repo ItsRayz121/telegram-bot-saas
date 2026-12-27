@@ -316,3 +316,13 @@ def test_viewer_never_receives_inbound_webhook_secrets(world):
     viewer_view = world[VIEWER].get(base).get_json()["webhooks"][0]
     assert "/webhooks/in/" in owner_view["url"] and owner_view["token"]
     assert "url" not in viewer_view and "token" not in viewer_view
+
+
+def test_people_rows_get_their_picture_and_keep_one_they_have():
+    from types import SimpleNamespace
+    from models import Member, with_avatars
+    rows = [Member(guild_id=1, user_id=5, avatar_hash="abc"), Member(guild_id=1, user_id=6)]
+    db = SimpleNamespace(query=lambda _m: SimpleNamespace(filter=lambda *a: SimpleNamespace(all=lambda: rows)))
+    out = with_avatars(db, 1, [{"user_id": "5"}, {"user_id": "6", "avatar_url": "own"}, {"user_id": "7"}, {"user_id": None}])
+    assert "/avatars/5/abc.png" in out[0]["avatar_url"] and out[1]["avatar_url"] == "own"
+    assert out[2]["avatar_url"] is None and out[3]["avatar_url"] is None

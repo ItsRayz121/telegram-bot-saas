@@ -72,7 +72,7 @@ def candidates(db, guild_id: int, query: str, exclude_user_id: int, limit: int =
     for m in rows:
         if m.user_id == exclude_user_id or m.user_id in managers:
             continue
-        out.append({"user_id": str(m.user_id), "username": m.username,
+        out.append({"user_id": str(m.user_id), "username": m.username, "avatar_url": m.avatar_url(),
                     "has_access": m.user_id in seats, "member_role": seats.get(m.user_id),
                     "pending": m.user_id in pending})
         if len(out) >= limit:

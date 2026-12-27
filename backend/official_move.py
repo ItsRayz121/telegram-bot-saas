@@ -9,6 +9,10 @@ group. Everything else is automatic:
      checking again), ``finish_group`` copies the setup and hands the group over.
   3. The old bot goes quiet in that group at once, and is paused when its last group has moved.
 
+An owner can also swap the bots by hand in Telegram: remove their own bot, add the official one,
+in either order. ``adopt_if_replaced`` notices that and does the same hand-over; without it the
+startup repair kept calling the group "custom" and the official bot ran without its settings.
+
 Nothing is deleted: the old records stay, marked ``moved_to_official_at``, and ``move_back``
 returns the groups when the owner reactivates their own bot. ``bot_links.reconcile_custom_bots``
 and ``app._fix_custom_bot_group_types`` skip marked groups; without that they would label the
@@ -193,7 +197,7 @@ def _pause_if_empty(custom_bot: CustomBot) -> bool:
     return True
 
 
-def finish_group(chat_id, owner_user_id: int) -> bool:
+def finish_group(chat_id, owner_user_id: int, pause: bool = True) -> bool:
     """The official bot is admin in this chat and the chat belongs to this owner: complete a move
     they asked for. Returns False when there is nothing to complete. Never raises."""
     if not enabled():
@@ -220,6 +224,8 @@ def finish_group(chat_id, owner_user_id: int) -> bool:
         db.session.rollback()
         log.error("[official_move] move failed chat=%s", chat_id, exc_info=True)
         return False
+    if not pause:
+        return True
     try:
         _pause_if_empty(custom_bot)
     except Exception:
@@ -254,6 +260,59 @@ def _telegram_ids(user: User) -> list[str]:
     if user.telegram_user_id:
         ids.append(str(user.telegram_user_id))
     return sorted(set(ids))
+
+
+def _gone(chat: str, twin: Bot) -> bool:
+    """True only when the custom bot certainly no longer serves this chat."""
+    if not twin.is_active:
+        return True
+    try:
+        bot_id = twin.get_token().split(":")[0]
+    except Exception:
+        return False
+    return _member_status(chat, bot_id) in ("left", "kicked")
+
+
+def adopt_if_replaced(chat_id, owner_user_id: int) -> bool:
+    """The owner took their own bot out of the group and the official bot is admin there: hand the
+    group over with its setup, as if they had pressed Move. While both bots are in the group
+    nothing changes. Their own bot is not paused. Never raises."""
+    if not enabled():
+        return False
+    try:
+        chat = str(chat_id)
+        rows = (db.session.query(Group, Bot).join(Bot, Bot.id == Group.bot_id)
+                .filter(Group.telegram_group_id == chat, Bot.user_id == owner_user_id,
+                        Group.moved_to_official_at.is_(None)).all())
+        if not rows or not all(_gone(chat, twin) for _, twin in rows):
+            return False
+        if _member_status(chat, _official_id()) != "administrator":
+            return False
+        owner = db.session.get(User, owner_user_id)
+        tg = TelegramGroup.query.filter_by(telegram_group_id=chat).first()
+        if not owner or not tg or _claim_problem(tg, chat, owner):
+            return False
+        tg.owner_user_id = owner.id
+        for g, _ in rows:
+            g.move_requested_at = datetime.utcnow()
+        db.session.commit()
+        if not finish_group(chat, owner.id, pause=False):
+            # Nobody asked for a move, so do not leave the group marked as waiting for one.
+            for g, _ in rows:
+                g.move_requested_at = None
+            db.session.commit()
+            return False
+        # The setup of the newest bot was copied; older bots that knew the group let go of it too.
+        for g, _ in rows:
+            if g.moved_to_official_at is None:
+                g.moved_to_official_at, g.move_requested_at = datetime.utcnow(), None
+                MOVED.add((g.bot_id, chat))
+        db.session.commit()
+        return True
+    except Exception:
+        db.session.rollback()
+        log.error("[official_move] hand-over after a swap failed chat=%s", chat_id, exc_info=True)
+        return False
 
 
 def _claim_problem(tg: TelegramGroup | None, chat: str, user: User) -> str | None:

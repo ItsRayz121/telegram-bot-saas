@@ -3293,6 +3293,20 @@ class BotInstance:
         new_status = result.new_chat_member.status
         added_by = result.from_user
 
+        if new_status in ("left", "kicked") and self.app_context:
+            # The official bot was added first and this bot removed after: hand the group over.
+            def _adopt():
+                with self.app_context.app_context():
+                    from .models import Bot
+                    from .official_move import adopt_if_replaced
+                    rec = Bot.query.get(self.bot_id)
+                    return bool(rec) and adopt_if_replaced(chat.id, rec.user_id)
+            try:
+                await asyncio.to_thread(_adopt)
+            except Exception:
+                logger.warning("Bot %s: hand-over of chat %s failed", self.bot_id, chat.id, exc_info=True)
+            return
+
         if new_status in ("member", "administrator"):
             is_custom_bot = False
             hub_bot_id = None

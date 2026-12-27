@@ -26,7 +26,7 @@ import access
 import ai
 from auth import login_required
 from config import Config
-from models import Guild, KnowledgeDocument, MemberWarning, ModerationSettings, ModReport, ProtectionEvent, UserGuild
+from models import Guild, KnowledgeDocument, MemberWarning, ModerationSettings, ModReport, ProtectionEvent, UserGuild, with_avatars
 
 _AI_CATEGORIES = ("smart_mod", "smart_promo", "image_ai", "image_nsfw", "ask", "ai", "escalation")
 
@@ -985,7 +985,7 @@ def list_events(guild_id: int):
         .limit(limit)
         .all()
     )
-    return jsonify(events=[e.to_dict() for e in events], total=total, offset=offset, limit=limit)
+    return jsonify(events=with_avatars(g.db, guild_id, [e.to_dict() for e in events]), total=total, offset=offset, limit=limit)
 
 
 @protection_bp.get("/api/guilds/<int:guild_id>/ai-status")
@@ -1053,7 +1053,7 @@ def list_warnings(guild_id: int):
     uid = int(user_id) if user_id and user_id.isdigit() else None
     limit = _as_int(request.args.get("limit", 50), 50, 1, 200)
     rows = moderation_runtime.list_warnings(g.db, guild_id, uid, limit)
-    return jsonify(warnings=[w.to_dict() for w in rows])
+    return jsonify(warnings=with_avatars(g.db, guild_id, [w.to_dict() for w in rows]))
 
 
 @protection_bp.delete("/api/guilds/<int:guild_id>/warnings/<int:warning_id>")

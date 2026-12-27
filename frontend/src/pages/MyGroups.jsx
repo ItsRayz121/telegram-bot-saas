@@ -286,20 +286,6 @@ export default function MyGroups() {
       />
 
       <Container maxWidth="xl" sx={{ py: 2.5 }}>
-        {/* Filter context banner — shown only when scoped to a bot */}
-        {botTypeFilter === 'official' && (
-          <Alert
-            severity="info"
-            icon={<Groups fontSize="small" />}
-            sx={{ mb: 2, borderRadius: 2, alignItems: 'center', '& .MuiAlert-message': { minWidth: 0 } }}
-          >
-            <strong>@{BOT_USERNAME}</strong> groups only.{' '}
-            <Button size="small" sx={{ p: 0, minWidth: 0, textTransform: 'none', fontWeight: 600, verticalAlign: 'baseline' }} onClick={() => navigate('/groups')}>
-              View all groups
-            </Button>
-          </Alert>
-        )}
-
         {botTypeFilter !== 'official' && <AppPlatformSwitch section="communities" active="telegram" />}
 
         {/* Toolbar: share-a-bot on the left, guide "?" and refresh on the right,

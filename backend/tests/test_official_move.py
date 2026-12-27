@@ -155,6 +155,60 @@ def test_adding_the_official_bot_moves_only_groups_the_owner_asked_for(env):
     assert mv.finish_group(A, env["user"].id) is False
 
 
+def swapped_by_hand(env, monkeypatch, chat=A, own="left", owner_admin=True):
+    monkeypatch.setattr(Bot, "get_token", lambda self: "555:tok")
+    db.session.add(TelegramGroup(telegram_group_id=chat, title="g", owner_user_id=env["user"].id,
+                                 linked_via_bot_type="custom", linked_bot_id=env["bot"].id, settings={}))
+    db.session.commit()
+    bot_is_admin(env, chat, owner_admin=owner_admin)
+    env["tg"][(chat, "555")] = own
+
+
+def test_swapping_the_bots_by_hand_keeps_the_setup_and_survives_a_restart(env, monkeypatch):
+    swapped_by_hand(env, monkeypatch)
+    assert mv.adopt_if_replaced(A, env["user"].id) is True
+    reconcile_custom_bots(db)
+    tg = official(A)
+    assert (tg.linked_via_bot_type, tg.linked_bot_id) == ("official", None)
+    assert tg.settings["welcome"]["message"] == "Hi from Acme"
+    assert env["bot"].status == "active"                       # their own bot is not paused
+    assert mv.adopt_if_replaced(A, env["user"].id) is False    # once
+
+
+@pytest.mark.parametrize("own", ["administrator", "member", None])
+def test_a_custom_bot_still_in_the_group_or_unknown_keeps_it(env, monkeypatch, own):
+    swapped_by_hand(env, monkeypatch, own=own)
+    assert mv.adopt_if_replaced(A, env["user"].id) is False
+    assert group(A).moved_to_official_at is None and group(A).move_requested_at is None
+
+
+def test_a_swap_needs_proof_that_the_group_is_theirs(env, monkeypatch):
+    swapped_by_hand(env, monkeypatch, owner_admin=False)
+    assert mv.adopt_if_replaced(A, env["user"].id) is False
+
+
+def test_a_swap_that_cannot_finish_leaves_no_move_request_behind(env, monkeypatch):
+    swapped_by_hand(env, monkeypatch)
+    CustomBot.query.delete()
+    db.session.commit()
+    assert mv.adopt_if_replaced(A, env["user"].id) is False
+    assert group(A).move_requested_at is None and group(A).moved_to_official_at is None
+
+
+def test_every_old_bot_lets_go_of_a_swapped_group(env, monkeypatch):
+    old = Bot(user_id=env["user"].id, bot_username="old_bot", bot_name="Old", bot_token="y", is_active=False)
+    db.session.add_all([old, CustomBot(owner_user_id=env["user"].id, bot_username="old_bot",
+                                       bot_token_encrypted="y", status="paused")])
+    db.session.flush()
+    db.session.add(Group(bot_id=old.id, telegram_group_id=A, group_name="GA", settings={}))
+    db.session.commit()
+    swapped_by_hand(env, monkeypatch)
+    assert mv.adopt_if_replaced(A, env["user"].id) is True
+    reconcile_custom_bots(db)
+    assert official(A).linked_via_bot_type == "official"
+    assert official(A).settings["welcome"]["message"] == "Hi from Acme"
+
+
 def test_kill_switch(env, monkeypatch):
     monkeypatch.setenv("CUSTOM_BOT_MOVE_ENABLED", "0")
     group(A).move_requested_at = datetime.utcnow()

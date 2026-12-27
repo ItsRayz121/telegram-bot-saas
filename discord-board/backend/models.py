@@ -547,6 +547,18 @@ class Member(Base):
         }
 
 
+def with_avatars(db, guild_id: int, rows: list[dict], key: str = "user_id") -> list[dict]:
+    """Add avatar_url to rows about people of one server, with a single query. People we have
+    no member row for get none, and the dashboard shows their first letter."""
+    ids = {int(r[key]) for r in rows if str(r.get(key) or "").isdigit()}
+    if ids:
+        pics = {str(m.user_id): m.avatar_url() for m in
+                db.query(Member).filter(Member.guild_id == guild_id, Member.user_id.in_(ids)).all()}
+        for r in rows:
+            r["avatar_url"] = r.get("avatar_url") or pics.get(str(r.get(key)))
+    return rows
+
+
 class XpEvent(Base):
     """Append-only XP ledger: every grant (message, campaign, manual) recorded."""
 

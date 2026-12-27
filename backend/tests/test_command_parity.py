@@ -37,3 +37,11 @@ def test_custom_bots_answer_every_listed_command():
 def test_custom_bots_dont_list_the_assistant_hub_commands():
     assert not _listed(False) & command_table.OFFICIAL_ONLY
     assert command_table.OFFICIAL_ONLY <= _listed(True)
+
+
+def test_the_command_menu_is_the_same_on_both_bots_and_every_entry_is_answered():
+    from backend.bot_features import bot_ui
+    shown = {c.command for f in (bot_ui._private_commands, bot_ui._group_admin_commands) for c in f()}
+    assert shown <= _handled("official_bot.py") and shown <= _handled("bot_manager.py")
+    for name in ("official_bot.py", "bot_manager.py"):
+        assert "apply_scoped_commands(" in open(os.path.join(HERE, name), encoding="utf-8-sig").read()

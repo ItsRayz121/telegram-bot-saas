@@ -20,7 +20,7 @@ from flask import Blueprint, g, jsonify, request
 import access
 import team_direct
 from auth import login_required
-from models import Guild, GuildTeamMember, Member, TeamInvite, User, UserGuild, UserNotification
+from models import Guild, GuildTeamMember, Member, TeamInvite, User, UserGuild, UserNotification, with_avatars
 
 team_bp = Blueprint("team", __name__)
 
@@ -95,12 +95,12 @@ def team(guild_id: int):
     import bot_sharing
     seated = {m.user_id for m in members}
     inherited = [p for p in bot_sharing.people_on(g.db, g.db.get(Guild, guild_id)) if int(p["user_id"]) not in seated]
-    return jsonify(members=[m.to_dict() for m in members],
+    return jsonify(members=with_avatars(g.db, guild_id, [m.to_dict() for m in members]),
                    inherited=inherited,
                    can_edit=can_edit,
                    invites=[i.to_dict() for i in codes],
-                   direct_invites=[i.to_dict() for i in direct],
-                   invitations=[i.to_dict() for i in history],
+                   direct_invites=with_avatars(g.db, guild_id, [i.to_dict() for i in direct], "invitee_discord_id"),
+                   invitations=with_avatars(g.db, guild_id, [i.to_dict() for i in history], "invitee_discord_id"),
                    your_role=role,
                    enabled=access.team_access_enabled(),
                    direct_enabled=team_direct.direct_invites_enabled())

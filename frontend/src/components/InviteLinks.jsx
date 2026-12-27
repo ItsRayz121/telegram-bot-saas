@@ -121,29 +121,30 @@ export default function InviteLinks({ botId, groupId }) {
   return (
     <Box sx={{ width: '100%' }}>
       {/* Header */}
-      {/* Two rows: title + action, then the period filter. Nothing squeezes on a phone. */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
-        <Typography variant="h6" fontWeight={600}>Invite links</Typography>
-        <HelpTip title="Invite links">
-          Make a named link for each place you share the group, and see how many people joined through it.
-          Members can also make one with /invitelink [name] in the group. Join counts need the bot to be an
-          admin with the "Invite users" right.
-        </HelpTip>
-        <Box sx={{ flex: 1 }} />
-        <Button variant="contained" startIcon={<Add />} onClick={() => setOpen(true)}>
-          Create link
-        </Button>
-      </Box>
+      {/* One row, also on a phone: title, period, create (just "+" there). */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-        <Typography variant="body2" color="text.secondary">Joins in</Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+          <Typography variant="h6" fontWeight={600} noWrap>Invite links</Typography>
+          <HelpTip title="Invite links">
+            Make a named link for each place you share the group, and see how many people joined through it in the
+            period you pick. Members can also make one with /invitelink [name] in the group. Join counts need the bot
+            to be an admin with the "Invite users" right.
+          </HelpTip>
+        </Box>
+        <Box sx={{ flex: 1 }} />
         <ToggleButtonGroup size="small" exclusive value={timeFilter} aria-label="Joins period"
-          onChange={(_, v) => v && setTimeFilter(v)}>
+          onChange={(_, v) => v && setTimeFilter(v)} sx={{ flexShrink: 0 }}>
           {TIME_FILTERS.map(f => (
-            <ToggleButton key={f.value} value={f.value} aria-label={f.label} sx={{ textTransform: 'none', px: 1.5 }}>
+            <ToggleButton key={f.value} value={f.value} aria-label={f.label} sx={{ textTransform: 'none', px: { xs: 0.9, sm: 1.5 } }}>
               {f.short}
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
+        <Button variant="contained" aria-label="Create link" onClick={() => setOpen(true)}
+          sx={{ flexShrink: 0, whiteSpace: 'nowrap', minWidth: 40, px: { xs: 1, sm: 2 } }}>
+          <Add fontSize="small" />
+          <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, ml: 0.75 }}>Create link</Box>
+        </Button>
       </Box>
 
       {/* Summary stats + top links (same look as the Discord invite dashboard) */}
@@ -151,9 +152,9 @@ export default function InviteLinks({ botId, groupId }) {
         <Box sx={{ display: 'grid', gap: 2, mb: 2 }}>
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' } }}>
             <Kpi icon={<LinkIcon />} tone="#4a9ff5" label="Total links" value={links.length.toLocaleString()} hint={`${revokedLinks.length} revoked`} />
-            <Kpi icon={<CheckCircle />} tone="#3BA55D" label="Active links" value={activeLinks.length.toLocaleString()} hint="Currently usable" />
-            <Kpi icon={<Groups />} tone="#4fb3a5" label="Tracked joins" value={lifetimeJoins.toLocaleString()} hint="All time, all links" />
-            <Kpi icon={<TrendingUp />} tone="#FAA61A" label={currentPeriodLabel} value={periodTotal.toLocaleString()} hint="Joins in selected period" />
+            <Kpi icon={<CheckCircle />} tone="#3BA55D" label="Active links" value={activeLinks.length.toLocaleString()} />
+            <Kpi icon={<Groups />} tone="#4fb3a5" label="Tracked joins" value={lifetimeJoins.toLocaleString()} />
+            <Kpi icon={<TrendingUp />} tone="#FAA61A" label={currentPeriodLabel} value={periodTotal.toLocaleString()} />
           </Box>
           {topLinks.length > 0 && (
             <DashPanel title="Top links" action={<Typography variant="caption" color="text.secondary">Total: {lifetimeJoins.toLocaleString()} joins</Typography>}>

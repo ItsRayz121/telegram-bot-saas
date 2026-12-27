@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Avatar, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer,
   IconButton, InputAdornment, ListItemIcon, ListItemText, Menu, MenuItem, Select, Skeleton, Stack, Table,
   TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup,
   Tooltip, Typography,
@@ -12,6 +12,7 @@ import {
 import { toast } from 'react-toastify';
 import { groupTeam } from '../services/api';
 import HelpTip from './HelpTip';
+import { TgAvatar } from './tgPhotos';
 import {
   ALWAYS_OWNER_ONLY, FILTERS, ROLE_LABEL, ROLE_PERMISSIONS, STAGE_META, buildRows, canInvite, filterCounts,
   fmtDate, fmtDateTime, matchesFilter, matchesSearch, overview, relativeTime, stepsFor, timelineFor,
@@ -63,19 +64,20 @@ function ProgressBar({ row, height = 4, width = 18 }) {
   );
 }
 
-function Person({ row, size = 32 }) {
+function Person({ row, size = 32, children }) {
   const initials = (row.name || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   return (
     <Stack direction="row" spacing={1.25} alignItems="center" sx={{ minWidth: 0 }}>
-      <Avatar sx={(t) => ({
-        width: size, height: size, fontSize: size * 0.4, fontWeight: 600,
+      <TgAvatar photo={row.tgId ? `u:${row.tgId}` : null} sx={(t) => ({
+        width: size, height: size, flexShrink: 0, fontSize: size * 0.4, fontWeight: 600,
         bgcolor: alpha(t.palette.primary.main, 0.18), color: t.palette.primary.light,
-      })}>{initials}</Avatar>
+      })}>{initials}</TgAvatar>
       <Box sx={{ minWidth: 0 }}>
         <Typography variant="body2" fontWeight={600} noWrap>{row.name}</Typography>
         <Typography variant="caption" color="text.secondary" noWrap display="block">
           {row.username ? `@${row.username}` : (row.email || (row.tgId ? `ID ${row.tgId}` : ''))}
         </Typography>
+        {children}
       </Box>
     </Stack>
   );
@@ -717,8 +719,8 @@ export default function TeamAccessDashboard({ group, onJoinCode, scopeNote = '' 
       <Box aria-busy="true" aria-label="Loading team access">
         <Skeleton width={180} height={36} />
         <Skeleton width={320} height={20} sx={{ mb: 2 }} />
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2,1fr)', md: 'repeat(4,1fr)' }, gap: 1.5, mb: 2 }}>
-          {[0, 1, 2, 3].map((i) => <Skeleton key={i} variant="rounded" height={84} />)}
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2,1fr)', gap: 1.5, mb: 2 }}>
+          {[0, 1].map((i) => <Skeleton key={i} variant="rounded" height={84} />)}
         </Box>
         {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} height={52} />)}
       </Box>
@@ -782,14 +784,10 @@ export default function TeamAccessDashboard({ group, onJoinCode, scopeNote = '' 
       )}
 
       {/* Overview */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2,minmax(0,1fr))', md: 'repeat(4,minmax(0,1fr))' }, gap: 1.5, mb: 2.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 1.5, mb: 2 }}>
         <Metric label="Active members" value={`${stats.active} / ${stats.max}`}
           sub={stats.reserved ? `${stats.reserved} more reserved by invites/codes` : `${stats.max - stats.active} slots free`} />
         <Metric label="Pending invitations" value={stats.pending} sub={stats.pending ? 'Waiting to accept' : 'None waiting'} />
-        <Metric label="Bot-ready admins" value={stats.botReady ?? '—'}
-          sub={stats.adminCount != null ? `of ${stats.adminCount} administrators` : 'Admin list unavailable'} />
-        <Metric label="Haven’t started the bot" value={stats.notStarted ?? '—'}
-          sub={stats.notStarted ? 'Can’t be invited yet' : stats.notStarted === 0 ? 'Everyone is ready' : 'Admin list unavailable'} />
       </Box>
 
       {/* Toolbar */}
@@ -797,7 +795,9 @@ export default function TeamAccessDashboard({ group, onJoinCode, scopeNote = '' 
         {/* Equal-width chips: a grid, so "All" is as wide as "Not started". */}
         <Box role="group" aria-label="Filter administrators" sx={{
           display: 'grid', gap: 0.75, flex: 1,
-          gridTemplateColumns: { xs: 'repeat(3, minmax(0,1fr))', sm: `repeat(${FILTERS.length}, minmax(0,1fr))` },
+          // On a phone: three chips, then two, both rows full width.
+          '& > *': { gridColumn: { xs: 'span 2', sm: 'auto' } }, '& > :nth-of-type(n+4)': { gridColumn: { xs: 'span 3', sm: 'auto' } },
+          gridTemplateColumns: { xs: 'repeat(6, minmax(0,1fr))', sm: `repeat(${FILTERS.length}, minmax(0,1fr))` },
           maxWidth: { md: 120 * FILTERS.length },
         }}>
           {FILTERS.map((f) => {
@@ -823,15 +823,15 @@ export default function TeamAccessDashboard({ group, onJoinCode, scopeNote = '' 
       </Stack>
 
       {/* Unified table */}
-      <TableContainer sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper' }}>
+      <TableContainer sx={{ overflowX: 'hidden', border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper' }}>
         <Table size="small" aria-label="Group administrators and team access">
           <TableHead>
             <TableRow sx={{ '& th': { color: 'text.secondary', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', borderColor: 'divider' } }}>
               <TableCell>Administrator</TableCell>
-              <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Bot</TableCell>
-              <TableCell>Invitation</TableCell>
+              <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Bot</TableCell>
+              <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Invitation</TableCell>
               <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Role</TableCell>
-              <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Expires</TableCell>
+              <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Expires</TableCell>
               <TableCell align="right"><span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Actions</span></TableCell>
             </TableRow>
           </TableHead>
@@ -847,9 +847,14 @@ export default function TeamAccessDashboard({ group, onJoinCode, scopeNote = '' 
                   }}
                   aria-label={`${row.name}, ${STAGE_META[row.stage].label}. Open details`}
                   sx={{ cursor: 'pointer', '& td': { borderColor: 'divider', py: 1.1 }, '&:last-child td': { border: 0 }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
-                  <TableCell sx={{ maxWidth: { xs: 170, sm: 260 } }}><Person row={row} /></TableCell>
-                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}><BotStatus row={row} /></TableCell>
-                  <TableCell>
+                  {/* Takes what the other columns leave and cuts long names, so the table never scrolls sideways. */}
+                  <TableCell sx={{ width: '100%', maxWidth: 0, pr: { xs: 0.5, sm: 2 } }}>
+                    <Person row={row}>
+                      <Box sx={{ display: { xs: 'block', sm: 'none' }, mt: 0.5 }}><StageBadge row={row} /></Box>
+                    </Person>
+                  </TableCell>
+                  <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' }, whiteSpace: 'nowrap' }}><BotStatus row={row} /></TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                     <Stack spacing={0.75} alignItems="flex-start">
                       <StageBadge row={row} />
                       {row.stage !== 'inherited' && <ProgressBar row={row} />}
@@ -859,8 +864,8 @@ export default function TeamAccessDashboard({ group, onJoinCode, scopeNote = '' 
                     {role ? <Badge tone={role === 'manager' ? 'info' : 'neutral'}>{ROLE_LABEL[role] || role}</Badge>
                       : <Typography variant="caption" color="text.disabled">—</Typography>}
                   </TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, whiteSpace: 'nowrap' }}><ExpiryCell row={row} /></TableCell>
-                  <TableCell align="right" onClick={(e) => e.stopPropagation()} sx={{ whiteSpace: 'nowrap' }}>
+                  <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' }, whiteSpace: 'nowrap' }}><ExpiryCell row={row} /></TableCell>
+                  <TableCell align="right" onClick={(e) => e.stopPropagation()} sx={{ whiteSpace: 'nowrap', pl: { xs: 0.5, sm: 2 }, pr: { xs: 1, sm: 2 } }}>
                     {primaryAction(row)}
                     {hasMenu(row) && (
                       <IconButton size="small" aria-label={`More actions for ${row.name}`} aria-haspopup="menu" disabled={!!acting}
@@ -900,7 +905,9 @@ export default function TeamAccessDashboard({ group, onJoinCode, scopeNote = '' 
       </TableContainer>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
         <Typography variant="caption" color="text.disabled" aria-live="polite">{`${visible.length} of ${rows.length}`}</Typography>
-        <HelpTip kind="info" title="About this list" size="small">Pending invitations refresh automatically.</HelpTip>
+        <HelpTip kind="info" title="About this list" size="small">
+          Pending invitations refresh automatically. Someone marked “Not started” has to open the bot and press Start before you can invite them.
+        </HelpTip>
       </Box>
 
       {/* Row menu */}

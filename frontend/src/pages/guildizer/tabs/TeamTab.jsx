@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box, Card, CardContent, Typography, CircularProgress, Alert, List, ListItem,
-  ListItemText, Stack, IconButton, Button, Tooltip, Chip, TextField, MenuItem, Divider,
+  ListItemText, Avatar, Stack, IconButton, Button, Tooltip, Chip, TextField, MenuItem, Divider,
 } from '@mui/material';
 import { Delete, Add, ContentCopy, Send } from '@mui/icons-material';
 import guildizerApi from '../../../services/guildizerApi';
@@ -23,6 +23,10 @@ function RoleSelect({ value, onChange, disabled, label = 'Role' }) {
       <MenuItem value="viewer">Viewer</MenuItem>
     </TextField>
   );
+}
+
+function Pic({ url, name }) {
+  return <Avatar src={url || undefined} alt="" sx={{ width: 28, height: 28, fontSize: 13, mr: 1, flexShrink: 0 }}>{(String(name || '?')[0] || '?').toUpperCase()}</Avatar>;
 }
 
 export default function TeamTab({ guildId }) {
@@ -124,6 +128,7 @@ export default function TeamTab({ guildId }) {
                         <Button size="small" variant="contained" startIcon={<Send />} disabled={busy}
                           onClick={() => sendDirect(m)}>Invite</Button>
                       )}>
+                  <Pic url={m.avatar_url} name={m.username} />
                   <ListItemText primary={m.username || m.user_id} />
                 </ListItem>
               ))}
@@ -181,6 +186,7 @@ export default function TeamTab({ guildId }) {
                   </IconButton>
                 )}>
                 <Chip size="small" variant="outlined" label={i.role} sx={{ mr: 1 }} />
+                <Pic url={i.avatar_url} name={i.invitee_name} />
                 <ListItemText primary={i.invitee_name || i.invitee_discord_id}
                   secondary={`expires ${new Date(i.expires_at).toLocaleString()}`} />
               </ListItem>
@@ -211,6 +217,7 @@ export default function TeamTab({ guildId }) {
                   <MenuItem value="viewer">Viewer</MenuItem>
                 </TextField>
               )}
+            <Pic url={m.avatar_url} name={m.username} />
             <ListItemText primary={m.username || m.user_id}
               secondary={`since ${m.created_at ? new Date(m.created_at).toLocaleDateString() : ''}`} />
           </ListItem>
@@ -234,6 +241,7 @@ export default function TeamTab({ guildId }) {
                     Block
                   </Button>
                 ))}>
+                <Pic url={p.avatar_url} name={p.full_name} />
                 <ListItemText primary={p.full_name}
                   secondary={`${p.blocked ? 'blocked on this server' : p.role}${p.shared_by ? ` · shared by ${p.shared_by}` : ''}`} />
               </ListItem>
@@ -249,6 +257,7 @@ export default function TeamTab({ guildId }) {
             {team.invitations.map((i) => (
               <ListItem key={i.id} disableGutters>
                 <Chip size="small" color={STATUS_COLOR[i.status] || 'default'} label={i.status} sx={{ mr: 1, minWidth: 78 }} />
+                <Pic url={i.avatar_url} name={i.invitee_name} />
                 <ListItemText primary={`${i.invitee_name || i.invitee_discord_id} · ${i.role}`} />
               </ListItem>
             ))}

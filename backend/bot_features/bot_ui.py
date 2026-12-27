@@ -152,6 +152,7 @@ def _group_member_commands():
     return [
         BotCommand("rank",        "Check your XP and level"),
         BotCommand("leaderboard", "Top members by XP"),
+        BotCommand("warnings",    "Check a user's warnings"),
         BotCommand("report",      "Report a message (reply to it)"),
     ]
 
@@ -170,40 +171,6 @@ def _group_admin_commands():
     ]
 
 
-# ── Official bot command sets ────────────────────────────────────────────────
-# The official bot has a slightly different handler set (e.g. /xp instead of /rank,
-# /warnings check) so it gets its own lists — same role-scoping pattern.
-
-def _official_private_commands():
-    return [
-        BotCommand("start",     "Open the companion hub"),
-        BotCommand("help",      "Setup guide"),
-        BotCommand("linkgroup", "Link this group (run inside the group)"),
-        BotCommand("status",    "Check bot status (run inside the group)"),
-    ]
-
-
-def _official_group_member_commands():
-    return [
-        BotCommand("xp",          "Check your XP and level"),
-        BotCommand("leaderboard", "Top members by XP"),
-        BotCommand("warnings",    "Check a user's warnings"),
-    ]
-
-
-def _official_group_admin_commands():
-    return _official_group_member_commands() + [
-        BotCommand("warn",    "Warn a user"),
-        BotCommand("ban",     "Ban a user"),
-        BotCommand("kick",    "Kick a user"),
-        BotCommand("mute",    "Mute a user"),
-        BotCommand("unmute",  "Unmute a user"),
-        BotCommand("tempban", "Temp-ban a user"),
-        BotCommand("purge",   "Delete the last N messages"),
-        BotCommand("status",  "Check bot status"),
-    ]
-
-
 async def _apply_scoped(bot, private, member, admin):
     """Set role/scoped command menus. Best-effort; never raises."""
     try:
@@ -218,17 +185,10 @@ async def _apply_scoped(bot, private, member, admin):
 
 
 async def apply_scoped_commands(bot):
-    """Custom/community bots — role-scoped command menus (members vs admins)."""
+    """Role-scoped menus (members vs admins). The official bot and every custom bot show the same
+    ones, so nothing changes for a group's members when its bot is swapped."""
     return await _apply_scoped(
         bot, _private_commands(), _group_member_commands(), _group_admin_commands()
-    )
-
-
-async def apply_official_scoped_commands(bot):
-    """Official Telegizer bot — role-scoped command menus (members vs admins)."""
-    return await _apply_scoped(
-        bot, _official_private_commands(),
-        _official_group_member_commands(), _official_group_admin_commands(),
     )
 
 

@@ -45,7 +45,7 @@ import InviteRewardField from '../components/InviteRewardField';
 import RuleRow, { RuleHead } from '../components/RuleRow';
 import AdminMultiSelect from '../components/AdminMultiSelect';
 import CampaignsEntry from '../components/CampaignsEntry';
-import ForumTopicSelector from '../components/ForumTopicSelector';
+import ForumTopicSelector, { TOPIC_HELP } from '../components/ForumTopicSelector';
 import TimezoneSelect from '../components/TimezoneSelect';
 import TrustedBotsEditor from '../components/TrustedBotsEditor';
 import Reports from '../components/reports/Reports';
@@ -64,7 +64,7 @@ import PlanGate from '../components/PlanGate';
 import { UiPrefsProvider, useUiPrefs } from '../context/UiPrefsContext';
 import CollapsibleCard from '../components/CollapsibleCard';
 import CommandManagementTable, { useCommandTable } from '../components/CommandManagementTable';
-import HelpTip from '../components/HelpTip';
+import HelpTip, { fieldHelp } from '../components/HelpTip';
 import DurationPicker from '../components/DurationPicker';
 import WarningEscalationCard from '../components/WarningEscalationCard';
 import RankCardStyle from '../components/RankCardStyle';
@@ -90,7 +90,7 @@ import { EscalationCards } from '../components/EscalationActivity';
 import BlockedWordPresets from '../components/BlockedWordPresets';
 import SettingsTransfer from '../components/SettingsTransfer';
 import { TELEGRAM_PACKS } from '../data/blockedWordPacks';
-import { TelegramBotIdentity, TgAvatar, groupPhotoKey } from '../components/tgPhotos';
+import { PersonPic, TelegramBotIdentity, TgAvatar, groupPhotoKey } from '../components/tgPhotos';
 
 const MEMBER_FILTER_LABEL = {
   active: 'active in this period', new: 'joined in this period', left: 'left in this period',
@@ -2145,7 +2145,7 @@ function GroupSettingsInner() {
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
                 <Typography variant="subtitle2" fontWeight={600}>Where to verify</Typography>
-                <HelpTip title="Verification location">Where the bot posts the challenge when someone joins: the group itself, a forum topic, a separate verification group, or a channel.</HelpTip>
+                <HelpTip title="Verification location">Where the bot posts the challenge when someone joins: the group itself, a forum topic, a separate verification group, or a channel. The bot must be an admin there, or at least a member that can send messages.</HelpTip>
               </Box>
               <FormControl fullWidth sx={{ mb: 2 }}>
                 <InputLabel>Verification location</InputLabel>
@@ -2171,7 +2171,7 @@ function GroupSettingsInner() {
                     const parsed = parseTopicInput(e.target.value);
                     updateSetting('verification.destination_topic_id', parsed ? String(parsed) : e.target.value);
                   }}
-                  helperText="Paste a Telegram topic link or enter the topic ID. Leave blank for main group chat."
+                  InputProps={fieldHelp('Topic', TOPIC_HELP)}
                   sx={{ mb: 2 }}
                 />
               )}
@@ -2182,20 +2182,12 @@ function GroupSettingsInner() {
                   sx={{ mb: 2 }}
                   value={v.destination_chat_id || ''}
                   onChange={(e) => updateSetting('verification.destination_chat_id', e.target.value)}
-                  helperText={
-                    v.destination === 'channel'
-                      ? 'Telegram channel ID (e.g. -1001234567890). Bot must be an admin there.'
-                      : 'Telegram group ID (e.g. -1001234567890). Bot must be a member there.'
-                  } />
+                  placeholder="-1001234567890"
+                  InputProps={v.destination === 'channel'
+                    ? fieldHelp('Channel ID', 'The Telegram channel ID, for example -1001234567890. The bot must be an admin there.')
+                    : fieldHelp('Group ID', 'The Telegram group ID, for example -1001234567890. The bot must be a member there.')} />
               )}
 
-              {v.destination && v.destination !== 'same_group' && (
-                <Alert severity="info" icon={false}>
-                  <Typography variant="caption">
-                    Make sure @telegizer_bot is an admin (or at least a member) in the destination and has permission to send messages.
-                  </Typography>
-                </Alert>
-              )}
           </CollapsibleCard>
 
           <CollapsibleCard id="tg.members.join_requests" status={!!settingsData.join_requests?.enabled} title="Join requests"
@@ -2346,7 +2338,7 @@ function GroupSettingsInner() {
                         const parsed = parseTopicInput(e.target.value);
                         updateSetting('levels.levelup_topic_id', parsed ? String(parsed) : e.target.value);
                       }}
-                      helperText="Paste a Telegram topic link or enter the topic ID. Leave blank for main group chat."
+                      InputProps={fieldHelp('Topic', TOPIC_HELP)}
                     />
                   </Grid>
                   <Grid item xs={12} sm={8}>
@@ -2858,6 +2850,7 @@ function GroupSettingsInner() {
                               updateSetting('escalation.admin_ids', newIds);
                             }}>
                             <Switch size="small" checked={selected} disabled={!admin.can_dm} onChange={() => {}} />
+                            <PersonPic id={admin.user_id} name={admin.first_name} />
                             <Box sx={{ flexGrow: 1 }}>
                               <Typography variant="body2" fontWeight={500} sx={{ lineHeight: 1.2 }}>
                                 {admin.first_name}{admin.username ? ` (@${admin.username})` : ''}
@@ -2961,22 +2954,23 @@ function GroupSettingsInner() {
         {/* ANALYTICS › Members Directory */}
         {cat === 'analytics' && subTab === 0 && (
           <>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                <Typography variant="h6" fontWeight={600} component="h2">Members</Typography>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1.5 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0 }}>
+                <Typography variant="h6" fontWeight={600} component="h2" noWrap>Members</Typography>
                 <HelpTip kind="info" title="Members">
                   The numbers cover the whole group for the selected period, not just this page. Tap a number to list those members below.
+                  CRM opens the same people with engagement scores, tags and your private notes.
                 </HelpTip>
               </Box>
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              <Box sx={{ display: 'flex', gap: 0.75, flexShrink: 0, '& .MuiButton-root': { whiteSpace: 'nowrap', px: { xs: 1, sm: 1.5 } } }}>
                 <Button size="small" variant="outlined" startIcon={<People fontSize="small" />}
                   onClick={() => navigate(isOfficial ? `/groups/${groupId}/crm` : `/bot/${botId}/group/${groupId}/crm`)}>
-                  Open CRM view
+                  CRM
                 </Button>
                 <Button size="small" variant="outlined"
                   startIcon={exporting === 'members' ? <CircularProgress size={14} /> : <FileDownload fontSize="small" />}
                   onClick={exportMembersCSV} disabled={!membersTotal || !!exporting}>
-                  {exporting === 'members' ? 'Exporting…' : `Export ${membersFilter || membersSearch ? 'filtered' : 'all'} (${membersTotal.toLocaleString()})`}
+                  {exporting === 'members' ? 'Exporting…' : `Export (${membersTotal.toLocaleString()})`}
                 </Button>
               </Box>
             </Box>
@@ -3105,7 +3099,8 @@ function GroupSettingsInner() {
                           />
                         </Box>
                       </Box>
-                      <Typography variant="caption" display="block">
+                      <Typography variant="caption" component="div" sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}>
+                        <PersonPic id={log.target_user_id} name={log.target_username} size={22} />
                         <strong>Target:</strong> {log.target_username ? `@${log.target_username}` : log.target_user_id || '—'}
                         {' · '}<strong>By:</strong> {log.moderator_username ? `@${log.moderator_username}` : log.moderator_id || '—'}
                       </Typography>
@@ -3169,6 +3164,7 @@ function GroupSettingsInner() {
                           </TableCell>
                           <TableCell sx={{ ...cellSx, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             <Typography variant="caption" noWrap>
+                              <PersonPic id={log.target_user_id} name={log.target_username} size={20} inline />
                               {log.target_username ? `@${log.target_username}` : log.target_user_id || '—'}
                             </Typography>
                           </TableCell>
@@ -3294,8 +3290,9 @@ function GroupSettingsInner() {
                         onClick={() => setExpandedWarnId(isExpanded ? null : warning.id)}
                         sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1.5, cursor: 'pointer' }}
                       >
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
-                          <Box sx={{ minWidth: 0 }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                          <PersonPic id={warning.target_user_id} name={warning.full_name || warning.resolved_username || warning.target_username} size={28} />
+                          <Box sx={{ minWidth: 0, flex: 1 }}>
                             <Typography variant="body2" fontWeight={600} noWrap>
                               {warning.full_name
                                 || (warning.resolved_username ? `@${warning.resolved_username}` : null)
@@ -3378,6 +3375,7 @@ function GroupSettingsInner() {
                             >
                               <TableCell sx={cellSx}>
                                 <Typography variant="caption" fontWeight={600} noWrap title={warning.target_user_id || ''}>
+                                  <PersonPic id={warning.target_user_id} name={warning.full_name || warning.resolved_username || warning.target_username} size={20} inline />
                                   {warning.full_name
                                     || (warning.resolved_username ? `@${warning.resolved_username}` : null)
                                     || (warning.target_username ? `@${warning.target_username}` : warning.target_user_id)}
@@ -3612,13 +3610,14 @@ function GroupSettingsInner() {
                               }}
                             >
                               <Switch size="small" checked={selected} disabled={!admin.can_dm} onChange={() => {}} sx={{ flexShrink: 0 }} />
+                              <PersonPic id={admin.user_id} name={admin.first_name} />
                               <Typography variant="body2" sx={{ flexGrow: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {admin.first_name}{admin.username ? ` (@${admin.username})` : ''}
                               </Typography>
                               <Box sx={{ flexShrink: 0, width: { xs: 108, sm: 132 }, display: 'flex', justifyContent: 'flex-end' }}>
                                 {admin.can_dm
                                   ? <Chip label="Can receive DM" color="success" size="small" sx={{ maxWidth: '100%', '& .MuiChip-label': { px: 0.75, fontSize: '0.6875rem' } }} />
-                                  : <Tooltip title="Ask this admin to open @telegizer_bot and press Start.">
+                                  : <Tooltip title="Ask this admin to open the bot and press Start.">
                                       <Chip label="Must start bot" color="warning" size="small" sx={{ maxWidth: '100%', '& .MuiChip-label': { px: 0.75, fontSize: '0.6875rem' } }} />
                                     </Tooltip>
                                 }
