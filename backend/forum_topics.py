@@ -92,12 +92,13 @@ def clean_fake_topics(limit=50):
     """
     if os.environ.get("FAKE_TOPIC_CLEANUP_ENABLED", "1").strip().lower() in ("0", "false", "off", "no"):
         return 0
+    from sqlalchemy import func
     from .config import Config
     from .models import db, GroupForumTopic, TelegramGroup
     token = (Config.TELEGRAM_BOT_TOKEN or "").strip()
     first = TelegramGroup.settings[("command_routing", "topics", 0, "thread_id")].as_string()
     rows = (db.session.query(TelegramGroup.id, TelegramGroup.telegram_group_id)
-            .filter(first.isnot(None)).order_by(TelegramGroup.id).limit(limit).all())
+            .filter(first.isnot(None)).order_by(func.random()).limit(limit).all())     # so every group gets a turn
     db.session.commit()                      # hold no transaction open while asking Telegram
     cleaned = 0
     for gid, chat_id in rows:

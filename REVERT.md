@@ -6243,6 +6243,31 @@ git push origin main
 - Each "any work?" answer turns on for due work, and all answers turn on if the question fails (`test_work_pulse.py`).
 - A job that keeps failing repeats 4 times in 2 hours, not 120 times (`test_work_pulse.py`).
 
+## Pictures never hold up the dashboard, and fake topics are cleaned in every group (find the sha with `git log --grep "hold up the dashboard"`)
+**Date:** 2026-12-27 · **Risk:** low · **Touches:** data deletion (fake topics only), `/api/photos`
+
+### What changed
+- Only one picture request at a time waits for Telegram (up to 1.5 s). The web service has four request threads, so several people opening a campaign together could make every page wait. The others are told "pending" and ask again 2 seconds later.
+- The daily fake-topic clean-up picks its 50 groups at random. It always took the same first 50, so later groups might never have been cleaned. What may be deleted has not changed.
+
+### To revert
+```bash
+git log --oneline --grep "hold up the dashboard"
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old waiting and the old order.
+- ⚠️ Deleted fake topic entries do not come back. They were reply threads, not real topics.
+
+### Kill switch
+- `TELEGRAM_PHOTOS=0`: letters instead of pictures. `FAKE_TOPIC_CLEANUP_ENABLED=0`: no clean-up.
+
+### Safety properties (verified, not assumed)
+- A second picture request answers at once while the first waits (`test_photos.py`).
+- A group behind many real forums still gets its turn (`test_light_scans.py`).
+
 ## Template — copy this for the next change
 
 ```markdown

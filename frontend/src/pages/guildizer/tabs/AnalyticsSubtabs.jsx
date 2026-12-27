@@ -386,7 +386,7 @@ function EventFeed({ guildId, title, help, limit, filter, showActions, bare, emp
               sx={{ p: 1, borderRadius: 2, cursor: 'pointer', minWidth: 0 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
                 <Chip size="small" variant="outlined" color={ACTION_COLOR[e.action] || 'default'} label={e.action || '—'} sx={{ flexShrink: 0 }} />
-                <Pic row={e} />
+                {e.user_id && <Pic row={e} />}
                 <Typography variant="body2" fontWeight={600} noWrap sx={{ flex: 1, minWidth: 0 }}>{e.username || e.user_id || '—'}</Typography>
                 <Typography variant="caption" color="text.disabled" sx={{ flexShrink: 0 }}>{when(e.created_at)}</Typography>
                 {showActions && (

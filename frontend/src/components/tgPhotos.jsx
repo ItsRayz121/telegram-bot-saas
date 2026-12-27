@@ -10,7 +10,7 @@ import { BotIdentityContext } from './botIdentity';
  *       lg:<bot id>:<group id> · b:<bot id> · cb:<custom bot id> · hb:<Echo bot id> · hg:<Echo group id>
  */
 const BATCH = 40;
-const TRIES = 10;          // a full page of new members takes Telegram up to ~20 s
+const TRIES = 15;          // a full page of new members takes Telegram up to ~20 s, longer when several people open one at once
 const store = new Map();       // "scope|key" -> { src, name, tries }
 const listeners = new Set();
 let queue = new Set();
@@ -94,9 +94,10 @@ export function TgAvatar({ photo, children, ...props }) {
 
 /**
  * The small round picture next to a person's name in any list; their first letter until it loads.
- * Telegram: found by `id`. Discord: the API sends the address, pass it as `src`.
+ * Telegram: found by `id`. Discord: the API sends the address, pass it as `src`. Nobody: nothing.
  */
 export function PersonPic({ id, name, src, size = 24, inline = false }) {
+  if (!id && !name) return null;
   const letter = (String(name || id || '?').replace(/^@/, '')[0] || '?').toUpperCase();
   return (
     <TgAvatar photo={!src && /^\d+$/.test(String(id ?? '')) ? `u:${id}` : null} {...(src ? { src } : null)} sx={{

@@ -4,6 +4,7 @@ Run from the repo root:  python -m pytest backend/tests/test_photos.py
 """
 import io
 import os
+import threading
 import time
 
 from cryptography.fernet import Fernet
@@ -114,6 +115,26 @@ def test_slow_pictures_are_pending_then_ready(env, monkeypatch):
     assert r.get_json() == {"photos": {}, "pending": [f"g:{CHAT}"]} and r.headers["Cache-Control"] == "no-store"
     time.sleep(0.8)
     assert env["get"](env["me"], [f"g:{CHAT}"]).get_json()["photos"] == {f"g:{CHAT}": "data:late"}
+
+
+def test_only_one_request_at_a_time_waits_for_telegram(env, monkeypatch):
+    gate = threading.Event()
+    monkeypatch.setattr(photos, "WAIT_SECONDS", 5)
+    monkeypatch.setattr(photos, "_load", lambda token, what: gate.wait(5) and f"data:{what}")
+    first = threading.Thread(target=photos.fetch, args=({"a": (TOKEN, "user:1")},))
+    first.start()
+    try:
+        for _ in range(100):                              # until the first one is waiting
+            if photos._may_wait._value == 0:
+                break
+            time.sleep(0.02)
+        start = time.monotonic()
+        assert photos.fetch({"b": (TOKEN, "user:2")}) == ({}, ["b"], False)
+        assert time.monotonic() - start < 1
+    finally:
+        gate.set()
+        first.join(5)
+    assert photos.fetch({"b": (TOKEN, "user:2")})[0] == {"b": "data:user:2"}      # and the turn is given back
 
 
 def test_errors_are_retried_soon_and_switch_off(env, monkeypatch):

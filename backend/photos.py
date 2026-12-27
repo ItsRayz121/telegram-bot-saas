@@ -6,8 +6,9 @@ shrinks it to a 96 px WebP (about 3 KB) and keeps it in memory for a day. Tokens
 Telegram file links never leave the server; nothing is stored in the database.
 
 A request never waits long for Telegram: what isn't ready is returned as "pending" and
-the page asks again. Fetching runs on a few background threads, because the web service
-has only four request threads in total.
+the page asks again. Fetching runs on a few background threads, and only one request at a time
+waits for it, because the web service has only four request threads in total: ten people opening
+a campaign together must not hold up everything else.
 
 Keys ("scope" names the group for u: keys, and must be one the user can open):
     u:<user id>      a member or admin of the scope group     bot  the bot running that group
@@ -42,6 +43,7 @@ _cache = OrderedDict()        # (token id, what) -> (expires, data uri | None, l
 _running = {}                 # (token id, what) -> Future
 _lock = threading.Lock()
 _pool = None
+_may_wait = threading.Semaphore(1)       # the others answer "pending" at once
 
 
 def enabled() -> bool:
@@ -164,8 +166,11 @@ def fetch(jobs):
                     _pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="tg-photo")
                 _running[slot] = _pool.submit(_job, slot, token, what)
             futures.append(_running[slot])
-    if futures:
-        wait(futures, timeout=WAIT_SECONDS)
+    if futures and _may_wait.acquire(blocking=False):
+        try:
+            wait(futures, timeout=WAIT_SECONDS)
+        finally:
+            _may_wait.release()
     with _lock:
         hits = {k: _cache[s] for k, s in slots.items() if s in _cache}
     return ({k: h[1] for k, h in hits.items()}, [k for k in jobs if k not in hits],

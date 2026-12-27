@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TgAvatar, TelegramBotIdentity, groupPhotoKey, scopeFromPath } from './tgPhotos';
+import { PersonPic, TgAvatar, TelegramBotIdentity, groupPhotoKey, scopeFromPath } from './tgPhotos';
 import { useBotIdentity } from './botIdentity';
 
 const get = vi.hoisted(() => vi.fn());
@@ -34,6 +34,11 @@ describe('Telegram pictures', () => {
     expect(host.textContent).toBe('B');
     expect(get).toHaveBeenCalledTimes(1);
     expect(get.mock.calls[0][1].params).toEqual({ keys: 'u:1,u:2', scope: 'official:-1007' });
+  });
+
+  it('shows no picture when a row is about nobody', async () => {
+    await show(<><PersonPic id={null} name={undefined} /><PersonPic id={null} name="@zoe" /></>);
+    expect(host.textContent).toBe('Z');
   });
 
   it('asks for nothing outside a Telegram group', async () => {

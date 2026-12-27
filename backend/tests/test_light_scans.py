@@ -9,6 +9,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite://")
 import pytest  # noqa: E402
 from flask import Flask  # noqa: E402
 
+import backend.assistant.hub_models  # noqa: E402,F401 - its tables are needed when this file runs alone
 from backend import forum_topics as ft, night_mode  # noqa: E402
 from backend.models import db, GroupForumTopic, TelegramGroup  # noqa: E402
 
@@ -59,6 +60,14 @@ def test_only_fake_topics_of_non_forum_groups_are_removed(app, monkeypatch):
     assert s["keep"] == 1 and s["command_routing"]["commands"] == {"/xp": {"scope": "all_group"}}
     assert GroupForumTopic.query.count() == 0 and "-4" not in asked and clean
     assert ft.clean_fake_topics() == 0                                   # nothing left to do
+
+
+def test_forums_never_block_the_groups_behind_them(app, monkeypatch):
+    for n in range(5):
+        add(f"-1{n}", routing(REAL))
+    gid = add("-20", routing(*FAKE))
+    monkeypatch.setattr(ft, "chat_is_forum", lambda _t, chat: chat != "-20")
+    assert any(ft.clean_fake_topics(limit=2) for _ in range(200)) and topics_of(gid) == []
 
 
 def test_fake_topic_cleanup_kill_switch(app, monkeypatch):
