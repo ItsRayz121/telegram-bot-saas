@@ -27,7 +27,7 @@ Set these in **Railway → service → Variables**. The service restarts and pic
 | `DB_PING_IDLE_SECONDS` | `0` | **Telegizer and both Discord services.** Tests the database connection before every use again (the old way). Try this first if "server closed the connection" errors appear. |
 | `COMMAND_CLEANUP_SWEEP_SECONDS` | `15` (Discord: `30`) | Looks for missed command clean-ups as often as before. |
 | `JOB_CLAIM_MEMORY_ENABLED` | `0` | **Telegizer.** Asks the database about every scheduled job each minute again. |
-| `WORK_PULSE_SECONDS` | `0` | **Discord Bot worker.** Reads every campaign, notice and backup queue on every pass again. |
+| `WORK_PULSE_SECONDS` | `0` | **Discord Bot worker.** Reads every queue (campaigns, notices, backups, reminders, messages, polls, events, DMs, giveaways, quizzes, games...) on every pass again. |
 | `SETTINGS_SCAN_FINGERPRINT` | `0` | **Discord Bot worker.** Re-reads all server settings on every pass again. |
 | `NIGHT_MODE_SCAN_LIGHT` | `0` | **Telegizer.** Night mode loads whole group records again. |
 | `FAKE_TOPIC_CLEANUP_ENABLED` | `0` | **Telegizer.** Stops the daily removal of fake "Topic 12345" entries. |
@@ -6215,6 +6215,33 @@ git push origin main
 - A dead idle connection is replaced before the caller sees it (`test_db_ping.py`).
 - If the "any work?" question fails, every queue is read (`test_work_pulse.py`).
 - Topics are kept when the group is a forum or Telegram can't be asked; real names are always kept (`test_light_scans.py`).
+
+## Less Discord database traffic, third round (find the sha with `git log --grep "one-minute checks"`)
+**Date:** 2026-12-27 · **Risk:** medium · **Touches:** bot hot path (Discord worker only)
+
+### What changed
+- The Discord one-minute jobs (reminders, scheduled messages, polls, events, DMs, giveaways, quizzes, temporary roles, counters, night mode, games, social alerts) share one small "any work?" question. A queue is read only when it may have work.
+- The digest and staff report re-read server settings only when they changed.
+- One database error no longer stops scheduled messages, reminders, timed bans or command updates until a restart. The failed job tries again after 1, 5, 15, then every 60 minutes, and only when the database accepts writes.
+
+### To revert
+```bash
+git log --oneline --grep "one-minute checks"
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old reading pattern, and the higher Supabase traffic with it.
+- ⚠️ The old weakness comes back too: one database error stops those jobs until the worker restarts.
+- ⚠️ Messages already sent stay sent.
+
+### Kill switch
+- `WORK_PULSE_SECONDS=0` on the Discord Bot worker: every queue is read on every pass again. `SETTINGS_SCAN_FINGERPRINT` covers the digest and staff report. The retry after errors has no switch.
+
+### Safety properties (verified, not assumed)
+- Each "any work?" answer turns on for due work, and all answers turn on if the question fails (`test_work_pulse.py`).
+- A job that keeps failing repeats 4 times in 2 hours, not 120 times (`test_work_pulse.py`).
 
 ## Template — copy this for the next change
 

@@ -99,7 +99,9 @@ class FleetManager:
         """(id, decrypted_token_or_None, needs_restart) for status=active rows."""
         db = SessionLocal()
         try:
-            rows = db.query(CustomBot).filter(CustomBot.status == "active").all()
+            # Every 30 s: only the columns used here, not the whole row.
+            rows = (db.query(CustomBot.id, CustomBot.token_encrypted, CustomBot.needs_restart)
+                    .filter(CustomBot.status == "active").all())
             return [(b.id, crypto.decrypt_token(b.token_encrypted), bool(b.needs_restart))
                     for b in rows]
         finally:

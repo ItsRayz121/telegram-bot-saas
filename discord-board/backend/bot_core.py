@@ -13,6 +13,7 @@ double-welcome. The routing map is cached in-process and refreshed every ~15s.
 from __future__ import annotations
 
 import asyncio
+import functools
 import io
 import logging
 import os
@@ -465,6 +466,51 @@ def _record_heartbeat(custom_bot_id: int | None) -> None:
     finally:
         db.close()
         SessionLocal.remove()
+
+
+def _db_writable(custom_bot_id: int | None) -> bool:
+    """Sync - call off-loop. True when the database accepts a write again."""
+    db = SessionLocal()
+    try:
+        guild_pulse.heartbeat(db, custom_bot_id)
+        db.commit()
+        return True
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        return False
+    finally:
+        db.close()
+        SessionLocal.remove()
+
+
+_LOOP_RETRY_WAITS = (60, 300, 900, 3600)     # after 1, 2, 3, 4+ failed passes in a row
+
+
+def _survives_errors(tick):
+    """Keep a tasks.loop alive when one pass fails (discord.py ends the loop for good on an error,
+    so one database hiccup used to stop scheduled messages until a restart).
+
+    These loops send first and record it after, so repeating a failing pass every minute could send
+    the same message every minute. After a failure the next pass waits (_LOOP_RETRY_WAITS) and
+    runs only once the database accepts writes.
+    """
+    name = tick.__name__
+
+    @functools.wraps(tick)
+    async def safe(self) -> None:
+        failed = self.__dict__.setdefault("_failed_loops", {})     # name -> (fails in a row, retry at)
+        fails, retry_at = failed.get(name, (0, 0.0))
+        if fails and (time.monotonic() < retry_at
+                      or not await asyncio.to_thread(_db_writable, self.custom_bot_id)):
+            return
+        try:
+            await tick(self)
+            failed.pop(name, None)
+        except Exception:  # noqa: BLE001
+            wait = _LOOP_RETRY_WAITS[min(fails, len(_LOOP_RETRY_WAITS) - 1)]
+            failed[name] = (fails + 1, time.monotonic() + wait - 5)      # -5: don't miss the tick at that minute
+            log.exception("%s failed (%d in a row); next try in %d min", name, fails + 1, wait // 60)
+    return safe
 
 
 class GuildizerTree(app_commands.CommandTree):
@@ -2426,6 +2472,7 @@ class CoreMixin:
             log.debug("command cleanup: waiting jobs not adopted", exc_info=True)
 
     @tasks.loop(seconds=300)
+    @_survives_errors
     async def voice_loop(self) -> None:
         """Every 5 minutes: award voice XP to active voice members and sweep
         empty temp rooms that event handling missed (e.g. across a restart)."""
@@ -2461,8 +2508,11 @@ class CoreMixin:
 
     # --- periodic resync of dashboard command changes + routing refresh ---------
     @tasks.loop(seconds=60)
+    @_survives_errors
     async def resync_commands(self) -> None:
         await asyncio.to_thread(refresh_routing_if_stale)
+        if not (await asyncio.to_thread(work_pulse.pending, "minute"))["commands"]:
+            return
         await command_registrar.resync_dirty(
             self, allow=lambda gid: self.get_guild(gid) is not None and serves(self, gid)
         )
@@ -2473,6 +2523,7 @@ class CoreMixin:
 
     # --- post campaigns + self-role menus the dashboard flagged -----------------
     @tasks.loop(seconds=20)
+    @_survives_errors
     async def post_campaigns(self) -> None:
         work = await asyncio.to_thread(work_pulse.pending)     # one small query instead of five reads
         pairs = await asyncio.to_thread(campaign_runtime.campaigns_to_post) if work["post"] else []
@@ -2542,7 +2593,10 @@ class CoreMixin:
 
     # --- deliver due reminders (DM the user) -------------------------------------
     @tasks.loop(seconds=60)
+    @_survives_errors
     async def deliver_reminders(self) -> None:
+        if not (await asyncio.to_thread(work_pulse.pending, "minute"))["reminders"]:
+            return
         due = await asyncio.to_thread(self._fetch_due_reminders)
         for rid, user_id, text, gid in due:
             # Each identity delivers reminders set in guilds it serves; the
@@ -2592,7 +2646,8 @@ class CoreMixin:
     async def dm_outbox_loop(self) -> None:
         try:
             import dm_outbox
-            await dm_outbox.deliver(self)
+            if (await asyncio.to_thread(work_pulse.pending, "minute"))["dms"]:
+                await dm_outbox.deliver(self)
         except Exception:  # noqa: BLE001
             log.exception("dm outbox delivery failed")
 
@@ -2621,6 +2676,8 @@ class CoreMixin:
     @tasks.loop(seconds=60)
     async def giveaway_loop(self) -> None:
         try:
+            if not (await asyncio.to_thread(work_pulse.pending, "minute"))["giveaways"]:
+                return
             stats = await asyncio.to_thread(giveaways.run_due)
             if stats["drawn"] or stats["announced"]:
                 log.info("giveaways: %s", stats)
@@ -2635,6 +2692,8 @@ class CoreMixin:
     @tasks.loop(minutes=1)          # same pace as Telegram's scheduler; half the idle queries of 30s
     async def quiz_loop(self) -> None:
         try:
+            if not (await asyncio.to_thread(work_pulse.pending, "minute"))["quizzes"]:
+                return
             stats = await asyncio.to_thread(quizzes.run_due)
             if any(stats.values()):
                 log.info("quizzes: %s", stats)
@@ -2648,7 +2707,7 @@ class CoreMixin:
     # --- temporary roles, birthdays, live counters -------------------------------------
     @tasks.loop(minutes=1)
     async def temp_role_loop(self) -> None:
-        await self._run_quietly("temporary roles", temp_roles.run_due)
+        await self._run_quietly("temporary roles", temp_roles.run_due, "temp_roles")
 
     @tasks.loop(minutes=10)
     async def birthday_loop(self) -> None:
@@ -2656,20 +2715,22 @@ class CoreMixin:
 
     @tasks.loop(minutes=1)
     async def counter_loop(self) -> None:
-        await self._run_quietly("counters", counters.run_due)
+        await self._run_quietly("counters", counters.run_due, "counters")
 
     @tasks.loop(minutes=1)
     async def night_mode_loop(self) -> None:
-        await self._run_quietly("night mode", night_mode.run_due)
+        await self._run_quietly("night mode", night_mode.run_due, "night_mode")
 
     @tasks.loop(minutes=1)
     async def game_loop(self) -> None:
-        await self._run_quietly("mini-games", games.run_due)
+        await self._run_quietly("mini-games", games.run_due, "games")
 
     @staticmethod
-    async def _run_quietly(name, job) -> None:
+    async def _run_quietly(name, job, queue=None) -> None:
         """One pass of a job that covers official and custom-bot servers. An error never ends its loop."""
         try:
+            if queue and not (await asyncio.to_thread(work_pulse.pending, "minute"))[queue]:
+                return
             n = await asyncio.to_thread(job)
             if n:
                 log.info("%s: %s", name, n)
@@ -2689,6 +2750,8 @@ class CoreMixin:
     async def social_alerts_loop(self) -> None:
         """Every minute, post for the alerts that are due, on official and custom-bot servers."""
         try:
+            if not (await asyncio.to_thread(work_pulse.pending, "minute"))["social"]:
+                return
             stats = await asyncio.to_thread(social_alerts.run_due)
             if stats["sent"]:
                 log.info("social alerts: %s", stats)
@@ -2937,8 +3000,10 @@ class CoreMixin:
         await self.wait_until_ready()
 
     @tasks.loop(seconds=60)
+    @_survives_errors
     async def process_mod_actions(self) -> None:
-        rows = await asyncio.to_thread(self._fetch_due_mod_actions)
+        work = await asyncio.to_thread(work_pulse.pending, "minute")
+        rows = await asyncio.to_thread(self._fetch_due_mod_actions) if work["mod_actions"] else []
         for aid, gid, uid, action, reason in rows:
             if not serves(self, gid):
                 continue
@@ -2991,7 +3056,7 @@ class CoreMixin:
 
         # expired join-captcha challenges (kick/keep per config)
         served = [gd.id for gd in self.guilds if serves(self, gd.id)]
-        expired = await asyncio.to_thread(verification.expired_rows, served)
+        expired = await asyncio.to_thread(verification.expired_rows, served) if work["verification"] else []
         for row in expired:
             guild = self.get_guild(row["guild_id"])
             if guild is None:
@@ -3017,10 +3082,12 @@ class CoreMixin:
 
     # --- scheduled messages + polls (Phase 12) ---------------------------------
     @tasks.loop(seconds=60)
+    @_survives_errors
     async def content_loop(self) -> None:
         served = [gd.id for gd in self.guilds if serves(self, gd.id)]
+        work = await asyncio.to_thread(work_pulse.pending, "minute")   # one small query for all queues
 
-        for item in await asyncio.to_thread(content_runtime.due_messages, served):
+        for item in (await asyncio.to_thread(content_runtime.due_messages, served) if work["messages"] else []):
             guild = self.get_guild(item["guild_id"])
             channel = guild.get_channel(int(item["channel_id"])) if guild else None
             sent = False
@@ -3045,7 +3112,7 @@ class CoreMixin:
                     f"permission): “{(item['content'] or '')[:80]}”",
                 )
 
-        for item in await asyncio.to_thread(content_runtime.polls_to_post, served):
+        for item in (await asyncio.to_thread(content_runtime.polls_to_post, served) if work["polls"] else []):
             guild = self.get_guild(item["guild_id"])
             channel = guild.get_channel(int(item["channel_id"])) if guild else None
             message_id = None
@@ -3101,7 +3168,7 @@ class CoreMixin:
             finally:
                 db.close()
                 SessionLocal.remove()
-        for item in await asyncio.to_thread(_camp_pending):
+        for item in (await asyncio.to_thread(_camp_pending) if work["campaign_roles"] else []):
             await self._grant_campaign_role(item)
 
         # Weekly/monthly STAFF report -> the private mod-log channel only.
@@ -3123,7 +3190,7 @@ class CoreMixin:
                     continue          # couldn't post: leave it due so the next tick retries
             await asyncio.to_thread(staff_report.mark_sent, item["guild_id"], item["cadence"])
 
-        for item in await asyncio.to_thread(content_runtime.polls_to_finalize, served):
+        for item in (await asyncio.to_thread(content_runtime.polls_to_finalize, served) if work["polls"] else []):
             results = None
             guild = self.get_guild(item["guild_id"])
             channel = guild.get_channel(int(item["channel_id"])) if guild else None
@@ -3137,7 +3204,7 @@ class CoreMixin:
             await asyncio.to_thread(content_runtime.record_poll_results, item["id"], results)
 
         # Discord scheduled events (Phase 4 native): create / remind / cancel.
-        for item in await asyncio.to_thread(content_runtime.events_to_create, served):
+        for item in (await asyncio.to_thread(content_runtime.events_to_create, served) if work["events"] else []):
             guild = self.get_guild(item["guild_id"])
             if guild is None:
                 continue
@@ -3150,7 +3217,7 @@ class CoreMixin:
                     f"Scheduled event “{item['name'][:60]}” could not be created: {error}",
                 )
 
-        for item in await asyncio.to_thread(content_runtime.events_to_remind, served):
+        for item in (await asyncio.to_thread(content_runtime.events_to_remind, served) if work["events"] else []):
             guild = self.get_guild(item["guild_id"])
             channel = guild.get_channel(int(item["reminder_channel_id"])) if guild else None
             if channel is not None and hasattr(channel, "send"):
@@ -3162,7 +3229,7 @@ class CoreMixin:
                 )
             await asyncio.to_thread(content_runtime.mark_event_reminded, item["id"])
 
-        for item in await asyncio.to_thread(content_runtime.events_to_delete, served):
+        for item in (await asyncio.to_thread(content_runtime.events_to_delete, served) if work["events"] else []):
             guild = self.get_guild(item["guild_id"])
             if guild is not None:
                 try:
@@ -3172,7 +3239,8 @@ class CoreMixin:
                     pass   # already gone or no permission — forget it either way
             await asyncio.to_thread(content_runtime.mark_event_deleted, item["id"])
 
-        await asyncio.to_thread(content_runtime.finish_past_events, served)
+        if work["events"]:
+            await asyncio.to_thread(content_runtime.finish_past_events, served)
 
     async def _create_guild_event(self, guild: discord.Guild, item: dict):
         """Create a Discord scheduled event from a dashboard row.

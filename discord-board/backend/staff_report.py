@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime, timedelta
 
+import settings_scan
 from database import SessionLocal
 from models import GuildSettings, ModApproval, ProtectionEvent, RoleApplication
 
@@ -47,17 +48,12 @@ def due_guilds(served_ids: list[int], now: datetime | None = None) -> list[dict]
     now = now or datetime.utcnow()
     if not served_ids:
         return []
-    out = []
-    db = SessionLocal()
-    try:
-        for row in db.query(GuildSettings).filter(GuildSettings.guild_id.in_(served_ids)).all():
-            cfg = {**DEFAULTS, **((row.extra or {}).get("staff_report") or {})}
-            if is_due(cfg, now):
-                out.append({"guild_id": row.guild_id, "cadence": cfg["cadence"] if cfg["cadence"] in _LABEL else "weekly",
-                            "sections": [x for x in (cfg.get("sections") or SECTIONS) if x in SECTIONS]})
-    finally:
-        db.close()
-        SessionLocal.remove()
+    out, served = [], set(served_ids)
+    for guild_id, extra in settings_scan.guild_extras():          # shared read, only when changed
+        cfg = {**DEFAULTS, **(extra.get("staff_report") or {})}
+        if guild_id in served and is_due(cfg, now):
+            out.append({"guild_id": guild_id, "cadence": cfg["cadence"] if cfg["cadence"] in _LABEL else "weekly",
+                        "sections": [x for x in (cfg.get("sections") or SECTIONS) if x in SECTIONS]})
     return out
 
 

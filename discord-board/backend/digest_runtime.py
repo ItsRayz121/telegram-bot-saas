@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
+import settings_scan
 from database import SessionLocal
 from models import GuildDailyStat, GuildSettings, Member
 
@@ -102,39 +103,32 @@ def due_guilds(served_guild_ids: list[int]) -> list[dict]:
         return []
     utc_now = datetime.utcnow()
     out = []
-    db = SessionLocal()
-    try:
-        rows = (
-            db.query(GuildSettings)
-            .filter(GuildSettings.guild_id.in_(served_guild_ids))
-            .all()
-        )
-        for row in rows:
-            cfg = {**DIGEST_DEFAULTS, **((row.extra or {}).get("digest") or {})}
-            if not cfg["channel_id"]:
-                continue
-            label = _CADENCE_LABEL.get(cfg.get("cadence") or "daily", "Daily")
-            if cfg.get("send_now"):                       # dashboard "Send now": bypasses the schedule once
-                out.append({"guild_id": row.guild_id, "channel_id": int(cfg["channel_id"]), "label": label, "manual": True})
-                continue
-            if not cfg["enabled"]:
-                continue
-            now = local_now(cfg, utc_now)                 # hour / weekday / day-of-month in the chosen zone
-            today = now.strftime("%Y-%m-%d")
-            try:
-                hour = int(cfg.get("hour_utc", 18))
-            except (TypeError, ValueError):
-                hour = 18
-            if now.hour < hour:
-                continue
-            if cfg.get("last_day") == today:
-                continue
-            if not _cadence_due(cfg, now):
-                continue
-            out.append({"guild_id": row.guild_id, "channel_id": int(cfg["channel_id"]), "label": label})
-    finally:
-        db.close()
-        SessionLocal.remove()
+    served = set(served_guild_ids)
+    for guild_id, extra in settings_scan.guild_extras():      # shared read, only when changed
+        if guild_id not in served:
+            continue
+        cfg = {**DIGEST_DEFAULTS, **(extra.get("digest") or {})}
+        if not cfg["channel_id"]:
+            continue
+        label = _CADENCE_LABEL.get(cfg.get("cadence") or "daily", "Daily")
+        if cfg.get("send_now"):                       # dashboard "Send now": bypasses the schedule once
+            out.append({"guild_id": guild_id, "channel_id": int(cfg["channel_id"]), "label": label, "manual": True})
+            continue
+        if not cfg["enabled"]:
+            continue
+        now = local_now(cfg, utc_now)                 # hour / weekday / day-of-month in the chosen zone
+        today = now.strftime("%Y-%m-%d")
+        try:
+            hour = int(cfg.get("hour_utc", 18))
+        except (TypeError, ValueError):
+            hour = 18
+        if now.hour < hour:
+            continue
+        if cfg.get("last_day") == today:
+            continue
+        if not _cadence_due(cfg, now):
+            continue
+        out.append({"guild_id": guild_id, "channel_id": int(cfg["channel_id"]), "label": label})
     return out
 
 
