@@ -4,8 +4,8 @@ after for you, now and later, as manager or viewer.
 bot_key is "official" (servers you manage that Guildizer itself serves) or "bot:<id>" (servers
 of a custom bot you own). A share is checked live on every request: it stops covering a server
 the moment you no longer manage it, or it moves to another bot. "Manage" is what Discord last told
-us about the sharer: re-read when the shared person loads their servers (12 h old at most), and a
-share pauses when that is over MAX_UNVERIFIED old. A seat given on one server (Team tab) wins over a
+us about the sharer: re-read in the background when the shared person loads their servers and it is
+over 12 h old, and a share pauses when that is over MAX_UNVERIFIED old. A seat given on one server (Team tab) wins over a
 share, and removing someone there blocks shares on that server (BotShareBlock). Shares never allow
 changing teams, like seats (team_api._owner_or_403).
 
@@ -22,8 +22,10 @@ Kill switch: GUILD_BOT_SHARING=0 (shares stop giving access; single-server seats
 """
 from __future__ import annotations
 
+import logging
 import os
 import secrets
+import threading
 from datetime import datetime, timedelta
 
 from flask import Blueprint, g, jsonify, request
@@ -38,6 +40,9 @@ ROLES = ("manager", "viewer")
 MAX_PEOPLE = 10
 CODE_DAYS = 7
 MAX_UNVERIFIED = timedelta(days=7)
+
+log = logging.getLogger("guildizer.bot_sharing")
+_recheck: threading.Thread | None = None      # at most one at a time: it can wait a minute on Discord
 
 
 def enabled() -> bool:
@@ -92,17 +97,35 @@ def shared_guild_ids(db, user_id: int) -> list[int]:
 
 def refresh_sharers(db, user_id: int, sync_memberships) -> None:
     """Re-read the server lists of the people who shared a bot with this user, when old, so a
-    sharer who lost Manage Server stops giving access. A few per call. Never raises."""
+    sharer who lost Manage Server stops giving access. A few per call, in the background: the page
+    must not wait for Discord on someone else's behalf. Never raises."""
+    global _recheck
     import account_link
-    if not enabled():
+    if not enabled() or (_recheck is not None and _recheck.is_alive()):
         return
-    old = datetime.utcnow() - account_link.REFRESH_AFTER
+    now = datetime.utcnow()
+    old = now - account_link.REFRESH_AFTER
     owners = [o for (o,) in db.query(User.id).join(BotShare, BotShare.owner_id == User.id)
-              .filter(BotShare.user_id == user_id, User.refresh_token.isnot(None),
+              .filter(BotShare.user_id == user_id, User.refresh_token.isnot(None), account_link.may_try(now),
                       User.guilds_synced_at.is_(None) | (User.guilds_synced_at < old))
               .distinct().order_by(User.id).limit(3)]
-    for owner_id in owners:
-        account_link.refresh_memberships_if_stale(db, owner_id, sync_memberships)
+    if owners:
+        _recheck = threading.Thread(target=_recheck_owners, args=(owners, sync_memberships),
+                                    name="recheck-sharers", daemon=True)
+        _recheck.start()
+
+
+def _recheck_owners(owners: list[int], sync_memberships) -> None:
+    import account_link
+    from database import SessionLocal
+    db = SessionLocal()                       # this thread's own session
+    try:
+        for owner_id in owners:
+            account_link.refresh_memberships_if_stale(db, owner_id, sync_memberships)
+    except Exception:  # noqa: BLE001
+        log.warning("Re-checking bot sharers failed", exc_info=True)
+    finally:
+        SessionLocal.remove()
 
 
 def people_on(db, guild: Guild) -> list[dict]:

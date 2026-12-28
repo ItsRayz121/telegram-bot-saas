@@ -5,6 +5,7 @@ Run from discord-board/backend:  python -m pytest tests/test_bot_sharing.py
 import os
 import sys
 import tempfile
+import threading
 
 os.environ.setdefault("DATABASE_URL", f"sqlite:///{os.path.join(tempfile.mkdtemp(), 'share.db')}")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -214,6 +215,7 @@ def test_share_pauses_when_the_owners_servers_cannot_be_confirmed(w):
 
 def test_loading_servers_rechecks_the_owner_with_discord(w, monkeypatch):
     import account_link
+    import bot_sharing
     import discord_api
     from models import User
     share(w, "official")
@@ -224,18 +226,63 @@ def test_loading_servers_rechecks_the_owner_with_discord(w, monkeypatch):
     w.db.commit()
     calls = []
 
+    def load():
+        got = w.fr.get("/api/guilds").get_json()["guilds"]
+        bot_sharing._recheck.join(20)          # the re-check runs in the background
+        w.db.expire_all()
+        return got
+
     def down(tok):
         calls.append(tok)
         raise RuntimeError("discord down")
     monkeypatch.setattr(discord_api, "refresh_token", down)
-    assert len(w.fr.get("/api/guilds").get_json()["guilds"]) == 2
-    w.db.expire_all()
+    assert len(load()) == 2
+    assert len(load()) == 2                    # no second try within minutes
     assert calls == ["r1"] and w.db.get(User, OWNER).guilds_synced_at == old        # a failure confirms nothing
+    w.db.query(User).filter_by(id=OWNER).update({"guilds_tried_at": old})
+    w.db.commit()
     monkeypatch.setattr(discord_api, "refresh_token", lambda t: {"access_token": "a", "refresh_token": "r2"})
     monkeypatch.setattr(discord_api, "get_user_guilds", lambda t: [{"id": str(A), "name": "A", "owner": True, "permissions": "0"},
                                                                     {"id": str(B), "name": "B", "permissions": "0"}])
-    assert {g["id"] for g in w.fr.get("/api/guilds").get_json()["guilds"]} == {str(A)}      # demoted on B
+    load()
+    assert {g["id"] for g in load()} == {str(A)}                # demoted on B
     assert opens(w.fr) == {A}
+
+
+def test_an_old_list_gives_no_access_while_it_is_being_checked(w, monkeypatch):
+    import bot_sharing
+    import account_link
+    import discord_api
+    from models import User
+    share(w, "official")
+    owner = w.db.get(User, OWNER)
+    account_link.store_refresh_token(owner, "r1")
+    owner.guilds_synced_at = datetime.utcnow() - timedelta(days=8)
+    w.db.commit()
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(tok):
+        entered.set()
+        release.wait(20)
+        raise RuntimeError("discord down")
+    monkeypatch.setattr(discord_api, "refresh_token", slow)
+    try:
+        w.fr.get("/api/guilds")                # does not wait for Discord
+        assert entered.wait(20)
+        assert opens(w.fr) == set()
+    finally:
+        release.set()
+        bot_sharing._recheck.join(20)
+    assert opens(w.fr) == set()
+
+
+def test_a_server_under_someone_elses_bot_is_marked(w):
+    from models import UserGuild
+    w.db.add(UserGuild(user_id=FRIEND, guild_id=C, can_manage=True))
+    w.db.commit()
+    mark = lambda c: {g["id"]: g["others_bot"] for g in c.get("/api/guilds").get_json()["guilds"]}
+    assert mark(w.fr) == {str(C): True}
+    assert mark(w.own) == {str(A): False, str(B): False, str(C): False}
 
 
 def test_disconnecting_pauses_shares_and_deleting_the_account_ends_them(w):

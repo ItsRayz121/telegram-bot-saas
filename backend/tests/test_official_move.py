@@ -2,7 +2,9 @@
 
 Run from the repo root:  python -m pytest backend/tests/test_official_move.py
 """
+import asyncio
 import os
+from types import SimpleNamespace as NS
 from datetime import datetime, timedelta
 
 os.environ.setdefault("SECRET_KEY", "test-secret")
@@ -207,6 +209,95 @@ def test_every_old_bot_lets_go_of_a_swapped_group(env, monkeypatch):
     reconcile_custom_bots(db)
     assert official(A).linked_via_bot_type == "official"
     assert official(A).settings["welcome"]["message"] == "Hi from Acme"
+
+
+def test_a_stopped_bot_that_is_still_in_the_group_keeps_it(env, monkeypatch):
+    swapped_by_hand(env, monkeypatch, own="administrator")
+    env["twin"].is_active = False
+    db.session.commit()
+    assert mv.adopt_if_replaced(A, env["user"].id) is False
+    env["bot"].status = "paused"                               # Reactivate returns the groups, so this one may go
+    db.session.commit()
+    assert mv.adopt_if_replaced(A, env["user"].id) is True
+
+
+def set_up_on_the_official_bot(env):
+    from backend.group_defaults import get_group_default_settings
+    s = get_group_default_settings()
+    s["welcome"]["message"] = "New text"
+    tg = official(A)
+    tg.settings = s
+    g = group(A)
+    g.settings = {"welcome": {"message": "Old text"}, "levels": {"enabled": False, "marker": 1}}
+    db.session.add_all([AutoResponse(telegram_group_id=A, trigger_text="new", response_text="1"),
+                        AutoResponse(group_id=g.id, trigger_text="old", response_text="1")])
+    db.session.commit()
+
+
+def test_a_bot_that_left_long_ago_does_not_overwrite_newer_settings(env, monkeypatch):
+    swapped_by_hand(env, monkeypatch)
+    set_up_on_the_official_bot(env)
+    assert mv.adopt_if_replaced(A, env["user"].id) is True
+    s = official(A).settings
+    assert s["welcome"]["message"] == "New text"
+    assert s["levels"]["marker"] == 1                          # never set up on the official bot: filled in
+    assert [a.trigger_text for a in AutoResponse.query.filter_by(telegram_group_id=A)] == ["new"]
+
+
+@pytest.mark.parametrize("noted", [True, False])
+def test_a_bot_that_just_left_brings_its_settings(env, monkeypatch, noted):
+    swapped_by_hand(env, monkeypatch)
+    set_up_on_the_official_bot(env)
+    if noted:                                                  # own bot removed first, the official one added after
+        mv.note_left(A, env["twin"].id)
+    assert mv.adopt_if_replaced(A, env["user"].id, just_left=not noted) is True
+    assert official(A).settings["welcome"]["message"] == "Old text"
+
+
+def update(old=None, new=None, text=None, sender=42):
+    change = NS(old_chat_member=NS(status=old), new_chat_member=NS(status=new)) if new else None
+    return NS(my_chat_member=change, message=NS(text=text) if text else None, effective_user=NS(id=sender))
+
+
+@pytest.mark.parametrize("upd, official_admin, back", [
+    (update("left", "administrator"), True, True),
+    (update("member", "administrator"), True, True),
+    (update("left", "member"), True, False),                   # anyone can add a bot
+    (update("administrator", "administrator"), True, False),   # only its rights changed
+    (update(text="hello"), False, False),
+    (update(text="/linkgroup"), True, False),                  # meant for the official bot
+    (update(text="/linkgroup"), False, True),
+    (update(text="/linkgroup@Acme_Bot"), True, True),
+    (update(text="/linkgroup@telegizer_bot"), False, False),
+    (update(text="/linkgroup@acme_bot", sender=7), True, False),
+])
+def test_putting_the_own_bot_back_returns_the_group(env, monkeypatch, upd, official_admin, back):
+    from flask import current_app
+    from backend import bot_manager as bm
+    swapped_by_hand(env, monkeypatch)
+    assert mv.adopt_if_replaced(A, env["user"].id) is True
+    if not official_admin:
+        env["tg"].pop((A, "999"))
+    runner = NS(bot_id=env["twin"].id, app_context=current_app._get_current_object())
+    cls = next(c for c in vars(bm).values() if isinstance(c, type) and hasattr(c, "_takes_back"))
+    got = asyncio.run(cls._takes_back(runner, upd, NS(bot=NS(username="acme_bot")), int(A)))
+    db.session.expire_all()
+    assert got is back and ((env["twin"].id, A) not in mv.MOVED) is back
+    assert (group(A).moved_to_official_at is None) is back
+    assert official(A).linked_via_bot_type == ("custom" if back else "official")
+    assert group(B).moved_to_official_at is None
+
+
+def test_a_group_someone_else_runs_now_is_not_taken_back(env, monkeypatch):
+    swapped_by_hand(env, monkeypatch)
+    assert mv.adopt_if_replaced(A, env["user"].id) is True
+    other = User(email="z@x.io", full_name="Z", auth_provider="email")
+    db.session.add(other)
+    db.session.flush()
+    official(A).owner_user_id = other.id
+    db.session.commit()
+    assert mv.takes_back(env["twin"].id, A) is False
+    assert (env["twin"].id, A) in mv.MOVED and official(A).owner_user_id == other.id
 
 
 def test_kill_switch(env, monkeypatch):

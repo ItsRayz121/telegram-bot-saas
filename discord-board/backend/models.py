@@ -49,6 +49,8 @@ class User(Base):
     telegizer_linked_at = Column(DateTime, nullable=True)   # newest link is shown by default
     # When the server list (UserGuild rows) was last read from Discord.
     guilds_synced_at = Column(DateTime, nullable=True)
+    # Last attempt to re-read it, successful or not (account_link: one at a time, pause after a failure).
+    guilds_tried_at = Column(DateTime, nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow)
     last_login_at = Column(DateTime, default=datetime.utcnow)

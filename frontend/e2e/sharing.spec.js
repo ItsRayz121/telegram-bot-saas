@@ -29,7 +29,9 @@ async function prepare(page) {
   await page.route('**/api/telegram-groups', (r) => json(r, { groups: [{ telegram_group_id: '-1009001', title: 'My Crypto Community', bot_status: 'active', linked_via_bot_type: 'official', access_role: 'owner' }] }));
   await page.route('**/api/guilds', (r) => json(r, { invite_url: 'https://example.test/add', guilds: [
     { ...GUILD, channels: undefined, roles: undefined },
-    { id: '102', name: 'Ali Community', bot_present: true, custom_bot_id: 77, member_count: 40, is_owner: false, via_team: true, your_role: 'viewer' }] }));
+    { id: '102', name: 'Ali Community', bot_present: true, custom_bot_id: 77, member_count: 40, is_owner: false, via_team: true, your_role: 'viewer' },
+    { id: '103', name: 'Co-admin Server', bot_present: true, custom_bot_id: 77, member_count: 9, is_owner: false, others_bot: true },
+    { id: '104', name: 'Under My Own Bot', bot_present: true, custom_bot_id: 5, member_count: 9, is_owner: true, others_bot: false }] }));
   await page.route('**/api/team/redeem', (r) => { calls.push(['redeem', r.request().postDataJSON()]); return json(r, { ok: true, scope: 'bot', guild: { name: 'all servers of Ali Bot' } }); });
   return calls;
 }
@@ -72,6 +74,11 @@ test('Discord: join with a code, and shared servers are listed without Unlink', 
   const card = page.locator('.MuiCard-root').filter({ hasText: 'Ali Community' });
   await expect(card.getByText('Shared · view only')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Unlink' })).toHaveCount(0);
+  // I manage this one myself, but the bot is someone else's: listed here, since it can't be under my bots.
+  const coAdmin = page.locator('.MuiCard-root').filter({ hasText: 'Co-admin Server' });
+  await expect(coAdmin.getByRole('button', { name: 'Settings' })).toBeVisible();
+  await expect(coAdmin.getByRole('button', { name: 'Unlink' })).toHaveCount(0);
+  await expect(page.getByText('Under My Own Bot')).toHaveCount(0);
   await page.getByRole('button', { name: 'Join with access code' }).click();
   await page.getByRole('textbox', { name: 'Access code' }).fill('AbCdEf123456');
   await page.getByRole('button', { name: 'Join', exact: true }).click();

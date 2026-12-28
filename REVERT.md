@@ -6268,6 +6268,38 @@ git push origin main
 - A second picture request answers at once while the first waits (`test_photos.py`).
 - A group behind many real forums still gets its turn (`test_light_scans.py`).
 
+## `<sha: see git log --grep "bots put back by hand">` — Bots put back by hand get their group back, and shared Discord access is safer
+**Date:** 2026-12-28 · **Risk:** medium · **Touches:** bot hot path
+
+### What changed
+- Telegram: a custom bot that is made admin again in a group it handed over gets the group back. The owner can also send `/linkgroup@their_bot`. Before, the bot stayed silent there.
+- Telegram: pressing Stop on a custom bot no longer counts as leaving the group. A paused bot still lets its groups go, because Reactivate returns them.
+- Telegram: a custom bot that left more than 7 days ago, or before this change, only fills in settings the owner has not set up on the official bot.
+- Discord: the renewed sign-in token is saved before the servers are read, so a failed read no longer ends a person's access. After a failure the next try waits 5 minutes (new column `users.guilds_tried_at`).
+- Discord: people who shared a bot are re-checked in the background, one check at a time.
+- Discord: Manage servers lists servers you manage that run on someone else's custom bot.
+
+### To revert
+```bash
+git log --oneline --grep "bots put back by hand"
+git revert <sha>
+git push origin main
+```
+
+### What revert restores, and what it does NOT
+- ✅ The old rules for the next swap.
+- ⚠️ Groups already returned to a custom bot, or handed to the official one, stay where they are.
+- ⚠️ Settings overwritten by a swap before this change do not come back.
+- The column `users.guilds_tried_at` stays and is ignored.
+
+### Kill switch
+- `CUSTOM_BOT_MOVE_ENABLED=0` (Telegizer) stops hand-overs to the official bot. Returning a group to its own bot keeps working.
+- `GUILD_BOT_SHARING=0` (Discord API service) ends whole-bot shares and their background check.
+
+### Safety properties (verified, not assumed)
+- `backend/tests/test_official_move.py`: a plain member adding the bot, a rights change, a stranger's command, or a group another account runs now never returns a group.
+- `discord-board/backend/tests/test_bot_sharing.py`, `test_account_link.py`: an unconfirmed list gives no access while it is checked, and a rate-limited read keeps the new token.
+
 ## Template — copy this for the next change
 
 ```markdown

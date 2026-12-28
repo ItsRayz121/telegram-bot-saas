@@ -237,6 +237,7 @@ def _set_refresh(uid, synced_ago_hours, token="r1"):
         u = db.get(User, uid)
         account_link.store_refresh_token(u, token)
         u.guilds_synced_at = datetime.utcnow() - timedelta(hours=synced_ago_hours)
+        u.guilds_tried_at = None
         db.commit()
     finally:
         db.close()
@@ -292,6 +293,32 @@ def test_discord_down_keeps_the_list(app, monkeypatch):
     monkeypatch.setattr(discord_api, "refresh_token", boom)
     r = app.test_client().get("/api/guilds", headers={"X-Telegizer-Token": "tg-ana"})
     assert _guild_ids(r) == {str(GA)}
+
+
+def test_a_failed_server_read_keeps_the_new_token(app, monkeypatch):
+    import account_link
+    import discord_api
+    from database import SessionLocal
+    from models import User, UserGuild
+    db = SessionLocal()
+    db.merge(UserGuild(user_id=ANA, guild_id=GA, can_manage=True))
+    db.commit()
+    db.close()
+    _set_refresh(ANA, 13)
+
+    def limited(at):
+        resp = discord_api.requests.Response()
+        resp.status_code = 429
+        raise discord_api.requests.HTTPError("rate limited", response=resp)
+    monkeypatch.setattr(discord_api, "refresh_token", lambda t: {"access_token": "a", "refresh_token": "r2"})
+    monkeypatch.setattr(discord_api, "get_user_guilds", limited)
+    r = app.test_client().get("/api/guilds", headers={"X-Telegizer-Token": "tg-ana"})
+    assert _guild_ids(r) == {str(GA)}
+    db = SessionLocal()
+    try:
+        assert account_link.read_refresh_token(db.get(User, ANA)) == "r2"     # Discord refuses r1 from now on
+    finally:
+        db.close()
 
 
 def test_revoked_in_discord_removes_access(app, monkeypatch):

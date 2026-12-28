@@ -48,6 +48,7 @@ log = logging.getLogger("guildizer.account_link")
 TOKEN_HEADER = "X-Telegizer-Token"
 ACCOUNT_HEADER = "X-Guildizer-Account"
 REFRESH_AFTER = timedelta(hours=12)
+RETRY_AFTER = timedelta(minutes=5)
 _TTL, _FAIL_TTL = 60.0, 5.0
 _cache: dict[str, tuple[float, int | None]] = {}
 # Last verified Telegizer user per token. When Telegizer is slow or down (network error,
@@ -215,6 +216,11 @@ def read_refresh_token(user) -> str | None:
     return crypto.decrypt_token(user.refresh_token) if user.refresh_token else None
 
 
+def may_try(now: datetime):
+    """Filter: nobody has asked Discord for this user's servers in the last few minutes."""
+    return User.guilds_tried_at.is_(None) | (User.guilds_tried_at < now - RETRY_AFTER)
+
+
 def refresh_memberships_if_stale(db, discord_id: int, sync_memberships) -> None:
     """Re-read the user's servers from Discord when the stored list is old.
 
@@ -224,29 +230,25 @@ def refresh_memberships_if_stale(db, discord_id: int, sync_memberships) -> None:
     user = db.get(User, discord_id)
     if user is None or not user.refresh_token:
         return
-    if user.guilds_synced_at and datetime.utcnow() - user.guilds_synced_at < REFRESH_AFTER:
+    now = datetime.utcnow()
+    if user.guilds_synced_at and now - user.guilds_synced_at < REFRESH_AFTER:
         return
     refresh = read_refresh_token(user)
     if not refresh:
         return
     # One caller at a time: Discord swaps the refresh token on use, so a second request with the
-    # old one could be refused, which would wipe this person's access. Others skip for 5 minutes.
-    before = user.guilds_synced_at
-    same = User.guilds_synced_at.is_(None) if before is None else User.guilds_synced_at == before
-    claimed = (db.query(User).filter(User.id == discord_id, same)
-               .update({"guilds_synced_at": datetime.utcnow() - REFRESH_AFTER + timedelta(minutes=5)},
-                       synchronize_session=False))
+    # old one could be refused, which would wipe this person's access. Others skip for RETRY_AFTER,
+    # and so does everyone after a failure. guilds_synced_at stays the time Discord last confirmed.
+    claimed = (db.query(User).filter(User.id == discord_id, may_try(now))
+               .update({"guilds_tried_at": now}, synchronize_session=False))
     db.commit()
     if claimed != 1:
         return
-
-    def give_back():
-        """Nothing was confirmed: keep the true age of the stored list."""
-        db.rollback()
-        db.query(User).filter(User.id == discord_id).update({"guilds_synced_at": before}, synchronize_session=False)
-        db.commit()
     try:
         token = discord_api.refresh_token(refresh)
+        # Discord has used up the old token: save the new one before anything else can fail.
+        store_refresh_token(user, token.get("refresh_token") or refresh)
+        db.commit()
         guilds = discord_api.get_user_guilds(token["access_token"])
     except requests.HTTPError as exc:
         status = getattr(exc.response, "status_code", None)
@@ -259,17 +261,16 @@ def refresh_memberships_if_stale(db, discord_id: int, sync_memberships) -> None:
             user.guilds_synced_at = datetime.utcnow()
             db.commit()
         else:
-            give_back()
+            log.warning("Server list refresh failed for %s: HTTP %s", discord_id, status)
         return
     except Exception:  # noqa: BLE001 - Discord down/slow: keep the current list, retry later
+        db.rollback()
         log.warning("Server list refresh failed for %s", discord_id, exc_info=True)
-        give_back()
         return
     try:
-        store_refresh_token(user, token.get("refresh_token") or refresh)   # Discord rotates it
         sync_memberships(db, discord_id, guilds)
         user.guilds_synced_at = datetime.utcnow()
         db.commit()
     except Exception:  # noqa: BLE001
-        give_back()
+        db.rollback()
         log.warning("Saving refreshed server list failed for %s", discord_id, exc_info=True)

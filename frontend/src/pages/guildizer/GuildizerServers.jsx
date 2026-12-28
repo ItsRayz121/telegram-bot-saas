@@ -400,7 +400,7 @@ export function ManageServersView({
               count={visibleGuilds.length}
               navigate={navigate}
               onViewPerms={() => onViewPerms(g)}
-              onUnlink={g.via_team ? undefined : () => onUnlink(g)}
+              onUnlink={g.via_team || g.others_bot ? undefined : () => onUnlink(g)}
               fullAccess={fullAccess}
             />
           ))}

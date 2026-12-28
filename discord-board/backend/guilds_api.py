@@ -62,11 +62,14 @@ def list_guilds():
         .filter(UserGuild.user_id == g.user_id, UserGuild.can_manage.is_(True))
         .all()
     )
+    my_bots = {b for (b,) in g.db.query(CustomBot.id).filter(CustomBot.owner_user_id == g.user_id)}
     out = []
     seen = set()
     for membership, guild in rows:
         data = _guild_dict(guild)
         data["is_owner"] = bool(membership.is_owner)
+        # Not mine: the dashboard lists the server itself, since it can't list it under the bot.
+        data["others_bot"] = guild.custom_bot_id is not None and guild.custom_bot_id not in my_bots
         if not guild.is_served:
             data["invite_url"] = _build_invite_url(guild.id)
         out.append(data)

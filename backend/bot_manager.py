@@ -3282,6 +3282,27 @@ class BotInstance:
                 except Exception:
                     pass
 
+    async def _takes_back(self, update, context, chat_id) -> bool:
+        """In a group handed over to the official bot: does this update give it back to this bot?"""
+        change = update.my_chat_member
+        if change:
+            if change.new_chat_member.status != "administrator" or change.old_chat_member.status == "administrator":
+                return False
+            asked = {}
+        else:
+            msg, user = update.message, update.effective_user
+            word = ((msg.text or "").split() or [""])[0].lower() if msg and user else ""
+            command, _, to = word.partition("@")
+            if command != "/linkgroup" or (to and to != (context.bot.username or "").lower()):
+                return False
+            asked = {"by_command_of": user.id, "addressed": bool(to)}
+
+        def _return():
+            with self.app_context.app_context():
+                from .official_move import takes_back
+                return takes_back(self.bot_id, chat_id, **asked)
+        return await asyncio.to_thread(_return)
+
     async def handle_my_chat_member(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Fires when the bot is added to or removed from a group."""
         result = update.my_chat_member
@@ -3298,9 +3319,10 @@ class BotInstance:
             def _adopt():
                 with self.app_context.app_context():
                     from .models import Bot
-                    from .official_move import adopt_if_replaced
+                    from .official_move import adopt_if_replaced, note_left
                     rec = Bot.query.get(self.bot_id)
-                    return bool(rec) and adopt_if_replaced(chat.id, rec.user_id)
+                    if rec and not adopt_if_replaced(chat.id, rec.user_id, just_left=True):
+                        note_left(chat.id, rec.id)
             try:
                 await asyncio.to_thread(_adopt)
             except Exception:
@@ -3523,7 +3545,7 @@ class BotInstance:
 
         async def _skip_moved(update, context, _bot_id=self.bot_id):
             chat = getattr(update, "effective_chat", None)
-            if chat and (_bot_id, str(chat.id)) in _move.MOVED:
+            if chat and (_bot_id, str(chat.id)) in _move.MOVED and not await self._takes_back(update, context, chat.id):
                 raise _Stop
 
         app.add_handler(_TypeHandler(Update, _skip_moved), group=-100)

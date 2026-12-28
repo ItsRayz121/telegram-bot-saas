@@ -14,7 +14,8 @@ in either order. ``adopt_if_replaced`` notices that and does the same hand-over;
 startup repair kept calling the group "custom" and the official bot ran without its settings.
 
 Nothing is deleted: the old records stay, marked ``moved_to_official_at``, and ``move_back``
-returns the groups when the owner reactivates their own bot. ``bot_links.reconcile_custom_bots``
+returns the groups when the owner reactivates their own bot. ``takes_back`` returns one group when
+their bot is made admin there again. ``bot_links.reconcile_custom_bots``
 and ``app._fix_custom_bot_group_types`` skip marked groups; without that they would label the
 group "custom" again on the next start.
 
@@ -39,6 +40,7 @@ MOVED: set[tuple[int, str]] = set()
 _LOCK = threading.Lock()              # a starting bot must not read the list halfway through move_back
 
 REQUEST_TTL = timedelta(days=30)
+JUST_LEFT = timedelta(days=7)         # a bot that left longer ago does not overwrite the group's settings
 ADMIN_RIGHTS = "change_info+delete_messages+restrict_members+invite_users+pin_messages+manage_topics"
 # Same Telegram group before and after, so topic and admin ids stay valid and are copied too.
 _EXTRA_SECTIONS = ("topics", "default_topic_id", "xp", "invites")
@@ -86,13 +88,24 @@ def groups_of(custom_bot: CustomBot) -> list[Group]:
 
 # ── Copying ──────────────────────────────────────────────────────────────────
 
-def _copy_settings(src: Group, tg: TelegramGroup, owner: User) -> None:
+def _untouched(incoming: dict, tg: TelegramGroup) -> dict:
+    """The incoming sections the owner has not set up on the official bot (still empty or default)."""
+    from .group_defaults import fill_missing_defaults, get_group_default_settings
+    fill_missing_defaults(tg)
+    now, defaults = tg.settings or {}, get_group_default_settings()
+    return {k: v for k, v in incoming.items()
+            if now.get(k) == defaults.get(k) or (k not in defaults and not now.get(k))}
+
+
+def _copy_settings(src: Group, tg: TelegramGroup, owner: User, keep: bool = False) -> None:
     from sqlalchemy.orm.attributes import flag_modified
     from .group_defaults import fill_missing_defaults
     from .routes.settings import _deep_merge, partition_gated_settings
     from .settings_transfer import EXPORTABLE_SECTIONS
     keys = set(EXPORTABLE_SECTIONS) | set(_EXTRA_SECTIONS)
     incoming = copy.deepcopy({k: v for k, v in (src.settings or {}).items() if k in keys})
+    if keep:
+        incoming = _untouched(incoming, tg)
     # Features outside the owner's plan are kept but switched off, like a settings import.
     allowed, _ = partition_gated_settings(owner, incoming, tg.settings or {})
     merged = copy.deepcopy(dict(tg.settings or {}))
@@ -100,7 +113,7 @@ def _copy_settings(src: Group, tg: TelegramGroup, owner: User) -> None:
     tg.settings = merged
     fill_missing_defaults(tg)
     flag_modified(tg, "settings")
-    if src.timezone:
+    if src.timezone and not (keep and tg.timezone not in (None, "", "UTC")):
         tg.timezone = src.timezone
 
 
@@ -124,19 +137,20 @@ def _copy_members(src_rows, dst_rows, new_row) -> None:
         _merge_member(m, dst)
 
 
-def _copy_content(src: Group, chat: str, now: datetime) -> None:
+def _copy_content(src: Group, chat: str, now: datetime, keep: bool = False) -> None:
+    """`keep`: a kind of content the official group already has stays exactly as it is."""
     have = {a.trigger_text for a in AutoResponse.query.filter_by(telegram_group_id=chat).all()}
-    for a in AutoResponse.query.filter_by(group_id=src.id).all():
+    for a in [] if keep and have else AutoResponse.query.filter_by(group_id=src.id).all():
         if a.telegram_group_id is None and a.trigger_text not in have:
             db.session.add(_clone(a, group_id=None, telegram_group_id=chat))
     have = {k.filename for k in KnowledgeDocument.query.filter_by(telegram_group_id=chat).all()}
-    for k in KnowledgeDocument.query.filter_by(group_id=src.id).all():
+    for k in [] if keep and have else KnowledgeDocument.query.filter_by(group_id=src.id).all():
         # source_id points at the old group's synced source: a copy must not be replaced by its sync.
         if k.telegram_group_id is None and k.filename not in have:
             db.session.add(_clone(k, group_id=None, telegram_group_id=chat, source_id=None))
     have = {(s.title, s.message_text) for s in
             OfficialScheduledMessage.query.filter_by(telegram_group_id=chat, is_sent=False).all()}
-    for s in ScheduledMessage.query.filter_by(group_id=src.id, is_sent=False).all():
+    for s in [] if keep and have else ScheduledMessage.query.filter_by(group_id=src.id, is_sent=False).all():
         send_at = s.send_at
         if send_at <= now:
             if not s.repeat_interval:
@@ -159,14 +173,14 @@ def _clone(row, **overrides):
 
 # ── Moving ───────────────────────────────────────────────────────────────────
 
-def _hand_over(src: Group, tg: TelegramGroup, custom_bot: CustomBot, owner: User) -> None:
+def _hand_over(src: Group, tg: TelegramGroup, custom_bot: CustomBot, owner: User, keep: bool = False) -> None:
     now = datetime.utcnow()
     chat = str(src.telegram_group_id)
-    _copy_settings(src, tg, owner)
+    _copy_settings(src, tg, owner, keep)
     _copy_members(Member.query.filter_by(group_id=src.id).all(),
                   OfficialMember.query.filter_by(telegram_group_id=chat).all(),
                   lambda uid: OfficialMember(telegram_group_id=chat, telegram_user_id=uid))
-    _copy_content(src, chat, now)
+    _copy_content(src, chat, now, keep)
     tg.owner_user_id = owner.id
     tg.linked_via_bot_type = "official"
     tg.linked_bot_id = None
@@ -197,9 +211,10 @@ def _pause_if_empty(custom_bot: CustomBot) -> bool:
     return True
 
 
-def finish_group(chat_id, owner_user_id: int, pause: bool = True) -> bool:
+def finish_group(chat_id, owner_user_id: int, pause: bool = True, keep: bool = False) -> bool:
     """The official bot is admin in this chat and the chat belongs to this owner: complete a move
-    they asked for. Returns False when there is nothing to complete. Never raises."""
+    they asked for. `keep`: what the owner already set up on the official bot wins.
+    Returns False when there is nothing to complete. Never raises."""
     if not enabled():
         return False
     try:
@@ -219,7 +234,7 @@ def finish_group(chat_id, owner_user_id: int, pause: bool = True) -> bool:
         owner = db.session.get(User, owner_user_id)
         if not custom_bot or not owner:
             return False
-        _hand_over(src, tg, custom_bot, owner)
+        _hand_over(src, tg, custom_bot, owner, keep)
     except Exception:
         db.session.rollback()
         log.error("[official_move] move failed chat=%s", chat_id, exc_info=True)
@@ -263,8 +278,11 @@ def _telegram_ids(user: User) -> list[str]:
 
 
 def _gone(chat: str, twin: Bot) -> bool:
-    """True only when the custom bot certainly no longer serves this chat."""
-    if not twin.is_active:
+    """True only when the custom bot certainly no longer serves this chat. One that is merely stopped
+    still does: Start would bring it back to a group it no longer has. A paused one may let go,
+    because Reactivate returns its groups."""
+    if not twin.is_active and CustomBot.query.filter_by(
+            owner_user_id=twin.user_id, bot_username=twin.bot_username, status="paused").first():
         return True
     try:
         bot_id = twin.get_token().split(":")[0]
@@ -273,10 +291,27 @@ def _gone(chat: str, twin: Bot) -> bool:
     return _member_status(chat, bot_id) in ("left", "kicked")
 
 
-def adopt_if_replaced(chat_id, owner_user_id: int) -> bool:
+def note_left(chat_id, bot_id: int) -> None:
+    """The custom bot left and the official bot is not admin there yet. Remember when, so a swap
+    finished later knows whose settings are the current ones."""
+    chat = str(chat_id)
+    if (TelegramGroup.query.filter_by(telegram_group_id=chat).first()
+            and Group.query.filter_by(bot_id=bot_id, telegram_group_id=chat, moved_to_official_at=None).first()):
+        db.session.add(BotEvent(telegram_group_id=chat, event_type="custom_bot_left",
+                                message="The custom bot left the group", metadata_={"bot_id": bot_id}))
+        db.session.commit()
+
+
+def _left_recently(chat: str) -> bool:
+    return BotEvent.query.filter(BotEvent.telegram_group_id == chat, BotEvent.event_type == "custom_bot_left",
+                                 BotEvent.created_at > datetime.utcnow() - JUST_LEFT).first() is not None
+
+
+def adopt_if_replaced(chat_id, owner_user_id: int, just_left: bool = False) -> bool:
     """The owner took their own bot out of the group and the official bot is admin there: hand the
     group over with its setup, as if they had pressed Move. While both bots are in the group
-    nothing changes. Their own bot is not paused. Never raises."""
+    nothing changes. Unless their bot left just now, its settings may be months old: then they only
+    fill in what the owner has not set up on the official bot. Their own bot is not paused. Never raises."""
     if not enabled():
         return False
     try:
@@ -296,7 +331,7 @@ def adopt_if_replaced(chat_id, owner_user_id: int) -> bool:
         for g, _ in rows:
             g.move_requested_at = datetime.utcnow()
         db.session.commit()
-        if not finish_group(chat, owner.id, pause=False):
+        if not finish_group(chat, owner.id, pause=False, keep=not (just_left or _left_recently(chat))):
             # Nobody asked for a move, so do not leave the group marked as waiting for one.
             for g, _ in rows:
                 g.move_requested_at = None
@@ -372,10 +407,38 @@ def overview(custom_bot: CustomBot, states: dict | None = None) -> dict:
             "all_moved": bool(rows) and all(r["state"] == "moved" for r in rows)}
 
 
-def move_back(custom_bot: CustomBot) -> int:
-    """The owner's own bot is running again: return its groups. XP earned meanwhile comes along."""
+def takes_back(bot_id: int, chat_id, by_command_of=None, addressed: bool = False) -> bool:
+    """The custom bot got an update from a group it handed over that says the owner wants it there
+    again: it was made admin, or the owner sent it /linkgroup (`by_command_of`: the sender). A plain
+    /linkgroup counts only when the official bot does not run the group any more, since both bots
+    see it. Returns the group. Never raises."""
+    try:
+        chat = str(chat_id)
+        g = Group.query.filter_by(bot_id=bot_id, telegram_group_id=chat).first()
+        twin = db.session.get(Bot, bot_id)
+        custom_bot = twin and CustomBot.query.filter_by(owner_user_id=twin.user_id,
+                                                        bot_username=twin.bot_username).first()
+        if not g or not custom_bot:
+            return False
+        if by_command_of is not None:
+            owner = db.session.get(User, twin.user_id)
+            if not owner or str(by_command_of) not in _telegram_ids(owner):
+                return False
+            if not addressed and _member_status(chat, _official_id()) == "administrator":
+                return False
+        move_back(custom_bot, [g])
+        return (bot_id, chat) not in MOVED
+    except Exception:
+        db.session.rollback()
+        log.error("[official_move] could not return chat=%s to bot=%s", chat_id, bot_id, exc_info=True)
+        return False
+
+
+def move_back(custom_bot: CustomBot, groups: list[Group] | None = None) -> int:
+    """The owner's own bot is running again: return its groups (all, or only `groups`). XP earned
+    meanwhile comes along."""
     returned = []
-    for g in groups_of(custom_bot):
+    for g in groups_of(custom_bot) if groups is None else groups:
         if g.moved_to_official_at is None:
             g.move_requested_at = None
             continue
