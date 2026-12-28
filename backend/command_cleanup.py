@@ -152,14 +152,27 @@ def _settings_for_chat(chat_id, bot=None):
     gid = str(chat_id)
     custom_id = _state["identity"].get(_bot_ref(bot)) if bot is not None else None
     with app.app_context():
-        from .models import TelegramGroup, Group
+        from sqlalchemy.exc import SQLAlchemyError
+        from .models import TelegramGroup, Group, db
+
+        def read(model, **filters):
+            query = model.query.filter_by(telegram_group_id=gid, **filters)
+            keys = ("command_table", "command_routing", "auto_clean")
+            if os.environ.get("COMMAND_SETTINGS_LIGHT", "1") != "0":
+                try:
+                    row = query.with_entities(*(model.settings[key] for key in keys)).first()
+                    # A group with no rules is different from a missing group.
+                    return None if row is None else {k: v for k, v in zip(keys, row) if v is not None}
+                except SQLAlchemyError:
+                    db.session.rollback()
+                    logger.debug("Falling back to whole command settings", exc_info=True)
+            row = query.with_entities(model.settings).first()
+            return None if row is None else dict(row[0] or {})
+
         if custom_id is not None:
-            row = Group.query.filter_by(telegram_group_id=gid, bot_id=custom_id).first()
-        else:
-            row = TelegramGroup.query.filter_by(telegram_group_id=gid).first()
-            if row is None:
-                row = Group.query.filter_by(telegram_group_id=gid).first()
-        return dict(getattr(row, "settings", None) or {})
+            return read(Group, bot_id=custom_id) or {}
+        settings = read(TelegramGroup)
+        return settings if settings is not None else (read(Group) or {})
 
 
 def _row_for(chat_id, command, bot=None):
@@ -245,7 +258,7 @@ class DbStore:
         from .models import db, CommandCleanupJob
         now = datetime.utcnow()
         with self._ctx():
-            rows = CommandCleanupJob.query.filter(
+            rows = CommandCleanupJob.query.with_entities(CommandCleanupJob.id).filter(
                 CommandCleanupJob.bot_ref == str(bot_ref), CommandCleanupJob.deliver_at <= now,
                 db.or_(CommandCleanupJob.status == "pending",
                        db.and_(CommandCleanupJob.status == "claimed", CommandCleanupJob.claimed_until < now)),
@@ -549,17 +562,6 @@ def blocked_by_table(settings, command, thread_id) -> bool:
     return False
 
 
-def _gate_blocked(chat_id, command, bot, thread_id):
-    return blocked_by_table(_settings_for_chat(chat_id, bot), command, thread_id)
-
-
-def _required_roles(chat_id, command, bot):
-    """['admins'] / ['members'] when the table limits this command to one of them, else []."""
-    if canon(command) in NEVER_COMMANDS or not roles_enabled():
-        return []
-    return clean_roles(command_rule(_settings_for_chat(chat_id, bot), command).get("roles"))
-
-
 async def _is_admin(msg, user_id):
     """Telegram creator/administrator (cached 60s). Anonymous admins posting as the group count as admins.
     Raises when it cannot be determined (callers fail open)."""
@@ -592,9 +594,10 @@ async def _gated(update) -> bool:
         if command is None or canon(command) in NEVER_COMMANDS:
             return False
         thread_id = getattr(msg, "message_thread_id", None) if getattr(msg, "is_topic_message", False) else None
-        if await asyncio.to_thread(_gate_blocked, chat.id, command, msg.get_bot(), thread_id):
+        settings = await asyncio.to_thread(_settings_for_chat, chat.id, msg.get_bot())
+        if blocked_by_table(settings, command, thread_id):
             return True
-        roles = await asyncio.to_thread(_required_roles, chat.id, command, msg.get_bot())
+        roles = clean_roles(command_rule(settings, command).get("roles")) if roles_enabled() else []
         if roles:
             user = getattr(msg, "from_user", None)
             if user is None:

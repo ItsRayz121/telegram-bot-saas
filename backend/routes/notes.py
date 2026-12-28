@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 import logging
 
 from sqlalchemy import or_
+from sqlalchemy.orm import defer
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 
@@ -67,7 +68,7 @@ def list_notes():
     if search:
         q = q.filter(Note.content.ilike(f"%{search}%"))
 
-    notes = q.order_by(Note.created_at.desc()).limit(200).all()
+    notes = q.options(defer(Note.embedding)).order_by(Note.created_at.desc()).limit(200).all()
     return jsonify({"notes": [n.to_dict() for n in notes]})
 
 

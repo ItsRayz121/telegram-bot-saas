@@ -6,19 +6,17 @@ Config: GuildSettings.extra["suggestions"]. Kill switch: SUGGESTIONS_ENABLED=0.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import re
 from datetime import datetime, timedelta
 
-import discord
 import requests
-from discord import app_commands
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 import discord_api
+from discord_text import escape_markdown
 import settings as settings_mod
 from database import SessionLocal
 from models import Guild, GuildSettings, Suggestion, SuggestionVote
@@ -68,12 +66,12 @@ def votes(db, suggestion_id) -> tuple[int, int]:
 
 def body_of(s, up=0, down=0) -> dict:
     """The message: an embed, and vote buttons while it is open."""
-    embed = {"title": "Suggestion", "description": discord.utils.escape_markdown(s.text),
+    embed = {"title": "Suggestion", "description": escape_markdown(s.text),
              "footer": {"text": f"From {s.name or 'a member'}"},
              "color": {OPEN: 0x4A9EF5, APPROVED: 0x22C55E}.get(s.status, 0x6B7280)}
     if s.status != OPEN:
         embed["fields"] = [{"name": "Approved" if s.status == APPROVED else "Declined",
-                            "value": f"👍 {up}  👎 {down}" + (f"\n{discord.utils.escape_markdown(s.reply)}" if s.reply else "")}]
+                            "value": f"👍 {up}  👎 {down}" + (f"\n{escape_markdown(s.reply)}" if s.reply else "")}]
         return {"embeds": [embed], "components": []}
     return {"embeds": [embed], "components": [{"type": 1, "components": [
         {"type": 2, "style": 2, "label": f"👍 {up}", "custom_id": f"gz:sg:{s.id}:1"},
@@ -139,40 +137,9 @@ def vote(suggestion_id: int, guild_id: int, user_id: int, value: int) -> dict | 
         SessionLocal.remove()
 
 
-class VoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"gz:sg:(?P<sid>\d+):(?P<value>-?1)"):
-    """Answers by redrawing the message itself, so counts are always current and no extra call is made."""
-
-    def __init__(self, sid: int, value: int, label: str = "Vote") -> None:
-        super().__init__(discord.ui.Button(label=label, style=discord.ButtonStyle.secondary, custom_id=f"gz:sg:{sid}:{value}"))
-        self.sid, self.value = sid, value
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["sid"]), int(match["value"]))
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer()
-        body = await asyncio.to_thread(vote, self.sid, interaction.guild_id or 0, interaction.user.id, self.value)
-        if body is None:
-            await interaction.followup.send("That suggestion doesn't exist any more.", ephemeral=True)
-            return
-        view = discord.ui.View(timeout=None)
-        for b in (body["components"][0]["components"] if body["components"] else []):
-            view.add_item(discord.ui.Button(label=b["label"], style=discord.ButtonStyle.secondary, custom_id=b["custom_id"]))
-        await interaction.edit_original_response(embed=discord.Embed.from_dict(body["embeds"][0]), view=view)
-        view.stop()                     # presses are handled by this class, not by the view
-
-
 def attach_command(client) -> None:
-    @client.tree.command(name="suggest", description="Suggest something for this server.")
-    @app_commands.describe(idea="Your idea, without links")
-    async def suggest(interaction: discord.Interaction, idea: app_commands.Range[str, 1, TEXT_MAX]) -> None:
-        if interaction.guild is None:
-            await interaction.response.send_message("Use this in a server.", ephemeral=True)
-            return
-        await interaction.response.defer(ephemeral=True)
-        answer = await asyncio.to_thread(submit, interaction.guild.id, interaction.user.id, interaction.user.name, idea)
-        await interaction.followup.send(answer, ephemeral=True)
+    from gateway_components import attach_suggestions
+    attach_suggestions(client)
 
 
 # ── Dashboard ────────────────────────────────────────────────────────────────
@@ -212,3 +179,11 @@ def decide(db, guild, suggestion_id, approve, reply="") -> None:
             discord_api.edit_message(s.channel_id, s.message_id, bot_token_for(db, guild), body_of(s, *votes(db, s.id)))
         except requests.RequestException as exc:
             log.info("suggestion %s not redrawn: %s", s.id, exc.__class__.__name__)
+
+
+def __getattr__(name):
+    """Expose persistent buttons to the bot without loading the gateway in the API."""
+    if name in ('VoteButton',):
+        import gateway_components
+        return getattr(gateway_components, name)
+    raise AttributeError(name)

@@ -19,7 +19,10 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-import discord
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import discord
 
 import discord_api
 import moderation_runtime
@@ -138,6 +141,7 @@ def _share(db, guild_id: int, user_id: int, name: str, reason: str):
 
 
 async def on_ban(guild: discord.Guild, user) -> None:
+    import discord
     if not enabled() or getattr(user, "bot", False):
         return
     if not await asyncio.to_thread(_db, lambda db: is_on(db, db.get(Guild, guild.id))):
@@ -175,6 +179,7 @@ async def on_unban(guild: discord.Guild, user) -> None:
 
 async def enforce_join(member: discord.Member) -> bool:
     """Ban a joining member who is on the list. True = banned."""
+    import discord
     if not enabled():
         return False
 

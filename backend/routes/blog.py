@@ -42,18 +42,6 @@ from .admin import admin_required
 
 PER_PAGE = 9  # posts per page on listings
 
-try:
-    import bleach
-    _HAS_BLEACH = True
-except Exception:  # pragma: no cover - bleach is in requirements for prod
-    _HAS_BLEACH = False
-
-try:
-    from PIL import Image
-    _HAS_PIL = True
-except Exception:  # pragma: no cover
-    _HAS_PIL = False
-
 blog_bp = Blueprint("blog", __name__)
 
 SITE_URL = (os.environ.get("SITE_URL") or "https://telegizer.com").rstrip("/")
@@ -120,7 +108,12 @@ def _auto_excerpt(html_str: str, limit: int = 160) -> str:
 
 def _sanitize(html_str: str) -> str:
     html_str = html_str or ""
-    if _HAS_BLEACH:
+    # Only admin writes need the sanitizer. Public reads serve stored HTML.
+    try:
+        import bleach
+    except ImportError:
+        pass
+    else:
         return bleach.clean(html_str, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRS,
                             protocols=ALLOWED_PROTOCOLS, strip=True)
     # Fallback: strip <script>/<style> at minimum if bleach is unavailable.
@@ -615,7 +608,11 @@ def admin_upload_media():
     width = height = None
     content_type = f.mimetype or "image/webp"
     data = raw
-    if _HAS_PIL:
+    try:
+        from PIL import Image
+    except ImportError:
+        pass
+    else:
         try:
             img = Image.open(io.BytesIO(raw))
             img.load()

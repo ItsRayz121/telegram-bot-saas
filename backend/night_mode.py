@@ -209,7 +209,11 @@ def _targets():
     the custom bot that should act, or None for the official bot: a group on the
     /groups page can be run by a custom bot (linked_via_bot_type='custom')."""
     from .models import GroupCloseState, TelegramGroup, Group
-    states = GroupCloseState.query.all()
+    states = (GroupCloseState.query.with_entities(
+        GroupCloseState.chat_id, GroupCloseState.bot_key, GroupCloseState.closed,
+        GroupCloseState.close_delete_at, GroupCloseState.open_delete_at,
+    ).filter(GroupCloseState.closed.is_(True) | GroupCloseState.close_delete_at.isnot(None)
+             | GroupCloseState.open_delete_at.isnot(None)).all())
     open_needed = {(s.chat_id, s.bot_key) for s in states
                    if s.closed or s.close_delete_at or s.open_delete_at}
     out, seen = [], set()
@@ -222,7 +226,8 @@ def _targets():
     custom_linked = [c for c, g in official.items() if g.linked_via_bot_type == "custom"]
     runner = {}
     if custom_linked:
-        for row in Group.query.filter(Group.telegram_group_id.in_(custom_linked)).all():
+        for row in Group.query.with_entities(Group.telegram_group_id, Group.bot_id).filter(
+                Group.telegram_group_id.in_(custom_linked)).all():
             runner.setdefault(row.telegram_group_id, row.bot_id)
     for chat_id, g in official.items():
         seen.add((chat_id, "official"))

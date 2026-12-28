@@ -19,18 +19,17 @@ Kill switch: REWARDS_ENABLED=0 stops buying (the dashboard still works).
 """
 from __future__ import annotations
 
-import asyncio
 import csv
 import io
 import logging
 import os
 from datetime import datetime, timedelta
 
-import discord
 import requests
 from sqlalchemy.exc import IntegrityError
 
 import discord_api
+from discord_text import escape_markdown
 import plan_limits
 from database import SessionLocal
 from models import Giveaway, GiveawayEntry, Guild, Member, Reward, RewardRedemption, RewardShop, RewardWallet
@@ -244,7 +243,7 @@ def _shown(db, guild_id) -> list:
 
 
 def _plain(text) -> str:
-    return discord.utils.escape_markdown(text or "")
+    return escape_markdown(text or "")
 
 
 def shop_embed(rewards) -> dict:
@@ -349,7 +348,6 @@ def preview(guild_id: int, reward_id: int, user_id: int) -> tuple[str, bool]:
         SessionLocal.remove()
 
 
-
 def _raced(db, r, user_id):
     """After the wallet lock: the per-member limit, and the same role bought a moment ago."""
     mine = db.query(RewardRedemption).filter(RewardRedemption.reward_id == r.id, RewardRedemption.user_id == user_id,
@@ -433,41 +431,9 @@ def buy(guild_id: int, reward_id: int, user_id: int, name: str, role_ids=()) -> 
         SessionLocal.remove()
 
 
-class ShopButton(discord.ui.DynamicItem[discord.ui.Button], template=r"gz:rw:(?P<rid>\d+|me)"):
-    """A reward on the shop message: shows the price and a Buy button, only to the presser."""
-
-    def __init__(self, rid: str) -> None:
-        super().__init__(discord.ui.Button(label="Reward", custom_id=f"gz:rw:{rid}"))
-        self.rid = rid
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(match["rid"])
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
-        rid = 0 if self.rid == "me" else int(self.rid)
-        text, can_buy = await asyncio.to_thread(preview, interaction.guild_id or 0, rid, interaction.user.id)
-        view = discord.ui.View(timeout=None)
-        if can_buy:
-            view.add_item(BuyButton(rid))
-        await interaction.followup.send(text, view=view if can_buy else discord.utils.MISSING, ephemeral=True,
-                                        allowed_mentions=discord.AllowedMentions.none())
-
-
-class BuyButton(discord.ui.DynamicItem[discord.ui.Button], template=r"gz:rwb:(?P<rid>\d+)"):
-    def __init__(self, rid: int) -> None:
-        super().__init__(discord.ui.Button(label="Buy", style=discord.ButtonStyle.success, custom_id=f"gz:rwb:{rid}"))
-        self.rid = rid
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["rid"]))
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
-        user = interaction.user
-        text = await asyncio.to_thread(buy, interaction.guild_id or 0, self.rid, user.id,
-                                       getattr(user, "display_name", None) or user.name,
-                                       [r.id for r in getattr(user, "roles", [])])
-        await interaction.followup.send(text, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+def __getattr__(name):
+    """Expose persistent buttons to the bot without loading the gateway in the API."""
+    if name in ('ShopButton', 'BuyButton'):
+        import gateway_components
+        return getattr(gateway_components, name)
+    raise AttributeError(name)

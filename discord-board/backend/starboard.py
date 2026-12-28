@@ -20,7 +20,7 @@ import time
 import discord
 
 import governor
-import settings as settings_mod
+from settings import starboard_settings as merged
 from database import SessionLocal
 from models import GuildSettings
 
@@ -34,10 +34,6 @@ _GATE_TTL = 60            # config cache — reaction events fire constantly
 _edit_last: dict[int, float] = {}   # source message id -> monotonic ts
 _gate_cache: dict[int, tuple[float, dict | None]] = {}   # guild id -> (expiry, cfg)
 _in_flight: set[int] = set()        # source message ids being reposted right now
-
-
-def merged(extra: dict | None) -> dict:
-    return {**settings_mod.STARBOARD_DEFAULTS, **((extra or {}).get("starboard") or {})}
 
 
 # ── storage helpers (sync — call via to_thread) ────────────────────────────────

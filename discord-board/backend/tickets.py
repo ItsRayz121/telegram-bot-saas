@@ -28,7 +28,7 @@ from datetime import datetime
 import discord
 
 import governor
-import settings as settings_mod
+from settings import tickets_settings as merged
 import settings_scan
 from database import SessionLocal
 from models import GuildSettings
@@ -37,10 +37,6 @@ log = logging.getLogger("guildizer.tickets")
 
 ACCENT = 0x5865F2
 TRANSCRIPT_MESSAGE_LIMIT = 500   # plenty for a support thread; noted when hit
-
-
-def merged(extra: dict | None) -> dict:
-    return {**settings_mod.TICKETS_DEFAULTS, **((extra or {}).get("tickets") or {})}
 
 
 # ── storage helpers (sync — call via to_thread) ────────────────────────────────

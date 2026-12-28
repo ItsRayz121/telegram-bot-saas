@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import os
 
-from flask import has_request_context, jsonify, request
-
 from models import Guild, GuildTeamMember, UserGuild, UserNotification
 
 
@@ -44,6 +42,8 @@ def role_for_ui(db, user_id: int, guild_id: int):
 
 
 def can_manage_guild(db, user_id: int, guild_id: int) -> bool:
+    # The gateway also uses team_access_enabled and notify, without a Flask app.
+    from flask import has_request_context, request
     membership = db.get(UserGuild, {"user_id": user_id, "guild_id": guild_id})
     if membership is not None and membership.can_manage:
         return True
@@ -65,6 +65,7 @@ def is_read_only(db, user_id: int, guild_id: int) -> bool:
 
 def manage_or_403(db, user_id: int, guild_id: int):
     """(ok, error_response) helper matching the *_api convention."""
+    from flask import jsonify
     if not can_manage_guild(db, user_id, guild_id):
         return False, (jsonify(error="forbidden"), 403)
     if db.get(Guild, guild_id) is None:

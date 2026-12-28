@@ -22,11 +22,9 @@ import governor
 import settings_scan
 from database import SessionLocal
 from models import GuildSettings
+from settings import MAX_ENTRIES, MAX_MENUS
 
 log = logging.getLogger("guildizer.selfroles")
-
-MAX_MENUS = 10
-MAX_ENTRIES = 20   # Discord caps a view at 25 buttons; 20 keeps headroom
 
 ACCENT = 0x5865F2
 

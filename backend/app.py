@@ -3063,7 +3063,7 @@ def _run_task_with_timeout(fn, *args, timeout=30, label="task", flask_app=None):
     try:
         future = pool_cm.submit(_run)
         try:
-            future.result(timeout=timeout)
+            return future.result(timeout=timeout)
         except concurrent.futures.TimeoutError:
             msg = f"[SCHEDULER] {label} timed out after {timeout}s"
             _scheduler_log.warning(msg)
@@ -3387,30 +3387,49 @@ def _scheduler_loop(app):
     _last_calendar_pull = [0]
     _last_retention_report = [0]
     _last_cache_prune = [0]
+    from . import scheduler_work
     time.sleep(15)  # Wait for bots to fully start
     while True:
         try:
             now_ts = time.time()
+            # Keep the existing worker timeouts and claims. If the probe fails or
+            # a slow job makes this snapshot stale, run the remaining checks normally.
+            checked_at = time.monotonic()
+            work = _run_task_with_timeout(scheduler_work.pending, timeout=5,
+                                          label="scheduler_work", flask_app=app)
+
+            def needed(name):
+                return work is None or name in work or time.monotonic() - checked_at >= 5
+
             # Each task gets its own app context inside its worker thread.
             # app.app_context() is thread-local — it does NOT propagate to ThreadPoolExecutor threads.
-            _run_task_with_timeout(_run_scheduled_messages, timeout=30, label="_run_scheduled_messages", flask_app=app)
-            _run_task_with_timeout(_run_scheduled_polls, timeout=30, label="_run_scheduled_polls", flask_app=app)
-            _run_task_with_timeout(_run_official_scheduled_messages, timeout=30, label="_run_official_scheduled_messages", flask_app=app)
-            _run_task_with_timeout(_run_official_scheduled_polls, timeout=30, label="_run_official_scheduled_polls", flask_app=app)
+            if needed("messages"):
+                _run_task_with_timeout(_run_scheduled_messages, timeout=30, label="_run_scheduled_messages", flask_app=app)
+            if needed("polls"):
+                _run_task_with_timeout(_run_scheduled_polls, timeout=30, label="_run_scheduled_polls", flask_app=app)
+            if needed("official_messages"):
+                _run_task_with_timeout(_run_official_scheduled_messages, timeout=30, label="_run_official_scheduled_messages", flask_app=app)
+            if needed("official_polls"):
+                _run_task_with_timeout(_run_official_scheduled_polls, timeout=30, label="_run_official_scheduled_polls", flask_app=app)
             # Scheduled group close (night mode): open/close + timed notice deletes.
             _run_task_with_timeout(_run_night_mode, timeout=55, label="_run_night_mode", flask_app=app)
             # Join requests nobody answered in time (join_requests.py).
-            _run_task_with_timeout(_run_join_requests, timeout=55, label="_run_join_requests", flask_app=app)
+            if needed("joins"):
+                _run_task_with_timeout(_run_join_requests, timeout=55, label="_run_join_requests", flask_app=app)
             # Draw giveaways that have ended, refresh entry counts (giveaways.py).
-            _run_task_with_timeout(_run_giveaways, timeout=55, label="_run_giveaways", flask_app=app)
+            if needed("giveaways"):
+                _run_task_with_timeout(_run_giveaways, timeout=55, label="_run_giveaways", flask_app=app)
             # Post, close and run automatic quizzes (quizzes.py).
-            _run_task_with_timeout(_run_quizzes, timeout=55, label="_run_quizzes", flask_app=app)
+            if needed("quizzes"):
+                _run_task_with_timeout(_run_quizzes, timeout=55, label="_run_quizzes", flask_app=app)
             # Close mini-games whose time is up (games.py).
-            _run_task_with_timeout(_run_games, timeout=55, label="_run_games", flask_app=app)
+            if needed("games"):
+                _run_task_with_timeout(_run_games, timeout=55, label="_run_games", flask_app=app)
             if _job_due(app, "birthdays", 600):
                 _run_task_with_timeout(_run_birthdays, timeout=55, label="_run_birthdays", flask_app=app)
             # New videos, articles, posts and streams people follow (social_alerts.py).
-            _run_task_with_timeout(_run_social_alerts, timeout=55, label="_run_social_alerts", flask_app=app)
+            if needed("alerts"):
+                _run_task_with_timeout(_run_social_alerts, timeout=55, label="_run_social_alerts", flask_app=app)
             # Check subscription expiry warnings every 6 hours
             if now_ts - _last_expiry_check[0] > 6 * 3600:
                 _last_expiry_check[0] = now_ts
@@ -3461,13 +3480,17 @@ def _scheduler_loop(app):
                 _last_official_digest[0] = now_ts
                 _run_task_with_timeout(_run_official_group_digests, app, timeout=90, label="_run_official_group_digests")
             # Workspace reminder delivery: every 60s (already in loop)
-            _run_task_with_timeout(_deliver_reminders, app, timeout=30, label="_deliver_reminders")
+            if needed("reminders"):
+                _run_task_with_timeout(_deliver_reminders, app, timeout=30, label="_deliver_reminders")
             # Meeting reminder delivery: every 60s
-            _run_task_with_timeout(_deliver_meeting_reminders, app, timeout=30, label="_deliver_meeting_reminders")
+            if needed("meetings"):
+                _run_task_with_timeout(_deliver_meeting_reminders, app, timeout=30, label="_deliver_meeting_reminders")
             # Scheduled automations: check every 60s
-            _run_task_with_timeout(_run_scheduled_automations, app, timeout=30, label="_run_scheduled_automations")
+            if needed("automations"):
+                _run_task_with_timeout(_run_scheduled_automations, app, timeout=30, label="_run_scheduled_automations")
             # Engagement campaign group-post retry: every 60s
-            _run_task_with_timeout(_run_campaign_post_retry, timeout=90, label="_run_campaign_post_retry", flask_app=app)
+            if needed("campaigns"):
+                _run_task_with_timeout(_run_campaign_post_retry, timeout=90, label="_run_campaign_post_retry", flask_app=app)
             # Message buffer cleanup: every 6 hours
             if now_ts - _last_buffer_cleanup[0] > 21600:
                 _last_buffer_cleanup[0] = now_ts

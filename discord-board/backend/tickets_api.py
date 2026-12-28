@@ -16,7 +16,7 @@ from flask import Blueprint, g, jsonify, request
 import access
 import settings as settings_mod
 from auth import login_required
-from tickets import merged
+from settings import tickets_settings as merged
 
 tickets_bp = Blueprint("tickets", __name__)
 

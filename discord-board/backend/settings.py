@@ -10,6 +10,10 @@ from datetime import datetime
 
 from models import Guild, GuildSettings
 
+# Shared by the role dashboard and the gateway button builder.
+MAX_MENUS = 10
+MAX_ENTRIES = 20   # Discord caps a view at 25 buttons; 20 keeps headroom
+
 # Default copy for new servers. {user}, {server}, {member_count} are rendered.
 DEFAULT_WELCOME = "👋 Welcome to **{server}**, {user}! You're member #{member_count}."
 DEFAULT_LEAVE = "👋 {user} has left **{server}**."
@@ -238,3 +242,11 @@ def save_extra(db, guild_id: int, key: str, value: dict) -> dict:
 
 def touch(row: GuildSettings) -> None:
     row.updated_at = datetime.utcnow()
+
+
+def starboard_settings(extra: dict | None) -> dict:
+    return {**STARBOARD_DEFAULTS, **((extra or {}).get("starboard") or {})}
+
+
+def tickets_settings(extra: dict | None) -> dict:
+    return {**TICKETS_DEFAULTS, **((extra or {}).get("tickets") or {})}

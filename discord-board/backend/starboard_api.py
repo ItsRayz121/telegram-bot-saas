@@ -14,7 +14,7 @@ from flask import Blueprint, g, jsonify, request
 import access
 import settings as settings_mod
 from auth import login_required
-from starboard import merged
+from settings import starboard_settings as merged
 
 starboard_bp = Blueprint("starboard", __name__)
 

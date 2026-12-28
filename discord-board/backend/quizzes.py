@@ -19,7 +19,6 @@ meanwhile are closed when it's back on). QUIZ_AI_ENABLED=0 stops AI writing only
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
@@ -29,12 +28,12 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-import discord
 import requests
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 import discord_api
+from discord_text import escape_markdown
 import plan_limits
 from database import SessionLocal
 from models import (AutoResponse, Guild, KnowledgeDocument, KnowledgeSource, QuizAnswer, QuizConfig, QuizQuestion,
@@ -399,7 +398,7 @@ def generate(db, guild, count=BATCH, user_id=None) -> list:
 # ── What the server sees ─────────────────────────────────────────────────────
 
 def _plain(text) -> str:
-    return discord.utils.escape_markdown(text or "")
+    return escape_markdown(text or "")
 
 
 def embed(r) -> dict:
@@ -642,26 +641,6 @@ def answer(round_id: int, guild_id: int, user_id: int, name: str, choice: int) -
         SessionLocal.remove()
 
 
-class QuizButton(discord.ui.DynamicItem[discord.ui.Button], template=r"gz:qz:(?P<rid>\d+):(?P<i>\d)"):
-    """An answer button. Only answers the person who pressed it, so any bot identity may run it."""
-
-    def __init__(self, rid: int, i: int) -> None:
-        super().__init__(discord.ui.Button(label=LETTERS[i] if i < len(LETTERS) else "?",
-                                           style=discord.ButtonStyle.secondary, custom_id=f"gz:qz:{rid}:{i}"))
-        self.rid, self.i = rid, i
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["rid"]), int(match["i"]))
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
-        user = interaction.user
-        text = await asyncio.to_thread(answer, self.rid, interaction.guild_id or 0, user.id,
-                                       getattr(user, "display_name", None) or user.name, self.i)
-        await interaction.followup.send(text, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
-
-
 # ── Dashboard overview ───────────────────────────────────────────────────────
 
 def leaders(db, guild_id, days=30, limit=10) -> list:
@@ -816,3 +795,11 @@ def run_due(now: datetime | None = None) -> dict:
     finally:
         db.close()
         SessionLocal.remove()
+
+
+def __getattr__(name):
+    """Expose persistent buttons to the bot without loading the gateway in the API."""
+    if name in ('QuizButton',):
+        import gateway_components
+        return getattr(gateway_components, name)
+    raise AttributeError(name)

@@ -14,19 +14,13 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
+from ..vector_type import AVAILABLE as _PGVECTOR_AVAILABLE
+
 _log = logging.getLogger(__name__)
 
 # Dimension depends on provider/model
 _OPENAI_DIM = 1536   # text-embedding-3-small
 _GEMINI_DIM = 768    # text-embedding-004
-
-_PGVECTOR_AVAILABLE = False
-try:
-    from pgvector.sqlalchemy import Vector  # noqa: F401
-    _PGVECTOR_AVAILABLE = True
-except ImportError:
-    pass
-
 
 def is_available() -> bool:
     return _PGVECTOR_AVAILABLE

@@ -20,7 +20,7 @@ import settings as settings_mod
 from auth import login_required
 from models import Guild
 import role_policy
-from self_roles import MAX_ENTRIES, MAX_MENUS
+from settings import MAX_ENTRIES, MAX_MENUS
 
 self_roles_bp = Blueprint("self_roles", __name__)
 

@@ -3,15 +3,9 @@ from flask_sqlalchemy import SQLAlchemy
 import secrets
 import string
 
-db = SQLAlchemy()
+from .vector_type import AVAILABLE as _PGVECTOR_AVAILABLE, Vector as _PgVector
 
-# pgvector support — optional, degrades gracefully when extension not installed
-try:
-    from pgvector.sqlalchemy import Vector as _PgVector
-    _PGVECTOR_AVAILABLE = True
-except ImportError:
-    _PgVector = None
-    _PGVECTOR_AVAILABLE = False
+db = SQLAlchemy()
 
 # Referral milestones: (required_count, reward_days)
 REFERRAL_MILESTONES = [(3, 7), (10, 30)]

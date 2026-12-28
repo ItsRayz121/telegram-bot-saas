@@ -24,7 +24,10 @@ import os
 import re
 from datetime import datetime, timedelta
 
-import discord
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import discord
 from sqlalchemy.exc import IntegrityError
 
 import protection
@@ -198,6 +201,7 @@ def withdraw(guild_id, user_id):
 
 
 async def on_ban(guild: discord.Guild, user) -> None:
+    import discord
     if not enabled() or getattr(user, "bot", False):
         return
     await asyncio.sleep(SETTLE_SECONDS)                 # a ban-and-unban to wipe messages is undone by then
@@ -241,6 +245,7 @@ def join_verdict(guild_id, user_id, name):
 
 async def enforce_join(member: discord.Member) -> bool:
     """Ban a joining member who is confirmed, where auto-ban is on. True = banned."""
+    import discord
     act, _ = await asyncio.to_thread(join_verdict, member.guild.id, member.id, str(member))
     if act != "ban":
         return False

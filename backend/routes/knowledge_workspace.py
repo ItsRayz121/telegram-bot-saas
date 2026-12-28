@@ -102,16 +102,28 @@ def _chunk_text(text: str, size: int = 800) -> list[str]:
 def list_docs():
     user = _me()
     try:
+        # Return the same summary as to_dict without transferring full files,
+        # duplicated chunks or vectors. PostgreSQL distinguishes JSON null from SQL NULL.
+        from sqlalchemy import JSON, case, cast, func
+        doc = WorkspaceKnowledgeDocument
+        count = func.json_array_length(doc.chunks)
+        if db.engine.dialect.name == "postgresql":
+            chunks = cast(doc.chunks, JSON)
+            count = case((func.json_typeof(chunks) == "array", func.json_array_length(chunks)), else_=0)
         docs = (
-            WorkspaceKnowledgeDocument.query
-            .filter_by(user_id=user.id)
-            .order_by(WorkspaceKnowledgeDocument.created_at.desc())
-            .all()
+            db.session.query(doc.id, doc.user_id, doc.filename, doc.file_type, doc.tags,
+                             doc.description, doc.created_at, count.label("chunk_count"),
+                             func.substr(doc.content_text, 1, 300).label("content_preview"))
+            .filter(doc.user_id == user.id)
+            .order_by(doc.created_at.desc())
         )
-        return jsonify({"documents": [d.to_dict() for d in docs]})
+        return jsonify({"documents": [
+            {**row._asdict(), "tags": row.tags or [], "chunk_count": row.chunk_count or 0,
+             "content_preview": row.content_preview or "", "created_at": row.created_at.isoformat()}
+            for row in docs
+        ]})
     except Exception as _e:
         # Graceful degradation while migration is pending (e.g. missing embedding column)
-        from ..models import db
         db.session.rollback()
         import logging
         logging.getLogger(__name__).warning("list_docs fallback (schema migration pending): %s", _e)

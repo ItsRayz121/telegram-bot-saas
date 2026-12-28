@@ -20,10 +20,10 @@ import time
 from collections import deque
 from datetime import datetime, timedelta
 
-import discord
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 import discord_api
+from discord_text import escape_markdown
 import protection
 from config import Config
 from database import SessionLocal
@@ -144,7 +144,7 @@ def _alert_channel(db, guild, name: str) -> None:
         return
     try:
         discord_api.post_message(int(aa["channel_id"]), team_direct.bot_token_for(db, guild),
-                                 f"📨 **{discord.utils.escape_markdown(name)}** appealed their ban. "
+                                 f"📨 **{escape_markdown(name)}** appealed their ban. "
                                  "Open Moderation > Reports in the dashboard to answer.")
     except Exception as exc:  # noqa: BLE001 - the dashboard notification already went out
         log.info("appeal alert not posted in %s: %s", guild.id, exc.__class__.__name__)
@@ -196,6 +196,8 @@ async def before_ban(client, member, cfg: dict | None, reason: str = "") -> None
     """DM the appeal button. Must run before the ban: afterwards the bot may no longer
     message this person. Never raises and never holds a ban up for long (slash commands must
     answer within 3 seconds)."""
+    import discord
+    from gateway_components import AppealButton
     if not wants_dm(cfg) or getattr(member, "bot", False) or not _room(getattr(client, "custom_bot_id", None) or 0):
         return
     view = discord.ui.View(timeout=None)
@@ -207,9 +209,12 @@ async def before_ban(client, member, cfg: dict | None, reason: str = "") -> None
         log.debug("ban DM not sent: %s", exc.__class__.__name__)
 
 
+APPEAL_LABEL = "Appeal this ban"
+
+
 def dm_text(server: str, reason: str) -> str:
     why = f"\nReason: {reason[:300]}" if reason else ""
-    return f"You're being banned from **{discord.utils.escape_markdown(server or 'a server')}**.{why}"
+    return f"You're being banned from **{escape_markdown(server or 'a server')}**.{why}"
 
 
 def before_ban_rest(db, guild, user_id: int, reason: str = "") -> None:
@@ -220,7 +225,7 @@ def before_ban_rest(db, guild, user_id: int, reason: str = "") -> None:
         return
     try:
         discord_api.send_dm(user_id, team_direct.bot_token_for(db, guild), dm_text(guild.name, reason), [
-            {"type": 1, "components": [{"type": 2, "style": 1, "label": AppealButton.LABEL,
+            {"type": 1, "components": [{"type": 2, "style": 1, "label": APPEAL_LABEL,
                                         "custom_id": f"gz:appeal:{guild.id}"}]}])
     except Exception as exc:  # noqa: BLE001
         log.debug("ban DM not sent: %s", exc.__class__.__name__)
@@ -248,50 +253,15 @@ def describe(st: dict) -> str:
     if st.get("reply"):
         text += f"\nStaff wrote: {st['reply']}"
     if st.get("until"):
+        import discord
         until = datetime.fromisoformat(st["until"].rstrip("Z") + "+00:00")
         text += f"\nYou can appeal again {discord.utils.format_dt(until, 'R')}."
     return text
 
 
-class AppealModal(discord.ui.Modal, title="Appeal your ban"):
-    def __init__(self, gid: int, question: str = "") -> None:
-        super().__init__()
-        self.gid = gid
-        self.box = discord.ui.TextInput(
-            label=(question or "Why should the ban be lifted?")[:45], style=discord.TextStyle.paragraph,
-            min_length=TEXT_MIN, max_length=TEXT_MAX)
-        self.add_item(self.box)
-
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        st = await asyncio.to_thread(_in_session, _submit_for, self.gid, interaction.user.id,
-                                     str(interaction.user), self.box.value)
-        text = describe(st)
-        if st["state"] == "open":
-            text += " Press the button again later to see the answer."
-        await interaction.followup.send(text, ephemeral=True)
-
-
-class AppealButton(discord.ui.DynamicItem[discord.ui.Button], template=r"gz:appeal:(?P<gid>\d+)"):
-    LABEL = "Appeal this ban"
-
-    def __init__(self, gid: int) -> None:
-        super().__init__(discord.ui.Button(label=self.LABEL, style=discord.ButtonStyle.primary,
-                                           custom_id=f"gz:appeal:{gid}"))
-        self.gid = gid
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["gid"]))
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        # A modal has to be the first answer, within 3 seconds, so don't wait longer than that.
-        try:
-            st = await asyncio.wait_for(
-                asyncio.to_thread(_in_session, _state_for, self.gid, interaction.user.id), timeout=2)
-        except Exception:  # noqa: BLE001
-            st = {"state": "unavailable"}
-        if st["state"] == "can":
-            await interaction.response.send_modal(AppealModal(self.gid, st.get("question") or ""))
-        else:
-            await interaction.response.send_message(describe(st), ephemeral=True)
+def __getattr__(name):
+    """Expose persistent buttons to the bot without loading the gateway in the API."""
+    if name in ('AppealModal', 'AppealButton'):
+        import gateway_components
+        return getattr(gateway_components, name)
+    raise AttributeError(name)

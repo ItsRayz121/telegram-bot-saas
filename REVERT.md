@@ -18,6 +18,33 @@ path, or a live plan limit **must** add a section here in the same commit.
 **Kill switches beat git reverts.** They are instant and reversible. Reach for the git
 revert only when a kill switch cannot fix it.
 
+## Telegizer database reads — 28 December 2026
+
+The minute scheduler checks for possible work in one read. A failed, timed-out or stale check leaves the individual jobs enabled. Each job retains its own deadlines, claims and retry rules. Commands fetch only cleanup, routing and status settings. Night mode, cleanup recovery and quiz scans select fewer columns.
+
+### Kill switches
+- Set `SCHEDULER_WORK_CHECK=0` on the Telegram service to run all the individual checks every tick again.
+- Set `COMMAND_SETTINGS_LIGHT=0` to read the entire settings JSON for command handling again.
+- Remove either override to re-enable its optimization. No database changes are needed.
+
+### What revert restores, and what it does not
+Revert this change as a unit to restore the previous scheduler and command, quiz and night-mode reads. This increases traffic. It cannot undo notifications, messages, deletions or bandwidth already used.
+
+### Safety checks
+Local tests cover empty and active queues, due times, failed and stale checks, bot isolation, roles, topics and cleanup. After any future rollout, compare complete days of Supabase egress for the shared project against 80 MB/day and check Railway memory and scheduler failures.
+
+## Telegram and Discord process memory - 28 December 2026
+
+Telegram loads pgvector on first use and blog editing dependencies on demand. Note and document lists skip unused data. Discord keeps gateway components separate from dashboard queries and loads request helpers only where needed.
+
+### Rollback
+- Set `EAGER_PGVECTOR=1` on Telegram and restart to load the original vector type at startup. Remove the override to resume lazy loading.
+- For a full rollback after shipping, run `git revert <RAM-change-commit>` with the actual commit ID. Keep the gateway module, shared settings and their callers together. A combined commit would also revert any database read optimizations included in it.
+- No schema changes or data backfill are required. A rollback cannot undo messages, moderation actions or previously billed usage.
+
+### Checks
+Compare resident memory before and after vector search and document listing. Check both Discord services, slash commands and persistent buttons. A real gateway session or an API request using Discord formatting can load additional libraries.
+
 ## Emergency kill switches (no deploy needed)
 
 Set these in **Railway → service → Variables**. The service restarts and picks them up.

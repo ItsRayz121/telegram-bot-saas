@@ -7,15 +7,12 @@ given are still taken back by the scheduled-action loop.
 """
 from __future__ import annotations
 
-import asyncio
 import calendar
 import logging
 import os
 from datetime import date, datetime, timedelta
 
-import discord
 import requests
-from discord import app_commands
 from sqlalchemy import and_, or_
 
 import discord_api
@@ -127,20 +124,8 @@ def save(guild_id: int, user_id: int, name: str, day: int | None, month: int | N
 
 
 def attach_command(client) -> None:
-    months = [app_commands.Choice(name=calendar.month_name[m], value=m) for m in range(1, 13)]
-
-    @client.tree.command(name="birthday", description="Save, show or remove your birthday in this server.")
-    @app_commands.describe(day="Day of the month", month="Month", remove="Remove your saved birthday")
-    @app_commands.choices(month=months)
-    async def birthday(interaction: discord.Interaction, day: app_commands.Range[int, 1, 31] | None = None,
-                       month: app_commands.Choice[int] | None = None, remove: bool = False) -> None:
-        if interaction.guild is None:
-            await interaction.response.send_message("Use this in a server.", ephemeral=True)
-            return
-        await interaction.response.defer(ephemeral=True)
-        answer = await asyncio.to_thread(save, interaction.guild.id, interaction.user.id, interaction.user.name,
-                                         day, month.value if month else None, remove)
-        await interaction.followup.send(answer, ephemeral=True)
+    from gateway_components import attach_birthdays
+    attach_birthdays(client)
 
 
 # ── Dashboard ────────────────────────────────────────────────────────────────

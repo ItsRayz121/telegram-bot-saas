@@ -26,8 +26,6 @@ import logging
 import os
 from datetime import datetime, timedelta
 
-import aiohttp
-
 from database import SessionLocal
 from models import CommandCleanupJob, CustomCommand, GuildSettings
 
@@ -315,6 +313,7 @@ def recent_failures(guild_id) -> int:
 async def _delete_original(app_id: str, token: str, session=None) -> str:
     """'done' | 'skip' (ephemeral / gone) | 'retry' | 'expired'."""
     url = f"{API}/webhooks/{app_id}/{token}/messages/@original"
+    import aiohttp
     own = session is None
     session = session or aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15))
     try:

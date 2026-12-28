@@ -849,13 +849,16 @@ def run_due(now=None):
                 db.session.rollback()
                 log.exception("quiz %s %s failed", key, row_id)
 
-    ids = lambda q: [row.id for row in q.limit(20).all()]  # noqa: E731
+    def ids(q):
+        return [row.id for row in q.with_entities(QuizRound.id).limit(20).all()]
+
     each(ids(QuizRound.query.filter(QuizRound.status == LIVE, QuizRound.ends_at <= now).order_by(QuizRound.ends_at)),
          "closed", close)
     each(ids(QuizRound.query.filter(QuizRound.status == SCHEDULED, QuizRound.post_at <= now).order_by(QuizRound.post_at)),
          "posted", lambda ref, r: _post_due(ref, r, now))
     each(ids(QuizRound.query.filter(QuizRound.status == LIVE, QuizRound.answer_count != QuizRound.shown_answers)),
          "refreshed", _edit)
-    each([row.id for row in QuizConfig.query.filter(QuizConfig.auto.is_(True), QuizConfig.next_at <= now)
+    each([row.id for row in QuizConfig.query.with_entities(QuizConfig.id)
+          .filter(QuizConfig.auto.is_(True), QuizConfig.next_at <= now)
           .order_by(QuizConfig.next_at).limit(5).all()], "auto", lambda ref, c: run_auto(ref, c, now), QuizConfig)
     return stats

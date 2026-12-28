@@ -6,14 +6,11 @@ back, because leaving them on is the unsafe side.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 from datetime import datetime, timedelta
 
-import discord
 import requests
-from discord import app_commands
 
 import discord_api
 import retry_policy as rp
@@ -137,37 +134,5 @@ def refusal(interaction, role) -> str | None:
 
 
 def attach_command(client) -> None:
-    @client.tree.command(name="temprole", description="Give a member a role for a limited time. e.g. /temprole @user @VIP 7d")
-    @app_commands.describe(member="Who", role="Which role", duration="30m, 12h, 7d… (max 1 year)", reason="Why")
-    @app_commands.default_permissions(manage_roles=True)
-    async def temprole(interaction: discord.Interaction, member: discord.Member, role: discord.Role,
-                       duration: str, reason: str = "No reason given") -> None:
-        import assistant
-        import mod_commands as mc
-        if interaction.guild is None or not mc._has(interaction, manage_roles=True):
-            return await mc._deny(interaction, "You need the Manage Roles permission.")
-        if not enabled():
-            return await mc._deny(interaction, "Temporary roles are paused for maintenance.")
-        problem = refusal(interaction, role)
-        if problem:
-            return await mc._deny(interaction, problem)
-        seconds = assistant.parse_duration(duration)
-        if not seconds or not MIN_SECONDS <= seconds <= MAX_SECONDS:
-            return await mc._deny(interaction, "I couldn't use that duration. Try `30m`, `12h` or `7d`, up to one year.")
-        await interaction.response.defer(ephemeral=True)
-        gid, has = interaction.guild.id, role in member.roles
-        problem = await asyncio.to_thread(_start, gid, member, role.id, has, seconds, reason)
-        if problem:
-            return await mc._deny(interaction, problem)
-        if not has:
-            try:
-                await member.add_roles(role, reason=f"Temporary, {duration} ({interaction.user}): {reason}"[:400])
-            except discord.HTTPException:
-                await asyncio.to_thread(_forget, gid, member.id, role.id)
-                return await mc._deny(interaction, "Discord refused that. Check my role position and permissions.")
-        detail = f"{role.name}, {duration}: {reason}"
-        await asyncio.to_thread(mc._log_event, gid, "moderation", "temprole", member.id, str(member), detail[:300])
-        await mc._post_mod_log(interaction, "temprole", member, detail)
-        ends = int(discord.utils.utcnow().timestamp()) + seconds
-        await interaction.followup.send(f"{member.mention} has {role.mention} until <t:{ends}:f>.", ephemeral=True,
-                                        allowed_mentions=discord.AllowedMentions.none())
+    from gateway_components import attach_temp_roles
+    attach_temp_roles(client)

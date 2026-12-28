@@ -13,19 +13,18 @@ are drawn when it's switched back on.
 """
 from __future__ import annotations
 
-import asyncio
 import calendar
 import logging
 import os
 import random
 from datetime import datetime, timedelta
 
-import discord
 import requests
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 import discord_api
+from discord_text import escape_markdown
 import plan_limits
 from database import SessionLocal
 from models import Giveaway, GiveawayEntry, Guild, Member
@@ -83,7 +82,7 @@ def number(value, lo, hi, what) -> int:
 # ── What the server sees ─────────────────────────────────────────────────────
 
 def _plain(text) -> str:
-    return discord.utils.escape_markdown(text or "")
+    return escape_markdown(text or "")
 
 
 def embed(g, entries) -> dict:
@@ -246,25 +245,6 @@ def enter(giveaway_id: int, guild_id: int, user_id: int, name: str, role_ids) ->
         SessionLocal.remove()
 
 
-class GiveawayButton(discord.ui.DynamicItem[discord.ui.Button], template=r"gz:gw:(?P<gid>\d+)"):
-    """The Enter button. Only answers the person who pressed it, so any bot identity may run it."""
-
-    def __init__(self, gid: int) -> None:
-        super().__init__(discord.ui.Button(label="Enter giveaway", style=discord.ButtonStyle.primary, custom_id=f"gz:gw:{gid}"))
-        self.gid = gid
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["gid"]))
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
-        user = interaction.user
-        text = await asyncio.to_thread(enter, self.gid, interaction.guild_id or 0, user.id, user.name,
-                                       [r.id for r in getattr(user, "roles", [])])
-        await interaction.followup.send(text, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
-
-
 # ── The draw ─────────────────────────────────────────────────────────────────
 
 def _still_fits(guild_id, role_id, user_id, token) -> bool:
@@ -373,3 +353,11 @@ def run_due(now: datetime | None = None) -> dict:
     finally:
         db.close()
         SessionLocal.remove()
+
+
+def __getattr__(name):
+    """Expose persistent buttons to the bot without loading the gateway in the API."""
+    if name in ('GiveawayButton',):
+        import gateway_components
+        return getattr(gateway_components, name)
+    raise AttributeError(name)
